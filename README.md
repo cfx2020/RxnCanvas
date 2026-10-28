@@ -20,6 +20,8 @@
 
 RxnCanvas 是面向计算化学研究者的本地桌面工作台。导入已有计算输出后，你可以检查分子结构与能量、组装反应路径、比较相对能量和能垒，再导出用于汇报、制图或进一步分析的文件。
 
+RxnCanvas is a local-first computational chemistry reaction pathway editor for Gaussian, ORCA, XYZ, and related calculation outputs. It was formerly known as RxnFlow.
+
 ## 视频介绍
 
 <video controls preload="metadata" poster="https://raw.githubusercontent.com/cfx2020/RxnCanvas/main/docs/assets/rxncanvas-promo-cover.jpg" width="100%">
