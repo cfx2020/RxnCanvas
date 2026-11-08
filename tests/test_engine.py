@@ -229,6 +229,19 @@ class EngineSmokeTest(unittest.TestCase):
         self.assertFalse(missing["ok"])
         self.assertEqual(missing["error"]["code"], "unknown_command")
 
+    def test_engine_status_rejects_broken_dependencies_despite_installed_metadata(self) -> None:
+        for error in (
+            ModuleNotFoundError("No module named 'numpy._core._multiarray_umath'"),
+            OSError("Could not load a required shared library"),
+        ):
+            with self.subTest(error=error), patch(
+                "rxncanvas.engine_ipc.metadata.version", return_value="1.8.1"
+            ), patch("rxncanvas.engine_ipc.importlib.import_module", side_effect=error):
+                status = handle_request({"command": "engine.status"})
+            self.assertFalse(status["ok"])
+            self.assertEqual(status["error"]["code"], "engine_dependency_unavailable")
+            self.assertEqual(status["error"]["details"], str(error))
+
     def test_engine_ipc_processes_multiple_requests_after_errors(self) -> None:
         completed = subprocess.run(
             [sys.executable, "-m", "rxncanvas.engine_ipc"],

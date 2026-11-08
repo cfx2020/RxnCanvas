@@ -4,6 +4,7 @@ const fs = require("node:fs/promises")
 const path = require("node:path")
 const { fileURLToPath } = require("node:url")
 const { getEngineStatus, runEngineRequest, shutdownEngineWorkers } = require("./engine-bridge.cjs")
+const { buildImportIssueDialog } = require("./import-issues.cjs")
 const {
   defaultImportStoredPathForFile,
   exportProjectWorkspaceArchive,
@@ -944,23 +945,13 @@ ipcMain.handle("rxncanvas:choose-files", async () => {
 })
 
 ipcMain.handle("rxncanvas:show-import-issues", async (event, payload) => {
-  const issue = importIssueMessagePayload(payload)
-  if (issue.entries.length === 0) return { ok: true, shown: false }
+  const issue = buildImportIssueDialog(payload)
+  if (!issue) return { ok: true, shown: false }
   const window = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow()
-  const options = {
-    type: issue.type,
-    buttons: ["OK"],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    message: issue.title,
-    detail: importIssueMessageDetail(issue.entries),
-  }
-  if (window) {
-    await dialog.showMessageBox(window, options)
-  } else {
-    await dialog.showMessageBox(options)
-  }
+  const result = window
+    ? await dialog.showMessageBox(window, issue.options)
+    : await dialog.showMessageBox(issue.options)
+  if (result.response === 1) clipboard.writeText(issue.fullDetail)
   return { ok: true, shown: true }
 })
 
@@ -1320,48 +1311,6 @@ function importSourceFileRendererPayload(file) {
   } = file
   if (rest.storedPath) delete rest.sourcePath
   return rest
-}
-
-function importIssueMessagePayload(payload) {
-  const entries = Array.isArray(payload?.entries)
-    ? payload.entries.map(importIssueEntryPayload).filter(Boolean)
-    : []
-  const hasUnsupported = entries.some((entry) => entry.code === "unsupported_format")
-  const title = typeof payload?.title === "string" && payload.title.trim()
-    ? payload.title.trim()
-    : hasUnsupported
-      ? "Unsupported import format"
-      : "Import failed"
-  return {
-    title,
-    type: hasUnsupported ? "warning" : "error",
-    entries,
-  }
-}
-
-function importIssueEntryPayload(entry) {
-  if (!entry || typeof entry !== "object") return null
-  const fileName = typeof entry.fileName === "string" && entry.fileName.trim()
-    ? entry.fileName.trim()
-    : "Source file"
-  const code = typeof entry.code === "string" ? entry.code : ""
-  const message = typeof entry.message === "string" && entry.message.trim()
-    ? entry.message.trim()
-    : "This source could not be imported."
-  return { fileName, code, message }
-}
-
-function importIssueMessageDetail(entries) {
-  const visibleEntries = entries.slice(0, 8)
-  const lines = visibleEntries.flatMap((entry) => [
-    entry.fileName,
-    entry.message,
-    "",
-  ])
-  if (entries.length > visibleEntries.length) {
-    lines.push(`${entries.length - visibleEntries.length} more files failed.`)
-  }
-  return lines.join("\n").trim()
 }
 
 function registerFilePayload(file) {

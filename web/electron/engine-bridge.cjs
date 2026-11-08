@@ -15,7 +15,7 @@ let materializedPackagedEngine = null
 let shutdownPromise = null
 
 function getEngineStatus(options = {}) {
-  return runEngineRequest({ command: "engine.status" }, options)
+  return runEngineRequest({ command: "engine.status" }, { timeoutMs: 20000, ...options })
 }
 
 async function runEngineRequest(request, options = {}) {

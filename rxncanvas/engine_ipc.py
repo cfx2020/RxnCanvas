@@ -34,6 +34,16 @@ ENGINE_VERSION = __version__
 def handle_request(request: dict[str, Any]) -> dict[str, Any]:
     command = request.get("command")
     if command == "engine.status":
+        cclib = dependency_status("cclib")
+        if not cclib["available"]:
+            return {
+                "ok": False,
+                "error": {
+                    "code": "engine_dependency_unavailable",
+                    "message": "The local parser could not load cclib. Restart RxnCanvas and try again.",
+                    "details": cclib["error"],
+                },
+            }
         return {
             "ok": True,
             "data": {
@@ -43,7 +53,7 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
                 "pythonVersion": platform.python_version(),
                 "pid": os.getpid(),
                 "dependencies": {
-                    "cclib": dependency_status("cclib"),
+                    "cclib": cclib,
                 },
                 "capabilities": [
                     "engine.status",
@@ -177,15 +187,16 @@ def runtime_name() -> str:
 
 def dependency_status(package_name: str) -> dict[str, Any]:
     try:
+        module = importlib.import_module(package_name)
+    except (ImportError, OSError) as exc:
+        return {
+            "available": False,
+            "version": None,
+            "error": str(exc),
+        }
+    try:
         version = metadata.version(package_name)
     except metadata.PackageNotFoundError:
-        try:
-            module = importlib.import_module(package_name)
-        except (ImportError, ModuleNotFoundError):
-            return {
-                "available": False,
-                "version": None,
-            }
         version = getattr(module, "__version__", None)
     return {
         "available": True,
