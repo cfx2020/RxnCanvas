@@ -59,161 +59,6 @@ export type ProjectWorkspaceApplyTransition = {
   clearEditHistory: true
 }
 
-export const initialProjects: ProjectSummary[] = [
-  { id: "diels-alder", label: "Diels-Alder Study", meta: "open" },
-  { id: "nickel", label: "Nickel catalysis", meta: "empty" },
-  { id: "ir-screening", label: "Ir screening", meta: "empty" },
-]
-
-export const initialFiles: SourceFile[] = [
-  {
-    id: "gaussian-log",
-    name: "gaussian.log",
-    kind: "Gaussian",
-    size: 482_000,
-    status: "parsed",
-    preview: "SCF Done: E(RwB97XD) = -232.487921 A.U.\nZero-point correction = 0.184729\nThermal correction to Gibbs Free Energy = 0.209114",
-    parse: demoSourceParse("gaussian", "Gaussian", "wB97X-D", -232.487921, null),
-  },
-  {
-    id: "orca-out",
-    name: "orca.out",
-    kind: "ORCA",
-    size: 366_400,
-    status: "parsed",
-    preview: "FINAL SINGLE POINT ENERGY     -231.884002\nG-E(el) = 0.000000\nCPCM SOLVATION ENERGY = -0.010241",
-    parse: demoSourceParse("orca", "ORCA", "ORCA single point", -231.884002, null),
-  },
-  {
-    id: "maple-path",
-    name: "maple-path.out",
-    kind: "MAPLE",
-    size: 241_900,
-    status: "parsed",
-    preview: "IRC point 01 energy -231.900117\nIRC point 02 energy -231.895011\nIRC point 03 energy -231.913448",
-    parse: demoSourceParse("maple-path", "MAPLE", "MAPLE path", -231.913448, null),
-  },
-]
-
-function demoSourceParse(label: string, sourceKind: string, method: string, energyGas: number, energySolution: number | null): NonNullable<SourceFile["parse"]> {
-  return {
-    label,
-    sourceKind,
-    formula: "pending",
-    kind: "intermediate",
-    method,
-    solvent: "unassigned",
-    energyGas,
-    energySolution,
-    energyUnit: "hartree",
-    parsed: true,
-    parserId: "demo",
-    parserVersion: null,
-    objectCount: 1,
-    warnings: [],
-    candidates: [],
-    coordinatePreview: null,
-  }
-}
-
-export const initialNodes: FlowNode[] = [
-  {
-    id: "butadiene",
-    label: "1,3-Butadiene",
-    formula: "C4H6",
-    kind: "reactant",
-    pathRole: "participant",
-    method: "wB97X-D / def2-TZVP",
-    solvent: "SMD / Toluene",
-    energyGas: -0.88,
-    energySolution: -1.32,
-    energyUnit: "kcal/mol",
-    sourceStatus: "demo",
-    sourceFileId: "gaussian-log",
-    position: { x: -440, y: -170 },
-  },
-  {
-    id: "maleic",
-    label: "Maleic Anhydride",
-    formula: "C4H2O3",
-    kind: "reactant",
-    pathRole: "participant",
-    method: "wB97X-D / def2-TZVP",
-    solvent: "SMD / Toluene",
-    energyGas: -29.11,
-    energySolution: -30.21,
-    energyUnit: "kcal/mol",
-    sourceStatus: "demo",
-    sourceFileId: "orca-out",
-    position: { x: -440, y: 210 },
-  },
-  {
-    id: "ts-endo",
-    label: "TS1 (Endo)",
-    formula: "C10H12",
-    kind: "transition",
-    method: "wB97X-D / def2-TZVP",
-    solvent: "SMD / Toluene",
-    energyGas: 18.27,
-    energySolution: 19.64,
-    energyUnit: "kcal/mol",
-    sourceStatus: "demo",
-    sourceFileId: "gaussian-log",
-    position: { x: 10, y: -140 },
-  },
-  {
-    id: "ts-exo",
-    label: "TS2 (Exo)",
-    formula: "C10H12",
-    kind: "transition",
-    method: "wB97X-D / def2-TZVP",
-    solvent: "SMD / Toluene",
-    energyGas: 20.11,
-    energySolution: 21.37,
-    energyUnit: "kcal/mol",
-    sourceStatus: "demo",
-    sourceFileId: "gaussian-log",
-    position: { x: 40, y: 310 },
-  },
-  {
-    id: "endo",
-    label: "Endo Adduct",
-    formula: "C10H16",
-    kind: "product",
-    method: "wB97X-D / def2-TZVP",
-    solvent: "SMD / Toluene",
-    energyGas: -11.02,
-    energySolution: -12.41,
-    energyUnit: "kcal/mol",
-    sourceStatus: "demo",
-    sourceFileId: "maple-path",
-    position: { x: 520, y: -60 },
-  },
-  {
-    id: "exo",
-    label: "Exo Adduct",
-    formula: "C10H16",
-    kind: "product",
-    method: "wB97X-D / def2-TZVP",
-    solvent: "SMD / Toluene",
-    energyGas: -8.11,
-    energySolution: -9.23,
-    energyUnit: "kcal/mol",
-    sourceStatus: "demo",
-    sourceFileId: "maple-path",
-    position: { x: 520, y: 300 },
-  },
-]
-
-export const initialEdges: FlowEdge[] = [
-  { id: "edge-1", sourceId: "butadiene", targetId: "ts-endo", label: "+ Diene", stepRole: "addition" },
-  { id: "edge-2", sourceId: "maleic", targetId: "ts-endo", label: "+ Dienophile", stepRole: "addition" },
-  { id: "edge-3", sourceId: "ts-endo", targetId: "endo", label: "-18.53" },
-  { id: "edge-5", sourceId: "ts-exo", targetId: "exo", label: "-11.98" },
-]
-
-export const initialBarriers: FlowBarrier[] = []
-
 export function emptyProjectWorkspace(viewport: CanvasViewport, projectLabel = "Untitled Study"): ProjectWorkspaceSnapshot {
   const canvas = emptyProjectCanvas("canvas-1", projectLabel, viewport)
   return {
@@ -234,44 +79,6 @@ export function emptyProjectWorkspace(viewport: CanvasViewport, projectLabel = "
     energyDisplayOptions: { ...defaultEnergyDisplayOptions },
     viewMode: "canvas",
     inspectorMode: "inspector",
-  }
-}
-
-export function initialProjectWorkspaces(emptyViewport: CanvasViewport): Record<string, ProjectWorkspaceSnapshot> {
-  const initialCanvas = {
-    id: "canvas-1",
-    label: "Diels-Alder Study",
-    nodes: initialNodes,
-    edges: initialEdges,
-    barriers: initialBarriers,
-    annotations: [],
-    viewport: emptyViewport,
-    selectedNodeIds: ["ts-endo"],
-    selectedEdgeIds: [],
-    selectedBarrierIds: [],
-  }
-  return {
-    "diels-alder": projectWorkspaceSnapshot({
-      files: initialFiles,
-      canvases: [initialCanvas],
-      activeCanvasId: "canvas-1",
-      nodes: initialCanvas.nodes,
-      edges: initialCanvas.edges,
-      barriers: initialCanvas.barriers,
-      annotations: initialCanvas.annotations,
-      viewport: initialCanvas.viewport,
-      selectedNodeIds: initialCanvas.selectedNodeIds,
-      selectedEdgeIds: initialCanvas.selectedEdgeIds,
-      selectedBarrierIds: initialCanvas.selectedBarrierIds,
-      selectedFileId: initialFiles[0]?.id ?? null,
-      selectedFileIds: initialFiles[0]?.id ? [initialFiles[0].id] : [],
-      lastSelectedFileId: initialFiles[0]?.id ?? null,
-      energyDisplayOptions: defaultEnergyDisplayOptions,
-      viewMode: "canvas",
-      inspectorMode: "inspector",
-    }),
-    nickel: emptyProjectWorkspace(emptyViewport, "Nickel catalysis"),
-    "ir-screening": emptyProjectWorkspace(emptyViewport, "Ir screening"),
   }
 }
 
@@ -397,14 +204,6 @@ export function localProjectSummary({
   }
 }
 
-export function fallbackLocalProjectSummary(now: number): ProjectSummary {
-  return {
-    id: `local-project-${now}-empty`,
-    label: "Untitled Study",
-    meta: "empty",
-  }
-}
-
 export function createLocalProjectWorkspaceTransition({
   projects,
   workspaces,
@@ -461,7 +260,7 @@ export function createProjectWorkspaceTransition({
   return {
     workspaces: {
       ...workspaces,
-      [activeProjectId]: restoredCurrentSnapshot,
+      ...(activeProjectId ? { [activeProjectId]: restoredCurrentSnapshot } : {}),
       [nextProjectId]: restoredNextSnapshot,
     },
     activeProjectId: nextProjectId,
@@ -489,7 +288,7 @@ export function switchProjectWorkspaceTransition({
   return {
     workspaces: {
       ...workspaces,
-      [activeProjectId]: restoredCurrentSnapshot,
+      ...(activeProjectId ? { [activeProjectId]: restoredCurrentSnapshot } : {}),
       [targetProjectId]: targetSnapshot,
     },
     activeProjectId: targetProjectId,
@@ -516,7 +315,7 @@ export function saveAndActivateProjectWorkspaceTransition({
   return {
     workspaces: {
       ...workspaces,
-      [activeProjectId]: savedCurrentSnapshot,
+      ...(activeProjectId ? { [activeProjectId]: savedCurrentSnapshot } : {}),
       [targetProjectId]: activeSnapshot,
     },
     activeProjectId: targetProjectId,
@@ -536,7 +335,6 @@ export function deleteProjectWorkspaceTransition({
   activeProjectId,
   deletedProjectId,
   currentSnapshot,
-  fallbackProject,
   fallbackSnapshot,
 }: {
   projects: ProjectSummary[]
@@ -544,7 +342,6 @@ export function deleteProjectWorkspaceTransition({
   activeProjectId: string
   deletedProjectId: string
   currentSnapshot: ProjectWorkspaceSnapshot
-  fallbackProject: ProjectSummary
   fallbackSnapshot: ProjectWorkspaceSnapshot
 }): ProjectDeletionTransition | null {
   if (!projects.some((project) => project.id === deletedProjectId)) return null
@@ -553,9 +350,9 @@ export function deleteProjectWorkspaceTransition({
   if (remainingProjects.length === 0) {
     const activeSnapshot = restoreProjectWorkspaceSnapshot(fallbackSnapshot)
     return {
-      projects: [fallbackProject],
-      workspaces: { [fallbackProject.id]: activeSnapshot },
-      activeProjectId: fallbackProject.id,
+      projects: [],
+      workspaces: {},
+      activeProjectId: "",
       activeSnapshot,
       activeChanged: true,
     }
@@ -577,34 +374,6 @@ export function deleteProjectWorkspaceTransition({
     activeSnapshot,
     activeChanged,
   }
-}
-
-export function deleteLocalProjectWorkspaceTransition({
-  projects,
-  workspaces,
-  activeProjectId,
-  deletedProjectId,
-  currentSnapshot,
-  fallbackSnapshot,
-  now,
-}: {
-  projects: ProjectSummary[]
-  workspaces: Record<string, ProjectWorkspaceSnapshot>
-  activeProjectId: string
-  deletedProjectId: string
-  currentSnapshot: ProjectWorkspaceSnapshot
-  fallbackSnapshot: ProjectWorkspaceSnapshot
-  now: number
-}): ProjectDeletionTransition | null {
-  return deleteProjectWorkspaceTransition({
-    projects,
-    workspaces,
-    activeProjectId,
-    deletedProjectId,
-    currentSnapshot,
-    fallbackProject: fallbackLocalProjectSummary(now),
-    fallbackSnapshot,
-  })
 }
 
 export function cloneSourceFiles(files: SourceFile[]): SourceFile[] {

@@ -74,8 +74,6 @@ export type ProjectPackageRestoreTransition =
       validation: ProjectValidationPayload
     }
 
-const builtInDemoProjectIds = new Set(["diels-alder", "nickel", "ir-screening"])
-
 export function serializeProjectPackage(
   input: ProjectPackageSerializationInput,
   runtime: ProjectPackageRuntime,
@@ -146,7 +144,6 @@ export function projectPackageRestoreTransitionFromContent({
   workspaces,
   activeProjectId,
   currentSnapshot,
-  replaceProjects,
 }: {
   content: string
   validation?: ProjectValidationPayload | null
@@ -154,7 +151,6 @@ export function projectPackageRestoreTransitionFromContent({
   workspaces: Record<string, ProjectWorkspaceSnapshot>
   activeProjectId: string
   currentSnapshot: ProjectWorkspaceSnapshot
-  replaceProjects?: boolean
 }): ProjectPackageRestoreTransition {
   const restoredProject = projectPackageRestoreFromContent(content, validation)
   if (!restoredProject.ok) {
@@ -171,26 +167,6 @@ export function projectPackageRestoreTransitionFromContent({
     currentSnapshot,
     targetSnapshot: restoredProject.snapshot,
   })
-
-  if (replaceProjects) {
-    const retainedProjects = projects.filter((project) =>
-      project.id !== restoredProject.project.id && !builtInDemoProjectIds.has(project.id),
-    )
-    const retainedProjectIds = new Set([restoredProject.project.id, ...retainedProjects.map((project) => project.id)])
-    return {
-      ok: true,
-      projects: [
-        restoredProject.project,
-        ...retainedProjects,
-      ],
-      workspaces: Object.fromEntries(
-        Object.entries(transition.workspaces).filter(([projectId]) => retainedProjectIds.has(projectId)),
-      ),
-      activeProjectId: transition.activeProjectId,
-      activeSnapshot: transition.activeSnapshot,
-      validation: restoredProject.validation,
-    }
-  }
 
   return {
     ok: true,

@@ -99,10 +99,10 @@ function createMainWindow() {
     installRuntimeSmokeExit(window)
   } else {
     prepareStartupProjectRestore()
-    window.once("ready-to-show", () => {
-      window.show()
-    })
   }
+  window.once("ready-to-show", () => {
+    window.show()
+  })
 
   if (devServerUrl) {
     void window.loadURL(devServerUrl)
@@ -208,7 +208,6 @@ async function restoreRecentProjectPayloads() {
         projectDirectory: projectPackage.projectDirectory,
         content: projectPackage.content,
         validation: projectPackage.validation,
-        replaceProjects: true,
         source: "startup",
       }
       payloads.push(payload)
@@ -568,12 +567,6 @@ function installRuntimeSmokeExit(window) {
               && Boolean(document.querySelector(".floating-export-trigger"))
             if (hasWorkbench) {
               try {
-                const hasNodeSidebar = Boolean(document.querySelector(".inspector-panel .node-inspector-stack"))
-                const hasExportTrigger = Boolean(document.querySelector(".floating-export-trigger"))
-                if (!hasNodeSidebar || !hasExportTrigger) {
-                  reject(new Error("desktop renderer must expose node inspector and floating export trigger"))
-                  return
-                }
                 const lowerText = text.toLowerCase()
                 const forbiddenHits = forbiddenRuntimeUiTerms.filter((term) => lowerText.includes(term.toLowerCase()))
                 if (forbiddenHits.length > 0) {
@@ -592,26 +585,26 @@ function installRuntimeSmokeExit(window) {
                     return
                   }
                 }
-                const exportTrigger = document.querySelector(".floating-export-trigger")
-                if (!exportTrigger) {
-                  reject(new Error("desktop renderer floating export trigger is missing"))
-                  return
-                }
-                exportTrigger.click()
-                await new Promise((resolve) => window.setTimeout(resolve, 0))
-                const exportPanel = document.querySelector(".export-float-panel .export-panel")
-                const exportFormats = Array.from(document.querySelectorAll(".export-menu-item"))
-                  .map((button) => button.textContent?.trim())
-                  .filter(Boolean)
-                if (!exportPanel || exportFormats.join("|") !== "PNG|XLSX|CDXML") {
-                  reject(new Error("desktop renderer export formats must be PNG, XLSX, CDXML"))
-                  return
-                }
-                const inactiveExportFormats = ["CSV", "SVG", "PDF", "PPTX", "CDX", "JSON"]
-                  .filter((format) => exportFormats.includes(format))
-                if (inactiveExportFormats.length > 0) {
-                  reject(new Error("desktop renderer exposed inactive export formats: " + inactiveExportFormats.join(", ")))
-                  return
+                if (startupRestoreSmoke) {
+                  const exportTrigger = document.querySelector(".floating-export-trigger")
+                  if (!document.querySelector(".inspector-panel .node-inspector-stack") || !exportTrigger || exportTrigger.disabled) {
+                    throw new Error("restored workspace must expose the inspector and export action")
+                  }
+                  exportTrigger.click()
+                  await new Promise((resolve) => window.setTimeout(resolve, 0))
+                  const exportPanel = document.querySelector(".export-float-panel .export-panel")
+                  const exportFormats = Array.from(document.querySelectorAll(".export-menu-item"))
+                    .map((button) => button.textContent?.trim()).filter(Boolean)
+                  if (!exportPanel || exportFormats.join("|") !== "PNG|XLSX|CDXML") {
+                    throw new Error("desktop renderer export formats must be PNG, XLSX, CDXML")
+                  }
+                } else {
+                  const welcome = document.querySelector(".project-welcome")
+                  if (!welcome?.textContent.includes("New project") || !welcome.textContent.includes("Open project")
+                    || document.querySelector(".reaction-node, .project-rail-item, .project-file-card")
+                    || !document.querySelector(".floating-export-trigger")?.disabled) {
+                    throw new Error("first launch must show project guidance without sample data")
+                  }
                 }
                 const desktop = window.rxncanvasDesktop
                 if (!desktop?.getEngineStatus || !desktop?.registerImportCandidates || !desktop?.createProjectFolder || !desktop?.autosaveProjectPackage) {
@@ -904,7 +897,6 @@ async function openRecentProject(filePath, focusedWindow) {
         projectDirectory: projectPackage.projectDirectory,
         content: projectPackage.content,
         validation: projectPackage.validation,
-        replaceProjects: Boolean(projectPackage.projectDirectory),
         source: "recent",
       })
     }
@@ -1449,7 +1441,6 @@ ipcMain.handle("rxncanvas:open-project-package", async () => {
     projectDirectory: projectPackage.projectDirectory,
     content: projectPackage.content,
     validation: projectPackage.validation,
-    replaceProjects: Boolean(projectPackage.projectDirectory),
   }
 })
 
@@ -2057,6 +2048,7 @@ function safeWorkspaceFolderName(value) {
 
 app.whenReady().then(async () => {
   app.setName("RxnCanvas")
+  void getEngineStatus()
   recentProjectsStorePath = path.join(userDataDirectory(), "recent-projects.json")
   const [preferences, recentProjectState] = await Promise.all([
     loadPreferences(userDataDirectory()),

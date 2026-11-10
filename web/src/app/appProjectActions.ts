@@ -1,7 +1,7 @@
 import type { CanvasViewport, ProjectSummary } from "../domain/projectPackages"
 import {
   createLocalProjectWorkspaceTransition,
-  deleteLocalProjectWorkspaceTransition,
+  deleteProjectWorkspaceTransition,
   emptyProjectWorkspace,
   switchProjectWorkspaceTransition,
   type ProjectWorkspaceSnapshot,
@@ -74,7 +74,6 @@ export function deleteProjectAction({
   deletedProjectId,
   currentSnapshot,
   emptyViewport,
-  now,
 }: {
   projects: ProjectSummary[]
   workspaces: Record<string, ProjectWorkspaceSnapshot>
@@ -82,16 +81,14 @@ export function deleteProjectAction({
   deletedProjectId: string
   currentSnapshot: ProjectWorkspaceSnapshot
   emptyViewport: CanvasViewport
-  now: number
 }): DeleteProjectAction {
-  const transition = deleteLocalProjectWorkspaceTransition({
+  const transition = deleteProjectWorkspaceTransition({
     projects,
     workspaces,
     activeProjectId,
     deletedProjectId,
     currentSnapshot,
     fallbackSnapshot: emptyProjectWorkspace(emptyViewport),
-    now,
   })
   if (!transition) return { kind: "none" }
   if (transition.activeChanged) return { kind: "activate", transition: { ...transition, validation: null } }

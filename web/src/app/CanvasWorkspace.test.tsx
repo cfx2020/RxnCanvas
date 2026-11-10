@@ -439,7 +439,7 @@ describe("CanvasWorkspace", () => {
   })
 
 
-  it("renders addition and release terms without a pending relative energy", () => {
+  it.each(["addition-term", "participant-term"] as const)("renders %s and release terms without a pending relative energy", (relativeRole) => {
     const node: FlowNode = {
       id: "external-reactant",
       label: "Maleic Anhydride",
@@ -466,7 +466,7 @@ describe("CanvasWorkspace", () => {
       energyTable: null,
       relativeEnergyTable: null,
       relative: null,
-      relativeRole: "addition-term",
+      relativeRole,
       showInRelativeTable: false,
       expressionTerms: [],
       relativeExpressionTerms: [],
@@ -535,7 +535,7 @@ describe("CanvasWorkspace", () => {
 
     expect(screen.queryByText("addition")).not.toBeInTheDocument()
     expect(screen.queryByText("release")).not.toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/ΔG\s*=\s*pending/)
+    expect(screen.queryByText("pending")).not.toBeInTheDocument()
   })
 
   it("reveals empty edge label affordances only when the curve is hovered", () => {

@@ -48,14 +48,6 @@ export const maxCanvasZoom = 1.65
 export const minimapSize: SurfaceSize = { width: 176, height: 88 }
 export const fallbackCanvasSize: SurfaceSize = { width: 900, height: 640 }
 
-const graphBounds = {
-  minX: -440,
-  minY: -170,
-  maxX: 520 + nodeWidth,
-  maxY: 310 + nodeHeight,
-}
-const primaryFocusNode = { x: 10, y: -140 }
-
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 export function flowNodeSize(node: Pick<FlowNode, "size"> | null | undefined): SurfaceSize {
@@ -159,31 +151,8 @@ export function viewportFromCanvasWheel(
   }
 }
 
-export function defaultCanvasViewportForSize(size: SurfaceSize): CanvasViewport {
-  const { width, height } = size
-
-  if (width < 560) {
-    const zoom = 0.62
-    return {
-      zoom,
-      x: Math.round(width / 2 - (nodeWidth * zoom) / 2 - primaryFocusNode.x * zoom),
-      y: Math.round(134 - primaryFocusNode.y * zoom),
-    }
-  }
-
-  const rangeX = graphBounds.maxX - graphBounds.minX
-  const rangeY = graphBounds.maxY - graphBounds.minY
-  const zoom = clamp(
-    Math.min((width - 96) / rangeX, (height - 120) / rangeY),
-    0.58,
-    0.82,
-  )
-
-  return {
-    zoom,
-    x: Math.round((width - rangeX * zoom) / 2 - graphBounds.minX * zoom),
-    y: Math.round((height - rangeY * zoom) / 2 - graphBounds.minY * zoom),
-  }
+export function defaultCanvasViewportForSize({ width, height }: SurfaceSize): CanvasViewport {
+  return { x: Math.round(width / 2), y: Math.round(height / 2), zoom: 1 }
 }
 
 export function fitViewportToNodesForSize(nodes: FlowNode[], size: SurfaceSize): CanvasViewport {
@@ -584,10 +553,10 @@ export function createMinimapGeometry(
 ): MinimapGeometry {
   const visible = visibleWorldRect(viewport, canvasSize)
   const nodePadding = 120
-  const minX = Math.min(...nodes.map((node) => node.position.x), visible.left, graphBounds.minX) - nodePadding
-  const minY = Math.min(...nodes.map((node) => node.position.y), visible.top, graphBounds.minY) - nodePadding
-  const maxX = Math.max(...nodes.map((node) => node.position.x + flowNodeSize(node).width), visible.right, graphBounds.maxX) + nodePadding
-  const maxY = Math.max(...nodes.map((node) => node.position.y + flowNodeSize(node).height), visible.bottom, graphBounds.maxY) + nodePadding
+  const minX = Math.min(...nodes.map((node) => node.position.x), visible.left) - nodePadding
+  const minY = Math.min(...nodes.map((node) => node.position.y), visible.top) - nodePadding
+  const maxX = Math.max(...nodes.map((node) => node.position.x + flowNodeSize(node).width), visible.right) + nodePadding
+  const maxY = Math.max(...nodes.map((node) => node.position.y + flowNodeSize(node).height), visible.bottom) + nodePadding
   const width = Math.max(1, maxX - minX)
   const height = Math.max(1, maxY - minY)
   // Reserve room for the minimum-size viewport window even when far from the graph.

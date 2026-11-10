@@ -255,203 +255,27 @@ describe("appCanvasPointerActions", () => {
     expect(setBarrierDraft).toHaveBeenCalledWith(null)
   })
 
-  it("marks a source node as an addition term when connecting from its addition connector", () => {
-    const cl: FlowNode = {
-      ...nodes[0],
-      id: "cl",
-      label: "Cl",
-      position: { x: 180, y: -120 },
-    }
-    const canvasNodes = [...nodes, cl]
-    const setNodes = vi.fn()
-    const setEdges = vi.fn()
-    const pushEditHistory = vi.fn()
-
-    completeConnectionToNodeAction({
-      event: pointerEvent({ pointerId: 7 }),
-      targetId: "node-b",
-      connectionDraft: {
-        pointerId: 7,
-        sourceId: "cl",
-        current: { x: 80, y: 120 },
-        stepRole: "addition",
-      },
-      nodes: canvasNodes,
-      edges,
-      appStateSetters: appStateSetters({ setNodes, setEdges }),
-      pushEditHistory,
-    })
-
-    expect(pushEditHistory).toHaveBeenCalledTimes(1)
-    expect(setNodes.mock.calls[0][0].find((node: FlowNode) => node.id === "cl")?.pathRole).toBe("participant")
-    expect(setEdges.mock.calls[0][0]).toContainEqual({
-      id: expect.stringMatching(/^edge-/),
-      sourceId: "cl",
-      targetId: "node-b",
-      label: "path",
-      stepRole: "addition",
-    })
-  })
-
-  it("clears a stale participant role from the path target after reconnecting an addition", () => {
-    const additive: FlowNode = {
-      ...nodes[0],
-      id: "additive",
-      label: "6a",
-    }
-    const target: FlowNode = {
-      ...nodes[1],
-      id: "target",
-      label: "S-s-i8-fix-t-tsr",
-      pathRole: "participant",
-    }
-    const canvasNodes = [nodes[0], additive, target]
-    const canvasEdges: FlowEdge[] = [{ id: "edge-path", sourceId: "node-a", targetId: "target", label: "path" }]
-    const setNodes = vi.fn()
-    const setEdges = vi.fn()
-
-    completeConnectionToNodeAction({
-      event: pointerEvent({ pointerId: 7 }),
-      targetId: "target",
-      connectionDraft: {
-        pointerId: 7,
-        sourceId: "additive",
-        current: { x: 80, y: 120 },
-        stepRole: "addition",
-      },
-      nodes: canvasNodes,
-      edges: canvasEdges,
-      appStateSetters: appStateSetters({ setNodes, setEdges }),
-      pushEditHistory: vi.fn(),
-    })
-
-    const nextNodes = setNodes.mock.calls[0][0] as FlowNode[]
-    expect(nextNodes.find((node) => node.id === "additive")?.pathRole).toBe("participant")
-    expect(nextNodes.find((node) => node.id === "target")?.pathRole).toBeUndefined()
-  })
-
-  it("uses the release magnet role when finishing a snapped window-level connection", () => {
-    const source: FlowNode = {
-      ...nodes[0],
-      id: "source",
-      label: "Source",
-      position: { x: -160, y: 80 },
-    }
-    const n2: FlowNode = {
-      ...nodes[1],
-      id: "n2",
-      label: "N2",
-      position: { x: 320, y: 80 },
-    }
-    const canvasNodes = [source, n2]
+  it("finishes an addition at the main-edge midpoint and a release at a species card", () => {
+    const species = { ...nodes[0], id: "species", label: "Mn", position: { x: 700, y: 0 } }
+    const canvasNodes = [...nodes, species]
     const setNodes = vi.fn()
     const setEdges = vi.fn()
     const setConnectionDraft = vi.fn()
     const pushEditHistory = vi.fn()
-
+    const setters = appStateSetters({ setNodes, setEdges, setConnectionDraft })
     finishConnectionDraftAtClientPointAction({
-      pointerId: 7,
-      clientX: 322,
-      clientY: 151,
-      connectionDraft: {
-        pointerId: 7,
-        sourceId: "source",
-        current: { x: 322, y: 151 },
-      },
-      nodes: canvasNodes,
-      releasePoint: { x: 322, y: 151 },
-      connectionSnapRadiusWorld: 44,
-      nodeIdSet: new Set(canvasNodes.map((node) => node.id)),
-      edges: [],
-      appStateSetters: appStateSetters({ setNodes, setEdges, setConnectionDraft }),
-      pushEditHistory,
-      now: 123,
+      pointerId: 7, clientX: 0, clientY: 0,
+      connectionDraft: { pointerId: 7, sourceId: "species", current: { x: 0, y: 0 }, snapTargetId: "node-b", snapPathEdgeId: "edge-ab" },
+      nodes: canvasNodes, edges, nodeIdSet: new Set(canvasNodes.map((node) => node.id)), appStateSetters: setters, pushEditHistory, now: 123,
     })
-
-    expect(pushEditHistory).toHaveBeenCalledTimes(1)
-    expect(setNodes.mock.calls[0][0].find((node: FlowNode) => node.id === "n2")?.pathRole).toBe("participant")
-    expect(setEdges).toHaveBeenCalledWith([{
-      id: "edge-123",
-      sourceId: "source",
-      targetId: "n2",
-      label: "path",
-      stepRole: "release",
-    }])
-    expect(setConnectionDraft).toHaveBeenCalledWith(null)
-  })
-
-  it("marks a target node as a release term when connecting to its release connector", () => {
-    const n2: FlowNode = {
-      ...nodes[0],
-      id: "n2",
-      label: "N2",
-      position: { x: 180, y: -120 },
-    }
-    const canvasNodes = [...nodes, n2]
-    const setNodes = vi.fn()
-    const setEdges = vi.fn()
-    const pushEditHistory = vi.fn()
-
+    expect(setEdges.mock.calls[0][0]).toContainEqual({ id: "edge-123", sourceId: "species", targetId: "node-b", label: "path", stepRole: "addition", pathEdgeId: "edge-ab" })
+    expect(setNodes.mock.calls[0][0].find((node: FlowNode) => node.id === "species").pathRole).toBe("participant")
     completeConnectionToNodeAction({
-      event: pointerEvent({ pointerId: 7 }),
-      targetId: "n2",
-      targetStepRole: "release",
-      connectionDraft: {
-        pointerId: 7,
-        sourceId: "node-b",
-        current: { x: 180, y: -120 },
-      },
-      nodes: canvasNodes,
-      edges,
-      appStateSetters: appStateSetters({ setNodes, setEdges }),
-      pushEditHistory,
+      event: pointerEvent({ pointerId: 8 }), targetId: "species",
+      connectionDraft: { pointerId: 8, sourceId: "node-a", current: { x: 0, y: 0 }, pathEdgeId: "edge-ab" },
+      nodes: canvasNodes, edges, appStateSetters: setters, pushEditHistory,
     })
-
-    expect(pushEditHistory).toHaveBeenCalledTimes(1)
-    expect(setNodes.mock.calls[0][0].find((node: FlowNode) => node.id === "n2")?.pathRole).toBe("participant")
-    expect(setEdges.mock.calls[0][0]).toContainEqual({
-      id: expect.stringMatching(/^edge-/),
-      sourceId: "node-b",
-      targetId: "n2",
-      label: "path",
-      stepRole: "release",
-    })
-  })
-
-  it("keeps an addition role when its draft is released over a release connector", () => {
-    const cl: FlowNode = {
-      ...nodes[0],
-      id: "cl",
-      label: "Cl",
-      position: { x: 180, y: -120 },
-    }
-    const canvasNodes = [...nodes, cl]
-    const setNodes = vi.fn()
-    const setEdges = vi.fn()
-
-    completeConnectionToNodeAction({
-      event: pointerEvent({ pointerId: 7 }),
-      targetId: "node-b",
-      targetStepRole: "release",
-      connectionDraft: {
-        pointerId: 7,
-        sourceId: "cl",
-        current: { x: 80, y: 120 },
-        stepRole: "addition",
-      },
-      nodes: canvasNodes,
-      edges,
-      appStateSetters: appStateSetters({ setNodes, setEdges }),
-      pushEditHistory: vi.fn(),
-    })
-
-    expect(setNodes.mock.calls[0][0].find((node: FlowNode) => node.id === "cl")?.pathRole).toBe("participant")
-    expect(setEdges.mock.calls[0][0]).toContainEqual({
-      id: expect.stringMatching(/^edge-/),
-      sourceId: "cl",
-      targetId: "node-b",
-      label: "path",
-      stepRole: "addition",
-    })
+    expect(setEdges.mock.calls[1][0]).toContainEqual(expect.objectContaining({ sourceId: "node-a", targetId: "species", stepRole: "release", pathEdgeId: "edge-ab" }))
+    expect(pushEditHistory).toHaveBeenCalledTimes(2)
   })
 })

@@ -1,5 +1,5 @@
 import type { FlowBarrier, FlowEdge, FlowNode } from "../domain/projectPackages"
-import { reconcileEdgeDerivedPathRoles } from "../domain/reactionGraphRoles"
+import { pruneDanglingStepEdges, reconcileEdgeDerivedPathRoles } from "../domain/reactionGraphRoles"
 import { hasCanvasSelection, type CanvasSelectionIds } from "./canvasSelectionState"
 export * from "./canvasMutationState"
 export * from "./canvasKeyboardState"
@@ -61,11 +61,11 @@ export function deleteCanvasSelection(
   const selectedBarrierIdSet = new Set(selection.barrierIds)
 
   const nodes = collections.nodes.filter((node) => !selectedNodeIdSet.has(node.id))
-  const edges = collections.edges.filter((edge) => (
+  const edges = pruneDanglingStepEdges(collections.edges.filter((edge) => (
       !selectedEdgeIdSet.has(edge.id)
       && !selectedNodeIdSet.has(edge.sourceId)
       && !selectedNodeIdSet.has(edge.targetId)
-    ))
+    )))
   return {
     nodes: reconcileEdgeDerivedPathRoles(nodes, edges),
     edges,

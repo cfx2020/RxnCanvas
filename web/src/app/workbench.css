@@ -513,7 +513,6 @@
 .theme-dark .toolbar-select-group,
 .theme-dark .toolbar-select-group select,
 .theme-dark .toolbar-zoom-readout,
-.theme-dark .engine-status-pill,
 .theme-dark .workbench-energy-table-mode {
   border-color: rgba(145, 180, 199, 0.16);
   background: rgba(28, 43, 56, 0.74);
@@ -855,20 +854,6 @@ select,
   right: -7px;
 }
 
-.node-step-connector {
-  top: calc(50% - 38px);
-}
-
-.node-step-connector-addition {
-  left: auto;
-  right: -7px;
-}
-
-.node-step-connector-release {
-  left: -7px;
-  right: auto;
-}
-
 .edge-visible-path {
   stroke: rgba(72, 100, 120, 0.48);
   stroke-width: 2;
@@ -997,15 +982,6 @@ select,
 .reaction-node.has-input-edge .node-connector-in,
 .reaction-node.has-output-edge .node-connector-out,
 .reaction-node .node-connector-out.is-keyboard-active {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(-50%) scale(1);
-}
-
-.reaction-node.is-selected .node-step-connector,
-.reaction-node:hover .node-step-connector,
-.reaction-node:focus-within .node-step-connector,
-.canvas-surface.is-connecting-path .reaction-node .node-step-connector-release {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(-50%) scale(1);
@@ -1262,10 +1238,6 @@ select,
 .reaction-node:hover .node-connector,
 .reaction-node:focus-within .node-connector,
 .canvas-surface.is-connecting .reaction-node .node-connector-in,
-.canvas-surface.is-connecting-path .reaction-node .node-step-connector-release,
-.reaction-node.is-selected .node-step-connector,
-.reaction-node:hover .node-step-connector,
-.reaction-node:focus-within .node-step-connector,
 .reaction-node.has-input-edge .node-connector-in,
 .reaction-node.has-output-edge .node-connector-out,
 .reaction-node .node-connector-out.is-keyboard-active {
@@ -1278,20 +1250,6 @@ select,
 
 .node-connector-out {
   right: -7px;
-}
-
-.node-step-connector {
-  top: calc(50% - 38px);
-}
-
-.node-step-connector-addition {
-  left: auto;
-  right: -7px;
-}
-
-.node-step-connector-release {
-  left: -7px;
-  right: auto;
 }
 
 .node-barrier-handle {
@@ -6478,19 +6436,6 @@ input:focus-visible,
   transform: translateY(-50%) scale(1.08) !important;
 }
 
-.reaction-node.is-connection-snap-target-release .node-step-connector-release {
-  width: 16px !important;
-  height: 16px !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  background: #b45a49 !important;
-  box-shadow:
-    0 0 0 6px rgba(255, 255, 255, 0.76),
-    0 0 0 13px rgba(180, 88, 72, 0.18),
-    0 16px 32px rgba(180, 88, 72, 0.28) !important;
-  transform: translateY(-50%) scale(1.08) !important;
-}
-
 /* 2026-06-26 preferences + context menus: keep low-frequency actions out of the floating toolbar. */
 .project-rail-footer {
   margin-top: auto;
@@ -7608,31 +7553,6 @@ input:focus-visible,
 .reaction-node .node-connector-in { left: -4px !important; }
 .reaction-node .node-connector-out { right: -4px !important; }
 
-.reaction-node .node-step-connector-addition {
-  top: 68% !important;
-  left: auto !important;
-  right: -4px !important;
-  transform: translateY(-50%) !important;
-}
-
-.reaction-node .node-step-connector-release {
-  top: 68% !important;
-  left: -4px !important;
-  right: auto !important;
-  transform: translateY(-50%) !important;
-}
-
-.reaction-node .node-step-connector {
-  opacity: 0 !important;
-}
-
-.reaction-node:hover .node-step-connector,
-.reaction-node.is-selected .node-step-connector,
-.reaction-node:focus-within .node-step-connector,
-.canvas-surface.is-connecting-path .reaction-node .node-step-connector-release {
-  opacity: 0.9 !important;
-}
-
 .reaction-node:hover .node-connector,
 .reaction-node.is-selected .node-connector,
 .reaction-node:focus-within .node-connector {
@@ -8592,11 +8512,7 @@ input:focus-visible,
   box-shadow: 0 0 0 4px rgba(246, 160, 78, 0.18), 0 0 18px rgba(246, 160, 78, 0.3) !important;
 }
 
-/* 2026-06-28 startup restore and minimap containment:
-   Desktop startup restore is asynchronous; keep demo workspace data off the
-   first frame while the recent project payload is being restored. Minimap and
-   zoom chrome must anchor to the visible canvas pane, not an old min-height
-   floor that can sit below a short or Dock-covered window. */
+/* Keep canvas controls inside the visible pane, including short desktop windows. */
 .app-shell,
 .workspace,
 .canvas-stage {
@@ -8631,6 +8547,112 @@ input:focus-visible,
   color: #2c4154;
   box-shadow: 0 20px 58px rgba(54, 74, 88, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(18px);
+}
+
+.window-toolbar-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.welcome-window-title {
+  flex: 1;
+  color: inherit;
+  font-weight: 750;
+  -webkit-app-region: drag;
+}
+
+.project-welcome {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  overflow: auto;
+  padding: 40px 28px;
+}
+
+.project-welcome-content {
+  width: min(100%, 520px);
+}
+
+.project-welcome h1 {
+  margin: 0 0 12px;
+  font-size: 26px;
+  letter-spacing: 0;
+}
+
+.project-welcome p {
+  margin: 0 0 26px;
+  line-height: 1.65;
+  color: #627585;
+}
+
+.project-welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.project-welcome button,
+.project-welcome input {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid #ccdce0;
+  border-radius: 10px;
+  background: #fff;
+  color: #234550;
+}
+
+.project-welcome button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-weight: 700;
+}
+
+.project-welcome button.is-primary {
+  background: #178471;
+  border-color: #178471;
+  color: #fff;
+}
+
+.project-welcome button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.project-welcome form {
+  display: grid;
+  gap: 12px;
+}
+
+.project-welcome ol {
+  display: grid;
+  gap: 22px;
+  margin: 38px 0 0;
+  padding-left: 22px;
+}
+
+.project-welcome li {
+  padding-left: 8px;
+}
+
+.project-welcome li span {
+  display: block;
+  margin-top: 5px;
+  color: #627585;
+  line-height: 1.5;
+}
+
+.theme-dark .project-welcome p,
+.theme-dark .project-welcome li span {
+  color: #a6bdc8;
+}
+
+.theme-dark .project-welcome input,
+.theme-dark .project-welcome button:not(.is-primary) {
+  background: #1a303a;
+  border-color: #3c5663;
+  color: #dceaf4;
 }
 
 .startup-restore-view strong {
@@ -10982,38 +11004,19 @@ input:focus-visible,
   transform: translateY(-50%) !important;
 }
 
-.app-shell .reaction-node .node-connector-in,
-.app-shell .reaction-node .node-step-connector-release {
+.app-shell .reaction-node .node-connector-in {
   left: -4px !important;
 }
 
-.app-shell .reaction-node .node-connector-out,
-.app-shell .reaction-node .node-step-connector-addition {
+.app-shell .reaction-node .node-connector-out {
   right: -4px !important;
-}
-
-.app-shell .reaction-node .node-step-connector-addition {
-  left: auto !important;
-}
-
-.app-shell .reaction-node .node-step-connector-release {
-  right: auto !important;
-}
-
-.app-shell .reaction-node .node-step-connector-addition,
-.app-shell .reaction-node .node-step-connector-release {
-  top: calc(50% - 38px) !important;
-  height: 12px !important;
-  min-height: 12px !important;
-  transform: translateY(-50%) !important;
 }
 
 .app-shell .reaction-node:hover .node-connector,
 .app-shell .reaction-node.is-selected .node-connector,
 .app-shell .reaction-node:focus-within .node-connector,
 .canvas-surface.is-connecting-barrier .reaction-node .node-connector-in,
-.canvas-surface.is-connecting-barrier .reaction-node .node-connector-out,
-.canvas-surface.is-connecting-path .reaction-node .node-step-connector-release {
+.canvas-surface.is-connecting-barrier .reaction-node .node-connector-out {
   opacity: 1 !important;
   border-color: rgba(39, 154, 128, 0.32) !important;
   background: rgba(222, 246, 240, 0.94) !important;
@@ -11290,32 +11293,12 @@ input:focus-visible,
   transform: translateY(-50%) !important;
 }
 
-.app-shell .reaction-node .node-connector-in,
-.app-shell .reaction-node .node-step-connector-release {
+.app-shell .reaction-node .node-connector-in {
   left: -14px !important;
 }
 
-.app-shell .reaction-node .node-connector-out,
-.app-shell .reaction-node .node-step-connector-addition {
+.app-shell .reaction-node .node-connector-out {
   right: -14px !important;
-}
-
-.app-shell .reaction-node .node-step-connector-addition {
-  left: auto !important;
-}
-
-.app-shell .reaction-node .node-step-connector-release {
-  right: auto !important;
-}
-
-.app-shell .reaction-node .node-step-connector-addition,
-.app-shell .reaction-node .node-step-connector-release {
-  top: calc(50% - 38px) !important;
-  width: 28px !important;
-  min-width: 28px !important;
-  height: 28px !important;
-  min-height: 28px !important;
-  transform: translateY(-50%) !important;
 }
 
 /* 2026-07-13 responsive sidebar contract.
@@ -11535,19 +11518,10 @@ input:focus-visible,
     box-shadow 160ms ease;
 }
 
-.app-shell .reaction-node .node-step-connector::before {
-  height: 18px;
-}
-
 .app-shell .reaction-node:hover .node-connector::before,
 .app-shell .reaction-node:focus-within .node-connector::before {
   opacity: 0.82;
   transform: translate(-50%, -50%) scaleY(0.92);
-}
-
-.app-shell .reaction-node:hover .node-step-connector-release::before,
-.app-shell .reaction-node:focus-within .node-step-connector-release::before {
-  background: rgba(190, 91, 75, 0.72);
 }
 
 .app-shell .reaction-node .node-connector:hover::before,
@@ -11555,8 +11529,7 @@ input:focus-visible,
 .app-shell .reaction-node .node-connector-out.is-keyboard-active::before,
 .app-shell .reaction-node.is-connection-snap-target .node-connector-in::before,
 .app-shell .reaction-node.is-barrier-snap-target-left .node-connector-in::before,
-.app-shell .reaction-node.is-barrier-snap-target-right .node-connector-out::before,
-.app-shell .reaction-node.is-connection-snap-target-release .node-step-connector-release::before {
+.app-shell .reaction-node.is-barrier-snap-target-right .node-connector-out::before {
   opacity: 1;
   transform: translate(-50%, -50%) scaleY(1);
 }
@@ -11573,27 +11546,13 @@ input:focus-visible,
 
 .app-shell .reaction-node.is-connection-snap-target .node-connector-in::before,
 .app-shell .reaction-node.is-barrier-snap-target-left .node-connector-in::before,
-.app-shell .reaction-node.is-barrier-snap-target-right .node-connector-out::before,
-.app-shell .reaction-node.is-connection-snap-target-release .node-step-connector-release::before {
+.app-shell .reaction-node.is-barrier-snap-target-right .node-connector-out::before {
   height: 32px;
   background: rgba(190, 91, 75, 0.92);
   box-shadow:
     0 0 0 2px rgba(255, 255, 255, 0.82),
     0 0 0 8px rgba(190, 91, 75, 0.18),
     0 0 22px rgba(155, 67, 55, 0.38);
-}
-
-.app-shell .reaction-node.is-connection-snap-target-release .node-step-connector-release::before {
-  height: 22px;
-}
-
-.app-shell .reaction-node .node-step-connector-release:hover::before,
-.app-shell .reaction-node .node-step-connector-release:focus-visible::before {
-  background: rgba(190, 91, 75, 0.82);
-  box-shadow:
-    0 0 0 2px rgba(255, 255, 255, 0.72),
-    0 0 0 6px rgba(190, 91, 75, 0.14),
-    0 0 18px rgba(155, 67, 55, 0.3);
 }
 
 .app-shell.theme-dark .reaction-node .node-connector::before {
@@ -11609,8 +11568,7 @@ input:focus-visible,
 .app-shell.theme-dark .reaction-node .node-connector-out.is-keyboard-active::before,
 .app-shell.theme-dark .reaction-node.is-connection-snap-target .node-connector-in::before,
 .app-shell.theme-dark .reaction-node.is-barrier-snap-target-left .node-connector-in::before,
-.app-shell.theme-dark .reaction-node.is-barrier-snap-target-right .node-connector-out::before,
-.app-shell.theme-dark .reaction-node.is-connection-snap-target-release .node-step-connector-release::before {
+.app-shell.theme-dark .reaction-node.is-barrier-snap-target-right .node-connector-out::before {
   background: rgba(229, 132, 116, 0.9);
 }
 

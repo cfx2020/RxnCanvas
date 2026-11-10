@@ -116,8 +116,22 @@ describe("appCanvasEffects", () => {
       sourceId: "source",
       current: { x: 320, y: 187 },
       snapTargetId: "target",
+      snapTargetSide: "left",
     })
 
     dispose()
   })
+  it("cancels a midpoint draft without creating a connection", () => {
+    const setConnectionDraft = vi.fn()
+    const finish = vi.fn(() => true)
+    const dispose = subscribeConnectionDraftPointer({
+      draft: { pointerId: 8, sourceId: "source", pathEdgeId: "step", current: { x: 0, y: 0 } },
+      screenToWorld: (point) => point, setConnectionDraft, finishConnectionDraftAtClientPoint: finish,
+    })
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 8 }))
+    expect(setConnectionDraft).toHaveBeenCalledWith(null)
+    expect(finish).not.toHaveBeenCalled()
+    dispose()
+  })
+
 })

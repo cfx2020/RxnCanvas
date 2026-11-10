@@ -20,8 +20,8 @@ export type CanvasPointerDraft = {
   current: Point
   snapTargetId?: string
   snapTargetSide?: "left" | "right"
-  snapStepRole?: "release"
-  stepRole?: "addition"
+  snapPathEdgeId?: string
+  pathEdgeId?: string
 }
 
 export type CanvasNodeDragSubject = {

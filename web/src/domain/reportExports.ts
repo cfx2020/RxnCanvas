@@ -41,6 +41,7 @@ export type ReportExportEdge = {
   targetId: string
   label: string
   stepRole?: EdgeStepRole
+  pathEdgeId?: string
 }
 
 export type ReportExportFile = {
@@ -267,13 +268,15 @@ function cdxmlSideSpecies(
         ? edge.targetId
         : null
     if (!participantId) return
-    const pathId = edge.sourceId === participantId ? edge.targetId : edge.sourceId
+    const path = context.edges.find((item) => item.id === edge.pathEdgeId && item.stepRole !== "addition" && item.stepRole !== "release")
+    if (!path) return
+    const pathId = edge.stepRole === "addition" ? path.targetId : path.sourceId
     const participant = nodeById.get(participantId)
     const anchor = levelByNodeId.get(pathId)
     if (!participant || !anchor) return
-    const arrowAnchor = cdxmlSideSpeciesArrowAnchor(edge.stepRole, pathId, diagram)
-    const lane = laneByPathId.get(pathId) ?? 0
-    laneByPathId.set(pathId, lane + 1)
+    const arrowAnchor = cdxmlSideSpeciesArrowAnchor(path, diagram)
+    const lane = laneByPathId.get(`${path.id}:${edge.stepRole}`) ?? 0
+    laneByPathId.set(`${path.id}:${edge.stepRole}`, lane + 1)
     sideSpecies.push({
       role: edge.stepRole,
       label: participant.label || participant.formula || "species",
@@ -292,19 +295,11 @@ function cdxmlSideSpecies(
 }
 
 function cdxmlSideSpeciesArrowAnchor(
-  role: "addition" | "release",
-  pathId: string,
+  path: ReportExportEdge,
   diagram: EnergyDiagramModel,
-): { x: number; y: number; tangentX?: number; tangentY?: number } | undefined {
-  const link = role === "addition"
-    ? diagram.links.find((item) => item.target.nodeId === pathId)
-    : diagram.links.find((item) => item.source.nodeId === pathId)
-  if (!link) {
-    const level = diagram.levels.find((item) => item.nodeId === pathId)
-    if (!level) return undefined
-    const direction = role === "addition" ? -1 : 1
-    return { x: level.x + direction * 26, y: level.y, tangentX: 1, tangentY: 0 }
-  }
+): { x: number; y: number; tangentX: number; tangentY: number } | undefined {
+  const link = diagram.links.find((item) => item.source.nodeId === path.sourceId && item.target.nodeId === path.targetId)
+  if (!link) return undefined
   const source = {
     x: link.source.x + Math.min(Math.max(link.source.lineWidth * 0.34, 18), 24) / 2,
     y: link.source.y,
@@ -313,9 +308,7 @@ function cdxmlSideSpeciesArrowAnchor(
     x: link.target.x - Math.min(Math.max(link.target.lineWidth * 0.34, 18), 24) / 2,
     y: link.target.y,
   }
-  return role === "addition"
-    ? { ...interpolatePoint(target, source, 0.16), tangentX: target.x - source.x, tangentY: target.y - source.y }
-    : { ...interpolatePoint(source, target, 0.16), tangentX: target.x - source.x, tangentY: target.y - source.y }
+  return { ...interpolatePoint(source, target, 0.5), tangentX: target.x - source.x, tangentY: target.y - source.y }
 }
 
 function interpolatePoint(

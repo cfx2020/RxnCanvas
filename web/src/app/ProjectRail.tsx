@@ -485,7 +485,7 @@ export const ProjectRail = memo(function ProjectRail({
         <div className="project-rail-region project-rail-region-files">
           <RailSection
             title="Files"
-            onDropFiles={(droppedFiles) => onDropProjectFiles(activeProjectId, droppedFiles)}
+            onDropFiles={activeProjectId ? (droppedFiles) => onDropProjectFiles(activeProjectId, droppedFiles) : undefined}
             headingActions={(
               <>
                 <button
@@ -535,6 +535,7 @@ export const ProjectRail = memo(function ProjectRail({
                 </button>
                 <button
                   type="button"
+                  disabled={!activeProjectId}
                   aria-label="Import files"
                   title="Import files"
                   onClick={() => {

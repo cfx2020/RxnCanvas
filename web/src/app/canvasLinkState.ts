@@ -1,4 +1,4 @@
-import type { EdgeStepRole, FlowBarrier, FlowEdge, Point } from "../domain/projectPackages"
+import type { FlowBarrier, FlowEdge, Point } from "../domain/projectPackages"
 import { draftMatchesPointer, type CanvasPointerDraft } from "./canvasDragState"
 import {
   barrierOnlySelection,
@@ -29,13 +29,6 @@ export type CompletedBarrierDraftTransition = {
   inspectorMode: "inspector" | null
 }
 
-export type KeyboardConnectionEdgeTransition = {
-  edge: FlowEdge
-  selection: CanvasSelectionIds
-  keyboardEdgeSourceId: null
-  inspectorMode: "inspector"
-}
-
 export type StartConnectionDraftTransition = {
   selection: CanvasSelectionIds
   keyboardEdgeSourceId: null
@@ -59,12 +52,12 @@ export function startConnectionDraftTransition(
   pointerId: number,
   sourceId: string,
   current: Point,
-  stepRole?: Extract<EdgeStepRole, "addition">,
+  pathEdgeId?: string,
 ): StartConnectionDraftTransition {
   const connectionDraft: CanvasPointerDraft = { pointerId, sourceId, current }
-  if (stepRole) connectionDraft.stepRole = stepRole
+  if (pathEdgeId) connectionDraft.pathEdgeId = pathEdgeId
   return {
-    selection: nodeOnlySelection(sourceId),
+    selection: pathEdgeId ? edgeOnlySelection(pathEdgeId) : nodeOnlySelection(sourceId),
     keyboardEdgeSourceId: null,
     connectionDraft,
   }
@@ -120,55 +113,19 @@ export function completeConnectionDraftTransition(
   }
 }
 
-export function appendConnectionEdge(edges: FlowEdge[], id: string, target: CanvasLinkTarget, stepRole?: FlowEdge["stepRole"]): FlowEdge[] {
-  const edge: FlowEdge = { id, sourceId: target.sourceId, targetId: target.targetId, label: "path" }
-  if (stepRole) edge.stepRole = stepRole
-  return [
-    ...edges,
-    edge,
-  ]
-}
-
 export function createConnectionEdgeTransition(
   edges: FlowEdge[],
   id: string,
   sourceId: string,
   targetId: string,
-  stepRole?: FlowEdge["stepRole"],
 ): CanvasLinkCreation<FlowEdge> | null {
   const target = validLinkTarget(sourceId, targetId)
   if (!target) return null
   return {
     target,
-    items: appendConnectionEdge(edges, id, target, stepRole),
+    items: [...edges, { id, ...target, label: "path" }],
     selection: edgeOnlySelection(id),
   }
-}
-
-export function keyboardConnectionEdgeTransition(
-  id: string,
-  sourceId: string | null,
-  targetId: string,
-): KeyboardConnectionEdgeTransition | null {
-  const target = validLinkTarget(sourceId, targetId)
-  if (!target) return null
-  return {
-    edge: { id, sourceId: target.sourceId, targetId: target.targetId, label: "path" },
-    selection: edgeOnlySelection(id),
-    keyboardEdgeSourceId: null,
-    inspectorMode: "inspector",
-  }
-}
-
-export function appendBarrierAnnotation(
-  barriers: FlowBarrier[],
-  id: string,
-  target: CanvasLinkTarget,
-): FlowBarrier[] {
-  return [
-    ...barriers,
-    { id, sourceId: target.sourceId, targetId: target.targetId },
-  ]
 }
 
 export function createBarrierAnnotationTransition(
@@ -182,7 +139,7 @@ export function createBarrierAnnotationTransition(
   if (!target) return null
   return {
     target,
-    items: appendBarrierAnnotation(barriers, id, target),
+    items: [...barriers, { id, ...target }],
     selection: barrierOnlySelection(id),
   }
 }

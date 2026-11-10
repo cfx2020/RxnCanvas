@@ -7,12 +7,9 @@ import {
   cloneFlowNodes,
   createLocalProjectWorkspaceTransition,
   createProjectWorkspaceTransition,
-  deleteLocalProjectWorkspaceTransition,
   deleteProjectWorkspaceTransition,
-  fallbackLocalProjectSummary,
   cloneSourceFiles,
   emptyProjectWorkspace,
-  initialProjectWorkspaces,
   localProjectSummary,
   projectWorkspaceFromPackage,
   projectWorkspaceSnapshot,
@@ -118,21 +115,6 @@ function workspace(): ProjectWorkspaceSnapshot {
 }
 
 describe("projectWorkspace", () => {
-  it("builds initial project workspaces from a shared default viewport", () => {
-    const viewport = { x: 100, y: 200, zoom: 0.5 }
-    const workspaces = initialProjectWorkspaces(viewport)
-
-    expect(workspaces["diels-alder"].nodes).toHaveLength(6)
-    expect(workspaces["diels-alder"].selectedNodeIds).toEqual(["ts-endo"])
-    expect(workspaces.nickel).toMatchObject({
-      files: [],
-      nodes: [],
-      viewport,
-      inspectorMode: "inspector",
-      viewMode: "canvas",
-    })
-  })
-
   it("creates empty project workspaces without sharing mutable options", () => {
     const first = emptyProjectWorkspace({ x: 0, y: 0, zoom: 1 })
     const second = emptyProjectWorkspace({ x: 10, y: 10, zoom: 0.5 })
@@ -375,7 +357,6 @@ describe("projectWorkspace", () => {
       activeProjectId: "active",
       deletedProjectId: "deleted",
       currentSnapshot,
-      fallbackProject: { id: "fallback", label: "Fallback", meta: "empty" },
       fallbackSnapshot,
     })
 
@@ -390,7 +371,6 @@ describe("projectWorkspace", () => {
   it("builds a project deletion transition for active and final projects", () => {
     const currentSnapshot = workspace()
     const targetSnapshot = emptyProjectWorkspace({ x: 3, y: 4, zoom: 0.7 })
-    const fallbackProject = { id: "fallback", label: "Fallback", meta: "empty" }
     const fallbackSnapshot = emptyProjectWorkspace({ x: 0, y: 0, zoom: 1 })
     const activeDeleted = deleteProjectWorkspaceTransition({
       projects: [
@@ -401,7 +381,6 @@ describe("projectWorkspace", () => {
       activeProjectId: "active",
       deletedProjectId: "active",
       currentSnapshot,
-      fallbackProject,
       fallbackSnapshot,
     })
 
@@ -415,12 +394,12 @@ describe("projectWorkspace", () => {
       activeProjectId: "active",
       deletedProjectId: "active",
       currentSnapshot,
-      fallbackProject,
       fallbackSnapshot,
     })
 
-    expect(finalDeleted?.projects).toEqual([fallbackProject])
-    expect(finalDeleted?.activeProjectId).toBe("fallback")
+    expect(finalDeleted?.projects).toEqual([])
+    expect(finalDeleted?.workspaces).toEqual({})
+    expect(finalDeleted?.activeProjectId).toBe("")
     expect(finalDeleted?.activeSnapshot).toEqual(fallbackSnapshot)
     expect(deleteProjectWorkspaceTransition({
       projects: [],
@@ -428,32 +407,8 @@ describe("projectWorkspace", () => {
       activeProjectId: "active",
       deletedProjectId: "missing",
       currentSnapshot,
-      fallbackProject,
       fallbackSnapshot,
     })).toBeNull()
-  })
-
-  it("builds local project deletion transitions with generated fallback projects", () => {
-    const currentSnapshot = workspace()
-    const fallbackSnapshot = emptyProjectWorkspace({ x: 0, y: 0, zoom: 1 })
-    const finalDeleted = deleteLocalProjectWorkspaceTransition({
-      projects: [{ id: "active", label: "Active", meta: "open" }],
-      workspaces: { active: currentSnapshot },
-      activeProjectId: "active",
-      deletedProjectId: "active",
-      currentSnapshot,
-      fallbackSnapshot,
-      now: 777,
-    })
-
-    expect(fallbackLocalProjectSummary(777)).toEqual({
-      id: "local-project-777-empty",
-      label: "Untitled Study",
-      meta: "empty",
-    })
-    expect(finalDeleted?.projects).toEqual([fallbackLocalProjectSummary(777)])
-    expect(finalDeleted?.activeProjectId).toBe("local-project-777-empty")
-    expect(finalDeleted?.activeSnapshot).toEqual(fallbackSnapshot)
   })
 
   it("restores project package content into an active canvas workspace", () => {

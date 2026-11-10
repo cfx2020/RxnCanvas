@@ -1,5 +1,20 @@
 import type { FlowEdge, FlowNode } from "./projectPackages"
 
+export function isPathEdge(edge: FlowEdge): boolean {
+  return edge.stepRole !== "addition" && edge.stepRole !== "release"
+}
+
+export function pruneDanglingStepEdges(edges: FlowEdge[]): FlowEdge[] {
+  const paths = new Map(edges.filter(isPathEdge).map((edge) => [edge.id, edge]))
+  return edges.filter((edge) => {
+    if (isPathEdge(edge)) return true
+    const path = edge.pathEdgeId ? paths.get(edge.pathEdgeId) : null
+    const participantId = sideSpeciesParticipantNodeId(edge)
+    return Boolean(path && participantId !== path.sourceId && participantId !== path.targetId
+      && (edge.stepRole === "addition" ? edge.targetId === path.targetId : edge.sourceId === path.sourceId))
+  })
+}
+
 export function sideSpeciesParticipantNodeId(edge: FlowEdge): string | null {
   if (edge.stepRole === "addition") return edge.sourceId
   if (edge.stepRole === "release") return edge.targetId

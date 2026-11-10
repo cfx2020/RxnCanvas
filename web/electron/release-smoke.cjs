@@ -251,7 +251,7 @@ function verifyWindowsInstallerSmokeScript() {
   assert(source.includes("--rxncanvas-smoke-exit"), "Windows installer smoke must launch the installed app with runtime smoke flag")
   assert(source.includes("RXNCANVAS_DESKTOP_RUNTIME_SMOKE_OK"), "Windows installer smoke must verify the runtime smoke marker")
   assert(source.includes('"180000"'), "Windows installer smoke must allow hosted-runner antivirus scanning during install and uninstall")
-  assert(source.includes("45000"), "Windows installer smoke must allow a bounded first-run engine startup budget")
+  assert(source.includes("90000"), "Windows installer smoke must allow a bounded first-run engine startup budget")
   assert(source.includes("maxRetries"), "Windows installer smoke cleanup must retry transient Windows file locks")
   assert(source.includes("cleanup deferred"), "Windows installer smoke cleanup must not hide a successful install lifecycle behind transient file locks")
 }
@@ -272,9 +272,7 @@ function verifyRuntimeSmokeScript() {
   assert(mainSource.includes("RXNCANVAS_DESKTOP_RUNTIME_SMOKE_OK"), "Electron main must emit runtime smoke success marker")
   assert(mainSource.includes("desktop packaged runtime must use bundled Python engine with cclib"), "runtime smoke must verify bundled Python+cclib")
   assert(mainSource.includes("forbiddenRuntimeUiTerms"), "Electron runtime smoke must guard inactive UI terms")
-  assert(mainSource.includes("node inspector and floating export trigger"), "Electron runtime smoke must verify active node inspector/export trigger")
   assert(mainSource.includes("PNG|XLSX|CDXML"), "Electron runtime smoke must verify active export menu formats")
-  assert(mainSource.includes("inactiveExportFormats"), "Electron runtime smoke must guard inactive export formats")
   assert(smokeSource.includes("String(appTimeoutMs)"), "runtime smoke launcher must pass the packaged app timeout budget")
   assert(mainSource.includes("titleBarStyle: process.platform === \"darwin\" ? \"hidden\" : \"default\""), "macOS window must use hidden titlebar instead of hiddenInset")
   assert(mainSource.includes("trafficLightPosition: macTrafficLightPosition"), "macOS traffic lights must use a stable explicit position")
@@ -385,7 +383,7 @@ function verifyCurrentPlatformUnpackedApp() {
   const executablePath = path.join(appPath, "Contents", "MacOS", "RxnCanvas")
   const asarPath = path.join(appPath, "Contents", "Resources", "app.asar")
   const resourcesIconPath = path.join(appPath, "Contents", "Resources", "icon.icns")
-  const enginePath = path.join(appPath, "Contents", "Resources", "engine", "rxncanvas-engine")
+  const enginePath = path.join(appPath, "Contents", "Resources", "engine", "rxncanvas-engine", "rxncanvas-engine")
 
   assert(fs.existsSync(infoPlistPath), "mac unpacked app missing Info.plist")
   assert(fs.existsSync(executablePath), "mac unpacked app missing executable")
@@ -417,6 +415,7 @@ function verifyCurrentPlatformUnpackedApp() {
   assert(infoPlist.includes("icon.icns"), "Info.plist missing app icon reference")
   assert(fs.existsSync(enginePath), "mac unpacked app missing bundled rxncanvas-engine")
   assert(fs.statSync(enginePath).mode & 0o111, "bundled rxncanvas-engine is not executable")
+  assert(fs.statSync(path.join(path.dirname(enginePath), "_internal")).isDirectory(), "bundled engine dependencies are missing")
   verifyCurrentMacElectronLocales(appPath, asarPath)
   verifyCurrentAsarBuildResources(asarPath)
 }
@@ -484,7 +483,7 @@ function verifyWindowsUnpackedApp() {
 
   const executablePath = path.join(appPath, "RxnCanvas.exe")
   const asarPath = path.join(appPath, "resources", "app.asar")
-  const enginePath = path.join(appPath, "resources", "engine", "rxncanvas-engine.exe")
+  const enginePath = path.join(appPath, "resources", "engine", "rxncanvas-engine", "rxncanvas-engine.exe")
   if (!fs.existsSync(enginePath) && process.platform !== "win32") {
     console.warn("Existing Windows unpacked app predates bundled engine config; rebuild on Windows to refresh it.")
     return
@@ -506,7 +505,8 @@ function verifyWindowsUnpackedApp() {
   }
   assert(fs.statSync(executablePath).size > 50 * 1024 * 1024, "RxnCanvas.exe is unexpectedly small")
   assert(fs.statSync(asarPath).size > 1024 * 1024, "Windows app.asar is unexpectedly small")
-  assert(fs.statSync(enginePath).size > 1024 * 1024, "Windows bundled rxncanvas-engine.exe is unexpectedly small")
+  assert(fs.statSync(enginePath).size > 64 * 1024, "Windows bundled rxncanvas-engine.exe is unexpectedly small")
+  assert(fs.statSync(path.join(path.dirname(enginePath), "_internal")).isDirectory(), "Windows bundled engine dependencies are missing")
   assertWindowsX64Executable(executablePath)
   assertWindowsExecutable(enginePath, "Windows bundled rxncanvas-engine.exe")
 }

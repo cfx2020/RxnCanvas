@@ -50,7 +50,6 @@ describe("appProjectActions", () => {
       deletedProjectId: "other",
       currentSnapshot: activeWorkspace,
       emptyViewport: viewport,
-      now: 1,
     })
     expect(action.kind).toBe("delete-inactive")
     if (action.kind === "delete-inactive") expect(action.projects.map((project) => project.id)).toEqual(["active"])

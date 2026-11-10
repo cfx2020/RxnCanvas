@@ -165,7 +165,6 @@ export type ProjectPackageOpenPayload = {
   filePath?: string
   projectDirectory?: string | null
   validation?: ProjectValidationPayload | null
-  replaceProjects?: boolean
   source?: string
 }
 
@@ -176,12 +175,10 @@ export type ProjectPackageOpenResult = {
   filePath?: string
   projectDirectory?: string | null
   validation?: ProjectValidationPayload | null
-  replaceProjects?: boolean
   source?: string
 }
 
 export type RestoreProjectPackageOptions = {
-  replaceProjects?: boolean
   projectDirectory?: string | null
 }
 
@@ -234,7 +231,6 @@ export async function openProjectPackageFromRuntime({
   const result = await desktopApi?.openProjectPackage()
   if (!result || result.canceled || !result.content) return
   restoreProjectPackage(result.content, result.validation, {
-    replaceProjects: result.replaceProjects ?? Boolean(result.projectDirectory),
     projectDirectory: result.projectDirectory,
   })
 }
@@ -317,7 +313,6 @@ export function subscribeProjectPackageRuntimeMenus({
     desktopApi?.onMenuSaveProject?.(saveProjectPackage),
     desktopApi?.onOpenProjectContent?.((payload) => {
       restoreProjectPackage(payload.content, payload.validation, {
-        replaceProjects: payload.replaceProjects,
         projectDirectory: payload.projectDirectory,
       })
     }),
@@ -412,16 +407,23 @@ export function watchDesktopEngineStatus({
   setEngineStatus: (status: DesktopEngineStatus | null) => void
 }): () => void {
   let canceled = false
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
   setEngineStatus(null)
-  const statusRequest = desktopApi?.getEngineStatus ? desktopApi.getEngineStatus() : getBrowserEngineStatus()
-  void statusRequest.then((status) => {
-    if (!canceled) setEngineStatus(status)
-  }).catch((error: unknown) => {
+  const checkStatus = async () => {
+    let status: DesktopEngineStatus
+    try {
+      status = await (desktopApi?.getEngineStatus ? desktopApi.getEngineStatus() : getBrowserEngineStatus())
+    } catch (error) {
+      status = engineStatusFailure(error)
+    }
     if (canceled) return
-    setEngineStatus(engineStatusFailure(error))
-  })
+    setEngineStatus(status)
+    if (!status.ok) retryTimer = setTimeout(checkStatus, 5000)
+  }
+  void checkStatus()
 
   return () => {
     canceled = true
+    clearTimeout(retryTimer)
   }
 }

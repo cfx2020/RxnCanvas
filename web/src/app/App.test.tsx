@@ -1,6 +1,8 @@
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { StrictMode } from "react"
 import { App } from "./App"
+import { buildProjectPackage } from "../domain/projectPackages"
+import { initialProjects, initialFiles, initialNodes, initialEdges, initialBarriers } from "../test/fixtures/workbench"
 import { BrowserEngineError, parseBrowserSourceFile } from "./browserEngine"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
 import type { DesktopImportSourceFilesPayload } from "./importRegistration"
@@ -13,6 +15,33 @@ vi.mock("./browserEngine", async (importOriginal) => ({
     data: { status: "ready", engineVersion: "test", capabilities: ["import.full_file"] },
   })),
 }))
+
+async function renderWorkbench(allProjects = false) {
+  const result = render(<App />)
+  if (window.rxncanvasDesktop?.getStartupProjectContent) return result
+  const projectInput = await screen.findByLabelText("Open project package")
+  for (const project of (allProjects ? [...initialProjects].reverse() : [initialProjects[0]])) {
+    const populated = project.id === "diels-alder"
+    const content = JSON.stringify(buildProjectPackage(project, populated ? initialFiles : [], [{
+      id: "canvas-1",
+      label: project.label,
+      nodes: populated ? initialNodes : [],
+      edges: populated ? initialEdges : [],
+      barriers: populated ? initialBarriers : [],
+      annotations: [],
+      viewport: { x: -71, y: 221, zoom: 0.62 },
+      selectedNodeIds: populated ? ["ts-endo"] : [],
+      selectedEdgeIds: [],
+      selectedBarrierIds: [],
+    }], { activeCanvasId: "canvas-1" }))
+    const file = new File([content], `${project.id}.rxncanvas.json`, { type: "application/json" })
+    Object.defineProperty(file, "text", { value: async () => content })
+    await act(async () => {
+      fireEvent.change(projectInput, { target: { files: [file] } })
+    })
+  }
+  return result
+}
 
 function transformScale(transform: string): number {
   const match = transform.match(/scale\(([^)]+)\)/)
@@ -90,10 +119,10 @@ function dispatchDrop(
 
 function dispatchPointer(
   element: Element | Window,
-  type: "pointerDown" | "pointerMove" | "pointerUp",
+  type: "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel",
   options: { button?: number; clientX: number; clientY: number; pointerId: number },
 ) {
-  const eventType = type === "pointerDown" ? "pointerdown" : type === "pointerMove" ? "pointermove" : "pointerup"
+  const eventType = type.toLowerCase()
   const event = new MouseEvent(eventType, {
     bubbles: true,
     cancelable: true,
@@ -367,8 +396,8 @@ function errorTerminatedGaussianSource(
 }
 
 describe("App", () => {
-  it("keeps registered node kinds independent of filenames and selection", () => {
-    render(<App />)
+  it("keeps registered node kinds independent of filenames and selection", async () => {
+    await renderWorkbench()
     const cases = [
       ["Node TS1 (Endo)", "node-transition"],
       ["Node 1,3-Butadiene", "node-reactant"],
@@ -405,7 +434,7 @@ describe("App", () => {
   })
 
   it("renders the desktop canvas workbench", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     expect(toolbar).toBeInTheDocument()
@@ -435,7 +464,7 @@ describe("App", () => {
     })
   })
 
-  it("uses only native macOS traffic lights in the desktop shell", () => {
+  it("uses only native macOS traffic lights in the desktop shell", async () => {
     Object.defineProperty(window, "rxncanvasDesktop", {
       configurable: true,
       value: {
@@ -457,14 +486,14 @@ describe("App", () => {
       },
     })
 
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
 
     expect(container.querySelector(".app-shell.is-macos-desktop")).toBeInTheDocument()
     expect(container.querySelector(".macos-traffic-light-ghosts")).not.toBeInTheDocument()
   })
 
-  it("toggles the project rail and node inspector independently", () => {
-    const { container } = render(<App />)
+  it("toggles the project rail and node inspector independently", async () => {
+    const { container } = await renderWorkbench()
     const workspace = container.querySelector(".workspace") as HTMLElement
     const inspector = container.querySelector(".inspector-panel") as HTMLElement
 
@@ -502,8 +531,8 @@ describe("App", () => {
     expect(inspector).not.toHaveAttribute("inert")
   })
 
-  it("keeps non-desktop bridge workflows out of the active workbench", () => {
-    render(<App />)
+  it("keeps non-desktop bridge workflows out of the active workbench", async () => {
+    await renderWorkbench()
 
     const activeText = document.body.textContent ?? ""
     for (const forbidden of ["local-http", "Python bridge", "ShellClient", "cloud", "sync", "Search flows", "Preferences", "Add Node", "Compute", "Profile", "Computer Profile", "Objects", "Object Registry", "Apply correction"]) {
@@ -520,7 +549,7 @@ describe("App", () => {
   })
 
   it("opens a saved project package from the project rail in browser preview", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const packageContent = JSON.stringify({
       schemaVersion: 1,
@@ -570,7 +599,7 @@ describe("App", () => {
   })
 
   it("pans the canvas with wheel input and zooms pinch-style wheel input", async () => {
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
 
     const surface = container.querySelector(".canvas-surface") as HTMLElement
     const world = container.querySelector(".canvas-world") as HTMLElement
@@ -617,7 +646,7 @@ describe("App", () => {
   })
 
   it("rubber-bands nodes with the select tool and keeps blank panning on the pan tool", async () => {
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     const surface = screen.getByLabelText("Graph canvas surface")
@@ -649,12 +678,14 @@ describe("App", () => {
   })
 
   it("keeps node drag previews continuous and snaps the persisted position on release", async () => {
-    render(<App />)
+    await renderWorkbench()
 
-    const node = screen.getByRole("button", { name: "Node TS1 (Endo)" })
+    const node = screen.getByRole("button", { name: "Node 1,3-Butadiene" })
     const start = transformTranslate(node.style.transform)
-    const connectedEdge = screen.getByRole("button", { name: "Edge 1,3-Butadiene to TS1 (Endo): Addition + Diene" })
+    const connectedEdge = screen.getByRole("button", { name: "Edge 1,3-Butadiene to TS1 (Endo): path" })
     const connectedPath = connectedEdge.querySelector(".edge-visible-path") as SVGPathElement
+    const additionPath = screen.getByRole("button", { name: "Edge Maleic Anhydride to TS1 (Endo): Addition + Dienophile" }).querySelector(".edge-visible-path")!
+    const additionBefore = additionPath.getAttribute("d")
     const connectedPathBefore = connectedPath.getAttribute("d")
 
     dispatchPointer(node, "pointerDown", { button: 0, clientX: 320, clientY: 240, pointerId: 73 })
@@ -671,6 +702,7 @@ describe("App", () => {
       expect(preview.y % 8).not.toBe(0)
     })
     expect(connectedPath.getAttribute("d")).not.toBe(connectedPathBefore)
+    expect(additionPath.getAttribute("d")).not.toBe(additionBefore)
 
     dispatchPointer(node, "pointerUp", { button: 0, clientX: 333, clientY: 247, pointerId: 73 })
 
@@ -684,7 +716,7 @@ describe("App", () => {
   })
 
   it("resizes node cards from the bottom-right handle and records undo history", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const node = screen.getByRole("button", { name: "Node TS1 (Endo)" })
     const handle = screen.getByRole("button", { name: "Resize node TS1 (Endo)" })
@@ -711,7 +743,7 @@ describe("App", () => {
   })
 
   it("previews minimap navigation locally and commits the canvas viewport on release", async () => {
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
 
     const surface = container.querySelector(".canvas-surface") as HTMLElement
     const world = container.querySelector(".canvas-world") as HTMLElement
@@ -749,8 +781,8 @@ describe("App", () => {
     expect(container.querySelector(".minimap-window.is-draft")).not.toBeInTheDocument()
   })
 
-  it("offers table-backed canvas energy controls and moves unit selection into settings", () => {
-    render(<App />)
+  it("offers table-backed canvas energy controls and moves unit selection into settings", async () => {
+    await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     const energySelect = within(toolbar).getByLabelText("Energy")
@@ -783,7 +815,7 @@ describe("App", () => {
     fireEvent.click(within(units).getByRole("button", { name: "Hartree (Eh)" }))
     expect(within(units).getByRole("button", { name: "Hartree (Eh)" })).toHaveAttribute("aria-pressed", "true")
 
-    expect(screen.getAllByText("0.000000 Eh").length).toBeGreaterThan(0)
+    expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toHaveTextContent("0.076907")
     fireEvent.keyDown(window, { key: "t" })
     expect(fireEvent.keyDown(window, { key: "k", metaKey: true })).toBe(false)
     expect(screen.queryByRole("region", { name: "Energy table" })).not.toBeInTheDocument()
@@ -794,8 +826,8 @@ describe("App", () => {
     expect(settingsTrigger).toHaveFocus()
   })
 
-  it("restores command palette focus and hands it through to settings", () => {
-    render(<App />)
+  it("restores command palette focus and hands it through to settings", async () => {
+    await renderWorkbench()
     const settingsTrigger = screen.getByRole("button", { name: "Settings" })
     settingsTrigger.focus()
 
@@ -831,8 +863,8 @@ describe("App", () => {
     expect(settingsTrigger).toHaveFocus()
   })
 
-  it("keeps original workbench routes visible without a backend bridge", () => {
-    render(<App />)
+  it("keeps original workbench routes visible without a backend bridge", async () => {
+    await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     fireEvent.click(within(toolbar).getByRole("button", { name: "Table view" }))
@@ -864,8 +896,8 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Open with external app" })).toBeInTheDocument()
   })
 
-  it("offers a persistent dark mode toggle in the window chrome", () => {
-    render(<App />)
+  it("offers a persistent dark mode toggle in the window chrome", async () => {
+    await renderWorkbench()
 
     const shell = document.querySelector(".app-shell") as HTMLElement
     expect(shell).toHaveClass("theme-light")
@@ -876,8 +908,8 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeInTheDocument()
   })
 
-  it("creates named local projects and keeps project workspaces isolated", () => {
-    render(<App />)
+  it("creates named local projects and keeps project workspaces isolated", async () => {
+    await renderWorkbench()
 
     const workspaceActions = screen.getByRole("button", { name: "Workspace actions" })
     expect(workspaceActions).toHaveAttribute("aria-expanded", "false")
@@ -904,8 +936,8 @@ describe("App", () => {
     expect(screen.getByText("No local files")).toBeInTheDocument()
   })
 
-  it("removes local projects from the sidebar after confirmation", () => {
-    render(<App />)
+  it("removes local projects from the sidebar after confirmation", async () => {
+    await renderWorkbench(true)
 
     fireEvent.click(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }))
     expect(screen.getByRole("menuitem", { name: "Remove from sidebar" })).toBeInTheDocument()
@@ -938,7 +970,7 @@ describe("App", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove from sidebar" }))
 
     expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Nickel catalysis empty" })).toHaveAttribute("aria-current", "true")
+    expect(screen.getByRole("button", { name: "Nickel catalysis open" })).toHaveAttribute("aria-current", "true")
     expect(screen.queryByRole("button", { name: "Node TS1 (Endo)" })).not.toBeInTheDocument()
     expect(screen.getByText("No nodes in this project")).toBeInTheDocument()
     expect(screen.getByText("No local files")).toBeInTheDocument()
@@ -961,7 +993,6 @@ describe("App", () => {
             content: crossProjectAutosavePackage("project-a", "Project A", "A.log", "sources/a.log"),
             filePath: "/tmp/project-a.rxncanvas",
             projectDirectory: "/tmp/project-a.rxncanvas",
-            replaceProjects: false,
             source: "startup",
             validation: null,
           },
@@ -970,7 +1001,7 @@ describe("App", () => {
       forgetProject,
     })
 
-    render(<App />)
+    await renderWorkbench()
     expect(await screen.findByRole("button", { name: "Project A open" })).toHaveAttribute("aria-current", "true")
 
     vi.useFakeTimers()
@@ -1006,8 +1037,8 @@ describe("App", () => {
     }
   })
 
-  it("creates canvases from project actions and only deletes them from the sidebar", () => {
-    render(<App />)
+  it("creates canvases from project actions and only deletes them from the sidebar", async () => {
+    await renderWorkbench()
 
     fireEvent.click(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }))
     expect(screen.getByRole("menuitem", { name: "New canvas" })).toBeInTheDocument()
@@ -1034,8 +1065,8 @@ describe("App", () => {
     expect(within(tabList).getByRole("tab", { name: "Diels-Alder Study" })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("creates a canvas from the top tab plus without switching to an empty phantom project", () => {
-    render(<App />)
+  it("creates a canvas from the top tab plus without switching to an empty phantom project", async () => {
+    await renderWorkbench()
 
     const tabList = screen.getByRole("tablist", { name: "Project canvases" })
     fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
@@ -1047,8 +1078,8 @@ describe("App", () => {
     expect(screen.queryByText("No local files")).not.toBeInTheDocument()
   })
 
-  it("renames a canvas tab in place", () => {
-    render(<App />)
+  it("renames a canvas tab in place", async () => {
+    await renderWorkbench()
     fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
 
     const tabList = screen.getByRole("tablist", { name: "Project canvases" })
@@ -1060,8 +1091,8 @@ describe("App", () => {
     expect(within(tabList).getByRole("tab", { name: "Alternative route" })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("pastes copied nodes with project-wide unique ids across canvases", () => {
-    render(<App />)
+  it("pastes copied nodes with project-wide unique ids across canvases", async () => {
+    await renderWorkbench()
 
     const surface = screen.getByLabelText("Graph canvas surface")
     fireEvent.keyDown(surface, { key: "a", metaKey: true })
@@ -1084,9 +1115,9 @@ describe("App", () => {
   })
 
   it("imports dropped local files into an inactive project row", async () => {
-    render(<App />)
+    await renderWorkbench(true)
 
-    const nickelProjectButton = screen.getByRole("button", { name: "Nickel catalysis empty" })
+    const nickelProjectButton = screen.getByRole("button", { name: "Nickel catalysis open" })
     const nickelProjectRow = nickelProjectButton.closest(".project-rail-item") as HTMLElement
     const file = new File(["FINAL SINGLE POINT ENERGY -22.5"], "dropped-nickel.out", { type: "text/plain" })
     const dataTransfer = new TestDataTransfer([file])
@@ -1102,14 +1133,14 @@ describe("App", () => {
 
     expect(await screen.findByRole("button", { name: fileButtonName("dropped-nickel.out", "ORCA") })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Node dropped-nickel" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Nickel catalysis empty" })).toHaveAttribute("aria-current", "true")
+    expect(screen.getByRole("button", { name: "Nickel catalysis open" })).toHaveAttribute("aria-current", "true")
 
     fireEvent.click(screen.getByRole("button", { name: "Diels-Alder Study open" }))
     expect(screen.queryByRole("button", { name: fileButtonName("dropped-nickel.out", "ORCA") })).not.toBeInTheDocument()
   })
 
   it("imports dropped local files into the active file list without adding canvas nodes", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const initialNodeCount = document.querySelectorAll(".reaction-node").length
     const rail = screen.getByRole("complementary", { name: "Project rail" })
@@ -1162,7 +1193,7 @@ describe("App", () => {
         onMenuSaveProject: vi.fn(() => vi.fn()),
       },
     })
-    render(<App />)
+    await renderWorkbench()
 
     const rail = screen.getByRole("complementary", { name: "Project rail" })
     const filesSection = within(rail).getByText("Files").closest(".rail-section") as HTMLElement
@@ -1234,7 +1265,7 @@ describe("App", () => {
         onMenuSaveProject: vi.fn(() => vi.fn()),
       },
     })
-    render(<App />)
+    await renderWorkbench()
 
     const rail = screen.getByRole("complementary", { name: "Project rail" })
     const filesSection = within(rail).getByText("Files").closest(".rail-section") as HTMLElement
@@ -1349,7 +1380,7 @@ describe("App", () => {
         onMenuSaveProject: vi.fn(() => vi.fn()),
       },
     })
-    render(<App />)
+    await renderWorkbench()
 
     const rail = screen.getByRole("complementary", { name: "Project rail" })
     const filesSection = within(rail).getByText("Files").closest(".rail-section") as HTMLElement
@@ -1444,7 +1475,7 @@ describe("App", () => {
         onMenuSaveProject: vi.fn(() => vi.fn()),
       },
     })
-    render(<App />)
+    await renderWorkbench()
 
     const rail = screen.getByRole("complementary", { name: "Project rail" })
     const filesSection = within(rail).getByText("Files").closest(".rail-section") as HTMLElement
@@ -1507,7 +1538,6 @@ describe("App", () => {
           canceled: false,
           content: startupPackageContent,
           projectDirectory: "/tmp/finder-study.rxncanvas",
-          replaceProjects: true,
           source: "startup",
           validation: null,
         }),
@@ -1528,7 +1558,7 @@ describe("App", () => {
         onOpenProjectContent: vi.fn(() => vi.fn()),
       },
     })
-    render(<App />)
+    await renderWorkbench()
 
     expect(await screen.findByRole("button", { name: "Finder Study open" })).toHaveAttribute("aria-current", "true")
     const rail = screen.getByRole("complementary", { name: "Project rail" })
@@ -1571,7 +1601,7 @@ describe("App", () => {
   })
 
   it("groups gas and solution logs into one draggable structure row", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const input = screen.getByLabelText("Import calculation files")
     const gasLog = new File(["SCF Done: E(RwB97XD) = -101.0"], "Bfix6-ts.log", { type: "text/plain" })
@@ -1608,7 +1638,7 @@ describe("App", () => {
   })
 
   it("drags all source files from Shift-selected structure rows", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const input = screen.getByLabelText("Import calculation files")
     const files = [
@@ -1648,7 +1678,7 @@ describe("App", () => {
   })
 
   it("keeps failed browser solution logs grouped but unavailable for solvation pairing", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const input = screen.getByLabelText("Import calculation files")
     const gasLog = new File(["SCF Done: E(RwB97XD) = -101.0\nSMD"], "i1p6.log", { type: "text/plain" })
@@ -1691,7 +1721,7 @@ describe("App", () => {
   })
 
   it("shows a missing gas indicator for solution logs and clears it after the gas log arrives", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const input = screen.getByLabelText("Import calculation files")
     const solutionLog = new File(["SCF Done: E(RwB97XD) = -102.0"], "i1p6-sol.log", { type: "text/plain" })
@@ -1718,8 +1748,8 @@ describe("App", () => {
     expect(groupedRow.querySelector(".project-file-phase-badges.has-missing-gas")).not.toBeInTheDocument()
   })
 
-  it("keeps object registry correction out of the main UI while preserving structure preview", () => {
-    render(<App />)
+  it("keeps object registry correction out of the main UI while preserving structure preview", async () => {
+    await renderWorkbench()
 
     const inspector = screen.getByRole("complementary", { name: "Inspector" })
     expect(inspector.querySelector(".inspector-rail-header")).not.toBeInTheDocument()
@@ -1744,8 +1774,8 @@ describe("App", () => {
     expect(openStructure).toHaveFocus()
   })
 
-  it.each([false, true])("syncs the inspector when opening a node card structure preview (pending edge: %s)", (pendingEdge) => {
-    render(<App />)
+  it.each([false, true])("syncs the inspector when opening a node card structure preview (pending edge: %s)", async (pendingEdge) => {
+    await renderWorkbench()
     const inspector = screen.getByRole("complementary", { name: "Inspector" })
     expect(inspector).toHaveTextContent("TS1 (Endo)")
     const edges = document.querySelectorAll('[aria-label^="Edge "]')
@@ -1773,7 +1803,7 @@ describe("App", () => {
   })
 
   it("preserves the original structure opener through the 3D to 2D handoff", async () => {
-    render(<App />)
+    await renderWorkbench()
 
     const openStructure = screen.getByRole("button", { name: "Open 3D Structure" })
     openStructure.focus()
@@ -1793,8 +1823,8 @@ describe("App", () => {
     expect(openStructure).toHaveFocus()
   })
 
-  it("sets the relative energy zero point from a canvas node", () => {
-    render(<App />)
+  it("sets the relative energy zero point from a canvas node", async () => {
+    await renderWorkbench()
 
     const tsNode = screen.getByRole("button", { name: "Node TS1 (Endo)" })
     fireEvent.contextMenu(tsNode, { clientX: 680, clientY: 240 })
@@ -1805,8 +1835,8 @@ describe("App", () => {
     expect(within(tsNode).queryByText("0.00 kcal/mol")).not.toBeInTheDocument()
   })
 
-  it("keeps node structure previews expanded without a collapse control", () => {
-    render(<App />)
+  it("keeps node structure previews expanded without a collapse control", async () => {
+    await renderWorkbench()
 
     const tsNode = screen.getByRole("button", { name: "Node TS1 (Endo)" })
     expect(within(tsNode).getByRole("group", { name: "TS1 (Endo) formula-only structure preview" })).toBeInTheDocument()
@@ -1814,8 +1844,8 @@ describe("App", () => {
     expect(within(tsNode).queryByRole("button", { name: "Show structure preview for TS1 (Endo)" })).not.toBeInTheDocument()
   })
 
-  it("keeps reaction path semantics out of canvas context menus", () => {
-    render(<App />)
+  it("keeps reaction path semantics out of canvas context menus", async () => {
+    await renderWorkbench()
 
     const productNode = screen.getByRole("button", { name: "Node Endo Adduct" })
     fireEvent.contextMenu(productNode, { clientX: 840, clientY: 320 })
@@ -1833,8 +1863,8 @@ describe("App", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument()
   })
 
-  it("creates a reaction edge from node handles without showing edge editors in the inspector", () => {
-    render(<App />)
+  it("creates a reaction edge from node handles without showing edge editors in the inspector", async () => {
+    await renderWorkbench()
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Start edge from TS1 (Endo)" }), {
       button: 0,
@@ -1854,8 +1884,8 @@ describe("App", () => {
     expect(screen.getAllByRole("button", { name: /Edge TS1 \(Endo\) to Exo Adduct/ })).toHaveLength(1)
   })
 
-  it("finishes edge drags released on the window and clears empty releases", () => {
-    const { container } = render(<App />)
+  it("finishes edge drags released on the window and clears empty releases", async () => {
+    const { container } = await renderWorkbench()
 
     const startHandle = screen.getByRole("button", { name: "Start edge from TS1 (Endo)" })
     const targetNode = screen.getByRole("button", { name: "Node Exo Adduct" })
@@ -1892,45 +1922,29 @@ describe("App", () => {
     }
   })
 
-  it("drags from a middle output to a release connector to mark a released side species", () => {
-    const { container } = render(<App />)
-
-    const startHandle = screen.getByRole("button", { name: "Start edge from TS1 (Endo)" })
-    const targetNode = screen.getByRole("button", { name: "Node Exo Adduct" })
-    const releaseHandle = screen.getByRole("button", { name: "Finish release edge at Exo Adduct" })
-
-    dispatchPointer(startHandle, "pointerDown", { button: 0, clientX: 610, clientY: 320, pointerId: 83 })
-    expect(container.querySelector(".connection-preview-path")).toBeInTheDocument()
-
-    dispatchPointer(releaseHandle, "pointerUp", { button: 0, clientX: 1040, clientY: 540, pointerId: 83 })
-
-    expect(screen.getByRole("button", { name: /Edge TS1 \(Endo\) to Exo Adduct: Release path/ })).toBeInTheDocument()
-    expect(targetNode).toHaveClass("node-participant")
-    expect(targetNode).not.toHaveTextContent("PART")
-    expect(container.querySelector(".edge-role-release")).toBeInTheDocument()
-    expect(container.querySelector(".connection-preview-path")).not.toBeInTheDocument()
-  })
-
-  it("drags from an addition connector to a middle input", () => {
-    const { container } = render(<App />)
-
-    const sourceNode = screen.getByRole("button", { name: "Node Maleic Anhydride" })
-    const additionHandle = screen.getByRole("button", { name: "Start addition edge from Maleic Anhydride" })
-    const targetNode = screen.getByRole("button", { name: "Node Exo Adduct" })
-
-    dispatchPointer(additionHandle, "pointerDown", { button: 0, clientX: 410, clientY: 280, pointerId: 84 })
-    expect(container.querySelector(".connection-preview-path.is-addition")).toBeInTheDocument()
-
-    dispatchPointer(targetNode, "pointerUp", { button: 0, clientX: 850, clientY: 580, pointerId: 84 })
-
-    expect(screen.getByRole("button", { name: /Edge Maleic Anhydride to Exo Adduct: Addition path/ })).toBeInTheDocument()
-    expect(sourceNode).toHaveClass("node-participant")
+  it("adds a release to an existing side species and undoes only that new connection", async () => {
+    const { container } = await renderWorkbench()
+    const start = container.querySelector('[data-flow-midpoint-edge-id="edge-3"]')!
+    const target = screen.getByRole("button", { name: "Node Maleic Anhydride" })
+    expect(container.querySelector(".node-step-connector")).not.toBeInTheDocument()
+    dispatchPointer(start, "pointerDown", { button: 0, clientX: 610, clientY: 320, pointerId: 83 })
+    expect(container.querySelector(".connection-preview-path.is-release")).toBeInTheDocument()
+    dispatchPointer(target, "pointerUp", { button: 0, clientX: 300, clientY: 540, pointerId: 83 })
+    expect(screen.getByRole("button", { name: /Edge TS1 \(Endo\) to Maleic Anhydride: Release path/ })).toBeInTheDocument()
     expect(container.querySelector(".edge-role-addition")).toBeInTheDocument()
+    expect(target).toHaveClass("node-participant")
     expect(container.querySelector(".connection-preview-path")).not.toBeInTheDocument()
+    const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Undo canvas edit" }))
+    expect(container.querySelector(".edge-role-addition")).toBeInTheDocument()
+    expect(container.querySelector(".edge-role-release")).not.toBeInTheDocument()
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Redo canvas edit" }))
+    expect(container.querySelector(".edge-role-addition")).toBeInTheDocument()
+    expect(container.querySelector(".edge-role-release")).toBeInTheDocument()
   })
 
-  it("creates a reaction edge with keyboard-accessible node handles", () => {
-    render(<App />)
+  it("creates a reaction edge with keyboard-accessible node handles", async () => {
+    await renderWorkbench()
 
     const startHandle = screen.getByRole("button", { name: "Start edge from TS1 (Endo)" })
     fireEvent.keyDown(startHandle, { key: "Enter" })
@@ -1944,8 +1958,40 @@ describe("App", () => {
     expect(screen.getAllByRole("button", { name: /Edge TS1 \(Endo\) to Exo Adduct/ })).toHaveLength(1)
   })
 
-  it("edits edge labels inline and tracks the change in canvas history", () => {
-    render(<App />)
+  it("cancels a midpoint drag bubbling from a species without replacing its addition", async () => {
+    const { container } = await renderWorkbench()
+    const start = container.querySelector('[data-flow-midpoint-edge-id="edge-3"]')!
+    const target = screen.getByRole("button", { name: "Node Maleic Anhydride" })
+    const restoreTargetHit = mockElementsFromPoint([target])
+    try {
+      dispatchPointer(start, "pointerDown", { clientX: 610, clientY: 320, pointerId: 84 })
+      expect(container.querySelector(".connection-preview-path.is-release")).toBeInTheDocument()
+      dispatchPointer(target, "pointerCancel", { clientX: 300, clientY: 540, pointerId: 84 })
+      dispatchPointer(target, "pointerUp", { clientX: 300, clientY: 540, pointerId: 84 })
+      expect(container.querySelector(".connection-preview-path")).not.toBeInTheDocument()
+      expect(container.querySelector(".edge-role-addition")).toBeInTheDocument()
+      expect(container.querySelector(".edge-role-release")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Undo canvas edit" })).toBeDisabled()
+    } finally {
+      restoreTargetHit()
+    }
+  })
+
+  it.each([
+    ["Maleic Anhydride", "Exo Adduct"],
+    ["TS1 (Endo)", "Maleic Anhydride"],
+  ])("rejects keyboard main paths between %s and %s when one is a side species", async (source, target) => {
+    const { container } = await renderWorkbench()
+    const edgesBefore = container.querySelectorAll(".edge-visible-path").length
+    fireEvent.keyDown(screen.getByRole("button", { name: `Start edge from ${source}` }), { key: "Enter" })
+    fireEvent.keyDown(screen.getByRole("button", { name: `Node ${target}` }), { key: "Enter" })
+    expect(container.querySelectorAll(".edge-visible-path")).toHaveLength(edgesBefore)
+    expect(container.querySelector(".edge-role-addition")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Undo canvas edit" })).toBeDisabled()
+  })
+
+  it("edits edge labels inline and tracks the change in canvas history", async () => {
+    await renderWorkbench()
 
     const startHandle = screen.getByRole("button", { name: "Start edge from TS1 (Endo)" })
     fireEvent.keyDown(startHandle, { key: "Enter" })
@@ -1970,11 +2016,11 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: /Edge TS1 \(Endo\) to Exo Adduct: Delta G 4\.20/ })).toBeInTheDocument()
   })
 
-  it("opens path label editing from the capsule without selecting the curve", () => {
-    render(<App />)
+  it("opens path label editing from the capsule without selecting the curve", async () => {
+    await renderWorkbench()
 
-    const edgeCurve = screen.getByRole("button", { name: "Edge 1,3-Butadiene to TS1 (Endo): Addition + Diene" })
-    const edgeLabel = screen.getByRole("button", { name: "Edit path label + Diene" })
+    const edgeCurve = screen.getByRole("button", { name: "Edge Maleic Anhydride to TS1 (Endo): Addition + Dienophile" })
+    const edgeLabel = screen.getByRole("button", { name: "Edit path label + Dienophile" })
 
     fireEvent.pointerDown(edgeLabel, { button: 0, pointerId: 11 })
 
@@ -1982,13 +2028,13 @@ describe("App", () => {
     expect(edgeCurve).not.toHaveClass("is-selected")
     fireEvent.click(edgeLabel)
 
-    expect(screen.getByRole("textbox", { name: "Path label" })).toHaveValue("+ Diene")
+    expect(screen.getByRole("textbox", { name: "Path label" })).toHaveValue("+ Dienophile")
     expect(edgeCurve).not.toHaveClass("is-selected")
     expect(screen.getByRole("complementary", { name: "Inspector" })).toHaveTextContent("TS1 (Endo)")
   })
 
-  it("edits node stoichiometric coefficients from the context menu and hides the default value", () => {
-    render(<App />)
+  it("edits node stoichiometric coefficients from the context menu and hides the default value", async () => {
+    await renderWorkbench()
 
     const node = screen.getByRole("button", { name: "Node TS1 (Endo)" })
     expect(node).not.toHaveTextContent("1x")
@@ -2010,8 +2056,8 @@ describe("App", () => {
     expect(node).toHaveTextContent("2x")
   })
 
-  it("marks explicit barrier annotations between two nodes and deletes the selection", () => {
-    const { container } = render(<App />)
+  it("marks explicit barrier annotations between two nodes and deletes the selection", async () => {
+    const { container } = await renderWorkbench()
 
     const targetNode = screen.getByRole("button", { name: "Node TS1 (Endo)" })
     const restoreElementsFromPoint = mockElementsFromPoint([targetNode])
@@ -2048,7 +2094,7 @@ describe("App", () => {
   it("adds canvas image annotations from the toolbar picker and pasted image files", async () => {
     const restoreImage = mockImageNaturalSize()
     try {
-      render(<App />)
+      await renderWorkbench()
 
       const imageInput = screen.getByLabelText("Insert image file") as HTMLInputElement
       const picked = new File(["picked"], "scheme.png", { type: "image/png" })
@@ -2081,8 +2127,8 @@ describe("App", () => {
     }
   })
 
-  it("updates explicit barrier annotation labels when energy source changes", () => {
-    render(<App />)
+  it("updates explicit barrier annotation labels when energy source changes", async () => {
+    await renderWorkbench()
 
     const targetNode = screen.getByRole("button", { name: "Node TS1 (Endo)" })
     const restoreElementsFromPoint = mockElementsFromPoint([targetNode])
@@ -2108,8 +2154,8 @@ describe("App", () => {
     ).toBeInTheDocument()
   })
 
-  it("supports undo, redo, delete selection, auto layout, and fit view canvas commands", () => {
-    render(<App />)
+  it("supports undo, redo, delete selection, auto layout, and fit view canvas commands", async () => {
+    await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     const undo = within(toolbar).getByRole("button", { name: "Undo canvas edit" })
@@ -2163,8 +2209,8 @@ describe("App", () => {
     expect(world.style.transform).not.toBe(beforeFit)
   })
 
-  it("uses Delete, Backspace, and Escape keys for the current canvas selection", () => {
-    render(<App />)
+  it("uses Delete, Backspace, and Escape keys for the current canvas selection", async () => {
+    await renderWorkbench()
 
     const surface = screen.getByLabelText("Graph canvas surface")
     const tsNode = screen.getByRole("button", { name: "Node TS1 (Endo)" })
@@ -2193,8 +2239,8 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toBeInTheDocument()
   })
 
-  it("nudges selected canvas nodes with arrow keys and ignores shortcuts from editor inputs", () => {
-    render(<App />)
+  it("nudges selected canvas nodes with arrow keys and ignores shortcuts from editor inputs", async () => {
+    await renderWorkbench()
 
     const surface = screen.getByLabelText("Graph canvas surface")
     const butadiene = screen.getByRole("button", { name: "Node 1,3-Butadiene" })
@@ -2242,7 +2288,7 @@ describe("App", () => {
       coordinatePreview,
       candidates: parse.candidates.map((candidate) => ({ ...candidate, formula: "H2O", coordinatePreview })),
     })
-    render(<App />)
+    await renderWorkbench()
 
     const input = screen.getByLabelText("Import calculation files")
     const file = new File([[
@@ -2298,8 +2344,8 @@ describe("App", () => {
     expect(within(dialog).getByRole("button", { name: "Play vibration" })).toBeInTheDocument()
   })
 
-  it("selects and drags project file rows while deleting source files from the file context menu", () => {
-    render(<App />)
+  it("selects and drags project file rows while deleting source files from the file context menu", async () => {
+    await renderWorkbench()
 
     const initialNodeCount = document.querySelectorAll(".reaction-node").length
     const gaussianButton = screen.getByRole("button", { name: fileButtonName("gaussian.log", "Gaussian") })
@@ -2347,7 +2393,7 @@ describe("App", () => {
   })
 
   it("drops project file rows onto the canvas at graph-space position", async () => {
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
 
     const surface = screen.getByLabelText("Graph canvas surface")
     mockSurfaceRect(surface)
@@ -2463,7 +2509,6 @@ describe("App", () => {
         content: JSON.stringify(projectPackage),
         filePath: "/Users/linsay/Documents/chemistry/Ni/.rxncanvas/project.json",
         projectDirectory: "/Users/linsay/Documents/chemistry/Ni",
-        replaceProjects: true,
         source: "startup",
         validation: null,
       }),
@@ -2473,7 +2518,7 @@ describe("App", () => {
       autosaveProjectPackage,
     })
 
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
 
     const groupedSourceButton = await screen.findByRole("button", { name: fileButtonName("Ni-ts", "Gaussian") })
     await waitFor(() => {
@@ -2517,7 +2562,7 @@ describe("App", () => {
   })
 
   it("drops external files onto the canvas at graph-space position", async () => {
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
 
     const surface = screen.getByLabelText("Graph canvas surface")
     mockSurfaceRect(surface)
@@ -2555,7 +2600,7 @@ describe("App", () => {
   it("drops external images onto the canvas at graph-space position without importing source files", async () => {
     const restoreImage = mockImageNaturalSize(120, 80)
     try {
-      const { container } = render(<App />)
+      const { container } = await renderWorkbench()
 
       const surface = screen.getByLabelText("Graph canvas surface")
       mockSurfaceRect(surface)
@@ -2611,7 +2656,7 @@ describe("App", () => {
         label,
       })),
     })
-    render(<App />)
+    await renderWorkbench()
 
     const input = screen.getByLabelText("Import calculation files")
     const xyz = [
@@ -2785,7 +2830,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
 
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
 
@@ -2827,7 +2872,7 @@ describe("App", () => {
     const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined)
 
     try {
-      render(<App />)
+      await renderWorkbench()
       requestFrame.mockClear()
       cancelFrame.mockClear()
       fireEvent.click(screen.getByRole("button", { name: "Import files" }))
@@ -2892,7 +2937,7 @@ describe("App", () => {
     const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined)
 
     try {
-      render(<App />)
+      await renderWorkbench()
       fireEvent.click(screen.getByRole("button", { name: "Import files" }))
       await waitFor(() => expect(importSourceFiles).toHaveBeenCalledTimes(2))
 
@@ -2947,7 +2992,7 @@ describe("App", () => {
     const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined)
 
     try {
-      const { unmount } = render(<App />)
+      const { unmount } = await renderWorkbench()
       fireEvent.click(screen.getByRole("button", { name: "Import files" }))
       await waitFor(() => expect(importSourceFiles).toHaveBeenCalledTimes(2))
 
@@ -3018,7 +3063,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
 
     expect(await screen.findByRole("button", { name: fileButtonName("desktop.calc", "Raw") })).toBeInTheDocument()
@@ -3121,7 +3166,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
 
     expect(await screen.findByRole("button", { name: fileButtonName("race.log", "Gaussian") })).toBeInTheDocument()
@@ -3187,14 +3232,13 @@ describe("App", () => {
         projectContents: ["b", "a"].map((id, index) => ({
           content: crossProjectAutosavePackage(`project-${id}`, `Project ${id.toUpperCase()}`, `${id}.log`, `sources/${id}.log`),
           projectDirectory: `/tmp/project-${id}`,
-          replaceProjects: index === 0,
           source: "startup",
           validation: null,
         })),
       }),
     })
 
-    render(<App />)
+    await renderWorkbench()
     expect(await screen.findByRole("button", { name: "Project A open" })).toHaveAttribute("aria-current", "true")
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
     await waitFor(() => expect(pending).toHaveLength(3))
@@ -3265,7 +3309,7 @@ describe("App", () => {
       autosaveProjectPackage,
     })
 
-    render(<App />)
+    await renderWorkbench()
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
     await waitFor(() => expect(autosaveProjectPackage).toHaveBeenCalledTimes(1), { timeout: 2500 })
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
@@ -3284,12 +3328,11 @@ describe("App", () => {
         canceled: false,
         content: crossProjectAutosavePackage("missing", "Missing source", "missing.log", "sources/missing.log"),
         projectDirectory: "/tmp/missing-source",
-        replaceProjects: true,
         source: "startup",
         validation: null,
       }),
     })
-    render(<App />)
+    await renderWorkbench()
     fireEvent.click(await screen.findByRole("button", { name: fileButtonName("missing.log", "Gaussian") }))
     fireEvent.click(screen.getByRole("button", { name: "Open with external app" }))
     expect(await screen.findByRole("alert", { name: "Project validation" })).toHaveTextContent("Raw source file is not available")
@@ -3338,7 +3381,6 @@ describe("App", () => {
             content: crossProjectAutosavePackage("project-b", "Project B", "B.log", "sources/b-original.log"),
             filePath: "/tmp/project-b.rxncanvas",
             projectDirectory: "/tmp/project-b.rxncanvas",
-            replaceProjects: false,
             source: "startup",
             validation: null,
           },
@@ -3348,7 +3390,7 @@ describe("App", () => {
       openSourceFile,
     })
 
-    render(<App />)
+    await renderWorkbench()
 
     expect(await screen.findByRole("button", { name: "Project B open" })).toHaveAttribute("aria-current", "true")
     fireEvent.click(screen.getByRole("button", { name: "Project A open" }))
@@ -3411,7 +3453,6 @@ describe("App", () => {
             content: crossProjectAutosavePackage("project-b", "Project B", "B.log", "sources/b-original.log"),
             filePath: "/tmp/project-b.rxncanvas",
             projectDirectory: "/tmp/project-b.rxncanvas",
-            replaceProjects: false,
             source: "startup",
             validation: null,
           },
@@ -3420,7 +3461,7 @@ describe("App", () => {
       autosaveProjectPackage,
     })
 
-    render(<App />)
+    await renderWorkbench()
 
     expect(await screen.findByRole("button", { name: "Project B open" })).toHaveAttribute("aria-current", "true")
     fireEvent.click(screen.getByRole("button", { name: "Project A open" }))
@@ -3498,7 +3539,6 @@ describe("App", () => {
             content: JSON.stringify(projectBPackage),
             filePath: "/tmp/project-b.rxncanvas",
             projectDirectory: "/tmp/project-b.rxncanvas",
-            replaceProjects: false,
             source: "startup",
             validation: null,
           },
@@ -3506,7 +3546,6 @@ describe("App", () => {
             content: JSON.stringify(projectCPackage),
             filePath: "/tmp/project-c.rxncanvas",
             projectDirectory: "/tmp/project-c.rxncanvas",
-            replaceProjects: false,
             source: "startup",
             validation: null,
           },
@@ -3515,7 +3554,7 @@ describe("App", () => {
       autosaveProjectPackage,
     })
 
-    render(<App />)
+    await renderWorkbench()
     expect(await screen.findByRole("button", { name: "Project C open" })).toHaveAttribute("aria-current", "true")
 
     vi.useFakeTimers()
@@ -3609,7 +3648,7 @@ describe("App", () => {
       autosaveProjectPackage,
     })
 
-    render(<App />)
+    await renderWorkbench()
     expect(await screen.findByRole("button", { name: "Project A open" })).toHaveAttribute("aria-current", "true")
 
     vi.useFakeTimers()
@@ -3687,7 +3726,6 @@ describe("App", () => {
             content: JSON.stringify(projectAPackage),
             filePath: "/tmp/project-a.rxncanvas",
             projectDirectory: "/tmp/project-a.rxncanvas",
-            replaceProjects: false,
             source: "startup",
             validation: null,
           },
@@ -3697,7 +3735,7 @@ describe("App", () => {
       forgetProject,
     })
 
-    render(<App />)
+    await renderWorkbench()
     expect(await screen.findByRole("button", { name: "Project A open" })).toHaveAttribute("aria-current", "true")
 
     vi.useFakeTimers()
@@ -3787,7 +3825,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
 
     expect(await screen.findByRole("button", { name: fileButtonName("no-parse.log", "Gaussian") })).toBeInTheDocument()
@@ -3856,7 +3894,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
     const importTrigger = screen.getByRole("button", { name: "Import files" })
     importTrigger.focus()
     fireEvent.click(importTrigger)
@@ -3949,7 +3987,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
 
     expect(await screen.findByRole("button", { name: "native-unsupported.dat Raw" })).toBeInTheDocument()
@@ -4001,7 +4039,7 @@ describe("App", () => {
     const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 89)
 
     try {
-      render(<App />)
+      await renderWorkbench()
       requestFrame.mockClear()
       const surface = screen.getByLabelText("Graph canvas surface")
       mockSurfaceRect(surface)
@@ -4071,7 +4109,7 @@ describe("App", () => {
       },
     })
 
-    const { container } = render(<App />)
+    const { container } = await renderWorkbench()
     const surface = screen.getByLabelText("Graph canvas surface")
     mockSurfaceRect(surface)
     const world = container.querySelector(".canvas-world") as HTMLElement
@@ -4145,7 +4183,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
     const surface = screen.getByLabelText("Graph canvas surface")
     mockSurfaceRect(surface)
     const file = new File(["SCF Done: E(Test) = -1.0"], "path-missing.log", { type: "text/plain" })
@@ -4237,7 +4275,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
 
     await waitFor(() => expect(getEngineStatus).toHaveBeenCalledTimes(1))
 
@@ -4348,7 +4386,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     fireEvent.click(screen.getByRole("button", { name: "Import files" }))
@@ -4372,7 +4410,7 @@ describe("App", () => {
 
   it("ends browser import progress and reports a Python service failure without registering a node", async () => {
     vi.mocked(parseBrowserSourceFile).mockRejectedValueOnce(new BrowserEngineError("engine_unavailable", "Python unavailable."))
-    render(<App />)
+    await renderWorkbench()
     const file = new File(["SCF Done: E(RB3LYP) = -76.4 A.U."], "offline.log")
     fireEvent.change(screen.getByLabelText("Import calculation files"), { target: { files: [file] } })
 
@@ -4405,7 +4443,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     fireEvent.click(screen.getByRole("button", { name: "Export" }))
@@ -4421,7 +4459,7 @@ describe("App", () => {
       content: string
       filePath?: string
       projectDirectory?: string | null
-      replaceProjects?: boolean
+
       source?: string
       validation?: {
         valid: boolean
@@ -4494,7 +4532,6 @@ describe("App", () => {
         content: packageContent,
         filePath: "/tmp/recent-study.rxncanvas.json",
         projectDirectory: "/tmp/recent-study.rxncanvas",
-        replaceProjects: true,
         source: "recent",
         validation: {
           valid: true,
@@ -4512,8 +4549,8 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: fileButtonName("recent.log", "Gaussian") })).toBeInTheDocument()
     expect(screen.getAllByText("Recent Study").length).toBeGreaterThan(0)
     expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Nickel catalysis empty" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Ir screening empty" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Nickel catalysis open" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ir screening open" })).not.toBeInTheDocument()
     expect(screen.queryByRole("status", { name: "Project validation" })).not.toBeInTheDocument()
     expect(screen.queryByText("files[0].storedPath does not exist")).not.toBeInTheDocument()
   })
@@ -4523,7 +4560,7 @@ describe("App", () => {
       content: string
       filePath?: string
       projectDirectory?: string | null
-      replaceProjects?: boolean
+
       source?: string
       validation?: {
         valid: boolean
@@ -4626,7 +4663,6 @@ describe("App", () => {
         content: irPackageContent,
         filePath: "/tmp/Ir.rxncanvas",
         projectDirectory: "/tmp/Ir.rxncanvas",
-        replaceProjects: true,
         source: "recent",
         validation: null,
       })
@@ -4639,7 +4675,6 @@ describe("App", () => {
         content: niPackageContent,
         filePath: "/tmp/Ni.rxncanvas",
         projectDirectory: "/tmp/Ni.rxncanvas",
-        replaceProjects: true,
         source: "recent",
         validation: null,
       })
@@ -4649,8 +4684,8 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Ni open" })).toHaveAttribute("aria-current", "true")
     expect(screen.getByRole("button", { name: "Ir open" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Nickel catalysis empty" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Ir screening empty" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Nickel catalysis open" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ir screening open" })).not.toBeInTheDocument()
   })
 
   it("reopens the most recent desktop workspace on startup without restoring demo projects", async () => {
@@ -4659,7 +4694,7 @@ describe("App", () => {
       content: string
       filePath: string
       projectDirectory: string
-      replaceProjects: boolean
+
       source: string
       validation: null
     }>()
@@ -4720,11 +4755,11 @@ describe("App", () => {
 
     render(<StrictMode><App /></StrictMode>)
 
-    expect(screen.getByRole("status")).toHaveTextContent("Opening workspace")
+    expect(screen.getByRole("status")).toHaveTextContent("Opening RxnCanvas")
     expect(getStartupProjectContent).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Nickel catalysis empty" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Ir screening empty" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Nickel catalysis open" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ir screening open" })).not.toBeInTheDocument()
 
     await act(async () => {
       startupRestore.resolve({
@@ -4732,7 +4767,6 @@ describe("App", () => {
         content: startupPackageContent,
         filePath: "/Users/linsay/Documents/RxnCanvas/Ir.rxncanvas",
         projectDirectory: "/Users/linsay/Documents/RxnCanvas/Ir.rxncanvas",
-        replaceProjects: true,
         source: "startup",
         validation: null,
       })
@@ -4744,8 +4778,8 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Ir open" })).toHaveAttribute("aria-current", "true")
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Nickel catalysis empty" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Ir screening empty" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Nickel catalysis open" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ir screening open" })).not.toBeInTheDocument()
     expect(getStartupProjectContent).toHaveBeenCalledTimes(1)
   })
 
@@ -4756,7 +4790,7 @@ describe("App", () => {
         content: string
         filePath: string
         projectDirectory: string
-        replaceProjects?: boolean
+
         source: string
         validation: null
       }>
@@ -4816,7 +4850,7 @@ describe("App", () => {
       },
     })
 
-    render(<App />)
+    await renderWorkbench()
 
     await act(async () => {
       startupRestore.resolve({
@@ -4833,7 +4867,6 @@ describe("App", () => {
             content: projectContent("ni-workspace", "Ni"),
             filePath: "/Users/linsay/Documents/RxnCanvas/Ni.rxncanvas",
             projectDirectory: "/Users/linsay/Documents/RxnCanvas/Ni.rxncanvas",
-            replaceProjects: false,
             source: "startup",
             validation: null,
           },
@@ -4847,8 +4880,8 @@ describe("App", () => {
     expect(screen.queryByRole("button", { name: "Node Ir node" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Ir open" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Nickel catalysis empty" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Ir screening empty" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Nickel catalysis open" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ir screening open" })).not.toBeInTheDocument()
     await waitFor(() => expect(setActiveProject).toHaveBeenCalledTimes(1))
     expect(setActiveProject).toHaveBeenLastCalledWith({
       projectId: "ni-workspace",

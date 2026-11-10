@@ -323,12 +323,12 @@ function cdxmlSideSpecies(
   const attachment = species.role === "addition" ? arrowGeometry.tail : arrowGeometry.head
   const laneOffset = species.lane * 18
   const sideCenterX = clamp(
-    attachment.x + arrowGeometry.sideNormal.x * (54 + laneOffset) + arrowGeometry.tangent.x * laneOffset * 0.35,
+    attachment.x + arrowGeometry.sideNormal.x * (54 + laneOffset) + arrowGeometry.tangent.x * direction * (20 + laneOffset * 0.35),
     42,
     pageWidth - 42,
   )
   const sideCenterY = clamp(
-    attachment.y + arrowGeometry.sideNormal.y * (44 + laneOffset) + arrowGeometry.tangent.y * laneOffset * 0.35,
+    attachment.y + arrowGeometry.sideNormal.y * (44 + laneOffset) + arrowGeometry.tangent.y * direction * (20 + laneOffset * 0.35),
     46,
     pageHeight - 46,
   )

@@ -24,10 +24,6 @@ function openCanvasTab(tab: CanvasTabState): CanvasTabState {
   return openTab
 }
 
-export function initialCanvasTabs(projectLabel = "Untitled Study"): CanvasTabState[] {
-  return [{ id: "canvas-1", label: projectLabel, snapshot: null }]
-}
-
 export function canvasTabSnapshotFromState(snapshot: CanvasTabSnapshot): CanvasTabSnapshot {
   return {
     nodes: snapshot.nodes,

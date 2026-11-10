@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { FlowBarrier, FlowEdge, FlowNode } from "../domain/projectPackages"
 import {
-  appendBarrierAnnotation,
-  appendConnectionEdge,
   applyNodePosition,
   applyNodePositions,
   barrierOnlySelection,
@@ -35,7 +33,6 @@ import {
   finishRubberBandSelectionForPointer,
   hasCanvasSelection,
   keyboardConnectionSourceTransition,
-  keyboardConnectionEdgeTransition,
   lastSelectedId,
   linkTargetFromDraft,
   normalizeBarrierLabel,
@@ -854,19 +851,6 @@ describe("canvasEditState", () => {
     })
   })
 
-  it("appends connection edges and barrier annotations from valid targets", () => {
-    const target = { sourceId: "node-a", targetId: "node-c" }
-
-    expect(appendConnectionEdge(edges, "edge-c", target)).toEqual([
-      ...edges,
-      { id: "edge-c", sourceId: "node-a", targetId: "node-c", label: "path" },
-    ])
-    expect(appendBarrierAnnotation(barriers, "barrier-c", target)).toEqual([
-      ...barriers,
-      { id: "barrier-c", sourceId: "node-a", targetId: "node-c" },
-    ])
-  })
-
   it("creates edge and barrier transitions with exclusive selection", () => {
     expect(createConnectionEdgeTransition(edges, "edge-c", "node-a", "node-a")).toBeNull()
     expect(createConnectionEdgeTransition(edges, "edge-c", "node-a", "node-c")).toEqual({
@@ -909,17 +893,6 @@ describe("canvasEditState", () => {
         selection: { nodeIds: [], edgeIds: [], barrierIds: ["barrier-c"] },
       },
       barrierDraft: null,
-      inspectorMode: "inspector",
-    })
-  })
-
-  it("creates keyboard edge transitions only for valid node pairs", () => {
-    expect(keyboardConnectionEdgeTransition("edge-c", null, "node-c")).toBeNull()
-    expect(keyboardConnectionEdgeTransition("edge-c", "node-a", "node-a")).toBeNull()
-    expect(keyboardConnectionEdgeTransition("edge-c", "node-a", "node-c")).toEqual({
-      edge: { id: "edge-c", sourceId: "node-a", targetId: "node-c", label: "path" },
-      selection: { nodeIds: [], edgeIds: ["edge-c"], barrierIds: [] },
-      keyboardEdgeSourceId: null,
       inspectorMode: "inspector",
     })
   })

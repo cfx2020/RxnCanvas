@@ -5,8 +5,8 @@ const path = require("node:path")
 
 const projectRoot = path.join(__dirname, "..")
 const releaseDir = path.join(projectRoot, "release")
-const timeoutMs = Number.parseInt(process.env.RXNCANVAS_DESKTOP_RUNTIME_SMOKE_TIMEOUT_MS || "45000", 10)
-const appTimeoutMs = Math.max(15000, Math.min(30000, timeoutMs - 5000))
+const timeoutMs = Number.parseInt(process.env.RXNCANVAS_DESKTOP_RUNTIME_SMOKE_TIMEOUT_MS || "90000", 10)
+const appTimeoutMs = Math.max(15000, timeoutMs - 5000)
 
 async function main() {
   const executablePath = findPackagedExecutable()
@@ -14,7 +14,13 @@ async function main() {
     throw new Error("No packaged RxnCanvas app was found. Run desktop:pack or desktop:pack:win first.")
   }
 
-  const marker = await runPackagedApp(executablePath)
+  const firstRunProfile = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-first-run-"))
+  let marker
+  try {
+    marker = await runPackagedApp(executablePath, { env: { RXNCANVAS_DESKTOP_USER_DATA_DIR: firstRunProfile } })
+  } finally {
+    fs.rmSync(firstRunProfile, { recursive: true, force: true })
+  }
   const startupMarker = await runStartupRestoreSmoke(executablePath)
   console.log(`RxnCanvas packaged runtime smoke passed: ${path.relative(projectRoot, executablePath)} (${marker}; ${startupMarker})`)
 }
@@ -45,7 +51,11 @@ function runPackagedApp(executablePath, options = {}) {
     let settled = false
     let stdout = ""
     let stderr = ""
-    const child = spawn(executablePath, ["--rxncanvas-smoke-exit"], {
+    const args = ["--rxncanvas-smoke-exit"]
+    if (options.env?.RXNCANVAS_DESKTOP_USER_DATA_DIR) {
+      args.push(`--user-data-dir=${options.env.RXNCANVAS_DESKTOP_USER_DATA_DIR}`)
+    }
+    const child = spawn(executablePath, args, {
       cwd: projectRoot,
       env: {
         ...process.env,

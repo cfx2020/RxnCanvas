@@ -188,8 +188,8 @@ describe("report exports", () => {
       edges: [
         ...context.edges,
         { id: "edge-ts-product", sourceId: "node-ts", targetId: "node-product", label: "step" },
-        { id: "edge-l-ts", sourceId: "ligand", targetId: "node-ts", label: "addition", stepRole: "addition" },
-        { id: "edge-ts-n2", sourceId: "node-ts", targetId: "n2", label: "release", stepRole: "release" },
+        { id: "edge-l-ts", sourceId: "ligand", targetId: "node-ts", label: "addition", stepRole: "addition", pathEdgeId: "edge-a-ts" },
+        { id: "edge-ts-n2", sourceId: "node-ts", targetId: "n2", label: "release", stepRole: "release", pathEdgeId: "edge-ts-product" },
       ],
       rows: [
         ...context.rows,

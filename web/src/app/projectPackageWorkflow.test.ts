@@ -185,7 +185,7 @@ describe("projectPackageWorkflow", () => {
     expect(currentSnapshot.viewport.x).toBe(1)
   })
 
-  it("builds a restore transition that can replace demo projects for desktop workspace restore", () => {
+  it("opens a desktop workspace from an empty welcome state", () => {
     const serialized = serializeProjectPackage({
       project: { id: "ir-workspace", label: "Ir", meta: "saved" },
       files: [],
@@ -216,15 +216,10 @@ describe("projectPackageWorkflow", () => {
 
     const transition = projectPackageRestoreTransitionFromContent({
       content: serialized.content,
-      projects: [
-        { id: "diels-alder", label: "Diels-Alder Study", meta: "open" },
-        { id: "nickel", label: "Nickel catalysis", meta: "empty" },
-        { id: "ir-screening", label: "Ir screening", meta: "empty" },
-      ],
-      workspaces: { "diels-alder": currentWorkspace() },
-      activeProjectId: "diels-alder",
+      projects: [],
+      workspaces: {},
+      activeProjectId: "",
       currentSnapshot: currentWorkspace(),
-      replaceProjects: true,
     })
 
     expect(transition.ok).toBe(true)
@@ -281,14 +276,10 @@ describe("projectPackageWorkflow", () => {
       content: serializedNi.content,
       projects: [
         { id: "ir-workspace", label: "Ir", meta: "open" },
-        { id: "diels-alder", label: "Diels-Alder Study", meta: "open" },
-        { id: "nickel", label: "Nickel catalysis", meta: "empty" },
-        { id: "ir-screening", label: "Ir screening", meta: "empty" },
       ],
       workspaces: { "ir-workspace": irWorkspace },
       activeProjectId: "ir-workspace",
       currentSnapshot: irWorkspace,
-      replaceProjects: true,
     })
 
     expect(transition.ok).toBe(true)

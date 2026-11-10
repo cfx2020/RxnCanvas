@@ -1,4 +1,4 @@
-import type { CanvasViewport, FlowNode, Point } from "../domain/projectPackages"
+import type { CanvasViewport, FlowEdge, FlowNode, Point } from "../domain/projectPackages"
 import {
   connectionSnapRadiusPx,
   updateConnectionDraftWithMagnetTarget,
@@ -146,6 +146,7 @@ export function subscribeCanvasWheel({
 export function subscribeConnectionDraftPointer({
   draft,
   nodes = [],
+  edges = [],
   snapRadiusWorld = connectionSnapRadiusPx,
   screenToWorld,
   setConnectionDraft,
@@ -153,6 +154,7 @@ export function subscribeConnectionDraftPointer({
 }: {
   draft: CanvasPointerDraft | null
   nodes?: FlowNode[]
+  edges?: FlowEdge[]
   snapRadiusWorld?: number
   screenToWorld: ScreenToWorld
   setConnectionDraft: Setter<CanvasPointerDraft | null>
@@ -175,6 +177,7 @@ export function subscribeConnectionDraftPointer({
           pointerId: event.pointerId,
           current,
           nodes,
+          edges,
           radius: snapRadiusWorld,
         })
         : updateDraftCurrentForPointer(currentDraft, event.pointerId, current)
@@ -192,7 +195,8 @@ export function subscribeConnectionDraftPointer({
     if (pointerMoveFrame !== null) window.cancelAnimationFrame(pointerMoveFrame)
     pointerMoveFrame = null
     pendingPointerMove = null
-    finishConnectionDraftAtClientPoint(event.pointerId, event.clientX, event.clientY)
+    if (event.type === "pointercancel") setConnectionDraft(null)
+    else finishConnectionDraftAtClientPoint(event.pointerId, event.clientX, event.clientY)
   }
 
   window.addEventListener("pointermove", handleWindowPointerMove)

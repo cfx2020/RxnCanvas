@@ -5,7 +5,6 @@ import {
   closeCanvasTabState,
   createCanvasTabState,
   deleteCanvasTabState,
-  initialCanvasTabs,
   switchCanvasTabState,
   type CanvasTabSnapshot,
 } from "./projectCanvasState"
@@ -35,15 +34,11 @@ function snapshot(id: string): CanvasTabSnapshot {
 }
 
 describe("projectCanvasState", () => {
-  it("provides a default first canvas tab", () => {
-    expect(initialCanvasTabs()).toEqual([{ id: "canvas-1", label: "Untitled Study", snapshot: null }])
-  })
-
   it("creates a new canvas tab while preserving the current snapshot on the previous tab", () => {
     const currentSnapshot = snapshot("node-a")
     const blankSnapshot = snapshot("node-b")
     const transition = createCanvasTabState({
-      tabs: initialCanvasTabs(),
+      tabs: [{ id: "canvas-1", label: "Untitled Study", snapshot: null }],
       activeTabId: "canvas-1",
       currentSnapshot,
       blankSnapshot,

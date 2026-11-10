@@ -10,14 +10,14 @@ const entryPath = path.join(webRoot, "scripts", "engine-entry.py")
 const requirementsLockPath = path.join(webRoot, "engine-requirements.lock")
 const executableBaseName = "rxncanvas-engine"
 const executableName = process.platform === "win32" ? `${executableBaseName}.exe` : executableBaseName
-const executablePath = path.join(engineDir, executableName)
+const executablePath = path.join(engineDir, executableBaseName, executableName)
 
 function main() {
   fs.mkdirSync(engineDir, { recursive: true })
   fs.mkdirSync(buildRoot, { recursive: true })
   assert(fs.existsSync(requirementsLockPath), `Missing locked engine dependencies: ${requirementsLockPath}`)
   for (const staleName of ["rxncanvas-engine", "rxncanvas-engine.exe"]) {
-    fs.rmSync(path.join(engineDir, staleName), { force: true })
+    fs.rmSync(path.join(engineDir, staleName), { recursive: true, force: true })
   }
 
   const args = pyinstallerArgs()
@@ -55,7 +55,7 @@ function pyinstallerArgs() {
   return [
     "--clean",
     "--noconfirm",
-    "--onefile",
+    "--onedir",
     "--name",
     executableBaseName,
     "--paths",
@@ -77,6 +77,7 @@ function verifyEngineExecutable() {
     input: `${JSON.stringify({ command: "engine.status" })}\n`,
     encoding: "utf8",
     maxBuffer: 10 * 1024 * 1024,
+    timeout: 60000,
   })
   if (result.error) throw result.error
   const output = result.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1)

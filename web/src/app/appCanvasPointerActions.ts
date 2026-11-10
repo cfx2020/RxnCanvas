@@ -1,6 +1,7 @@
 import type { PointerEvent } from "react"
 import type { CanvasViewport, EdgeStepRole, FlowBarrier, FlowEdge, FlowNode, Point } from "../domain/projectPackages"
 import { reconcileEdgeDerivedPathRoles } from "../domain/reactionGraphRoles"
+import { attachNodeToStepComposition } from "./stepCompositionAuthoring"
 import {
   connectionSnapRadiusPx,
   nearestConnectionMagnetTarget,
@@ -187,6 +188,7 @@ export function handlePointerMoveAction({
   barrierDraft,
   dragState,
   nodes = [],
+  edges = [],
   connectionSnapRadiusWorld = connectionSnapRadiusPx,
   viewport,
   screenToWorld,
@@ -200,6 +202,7 @@ export function handlePointerMoveAction({
   barrierDraft: BarrierDraft | null
   dragState: CanvasDragState<CanvasEditSnapshot> | null
   nodes?: FlowNode[]
+  edges?: FlowEdge[]
   connectionSnapRadiusWorld?: number
   viewport?: CanvasViewport
   screenToWorld: ScreenToWorld
@@ -223,6 +226,7 @@ export function handlePointerMoveAction({
         pointerId,
         current: worldPoint,
         nodes,
+        edges,
         radius: connectionSnapRadiusWorld,
       })
     ))
@@ -235,6 +239,7 @@ export function handlePointerMoveAction({
         pointerId,
         current: worldPoint,
         nodes,
+        edges,
         radius: connectionSnapRadiusWorld,
         targetMode: "middle",
       })
@@ -264,34 +269,35 @@ export function handlePointerMoveAction({
 }
 
 export function createConnectionEdgeAction({
-  edges,
-  nodes,
-  sourceId,
-  targetId,
-  stepRole,
-  appStateSetters,
-  pushEditHistory,
-  now = Date.now(),
+  edges, nodes, sourceId, targetId, stepRole, pathEdgeId, appStateSetters, pushEditHistory, now = Date.now(),
 }: {
   edges: FlowEdge[]
   nodes?: FlowNode[]
   sourceId: string
   targetId: string
   stepRole?: Extract<EdgeStepRole, "addition" | "release">
+  pathEdgeId?: string
   appStateSetters: ProjectWorkspaceStateSetters
   pushEditHistory: PushCanvasEditHistory
   now?: number
 }): void {
-  const transition = createConnectionEdgeTransition(edges, `edge-${now}`, sourceId, targetId, stepRole)
-  if (!transition) return
-  const createdEdgeId = `edge-${now}`
-  pushEditHistory()
-  const nextEdges = stepRole
-    ? transition.items.filter((edge) => !sideSpeciesEdgeInvolvingNode(edge, stepRole === "addition" ? sourceId : targetId) || edge.id === createdEdgeId)
-    : transition.items
-  if (nodes) appStateSetters.setNodes(reconcileEdgeDerivedPathRoles(nodes, nextEdges))
-  appStateSetters.setEdges(nextEdges)
-  applyCanvasSelectionState(appStateSetters, transition.selection)
+  const id = `edge-${now}`
+  if (stepRole) {
+    if (!nodes || !pathEdgeId) return
+    const result = attachNodeToStepComposition({ nodes, edges, nodeId: stepRole === "addition" ? sourceId : targetId, pathEdgeId, role: stepRole, id })
+    if (!result) return
+    pushEditHistory()
+    appStateSetters.setNodes(result.nodes)
+    appStateSetters.setEdges(result.edges)
+  } else {
+    const transition = createConnectionEdgeTransition(edges, id, sourceId, targetId)
+    if (!transition) return
+    if (nodes?.some((node) => (node.id === sourceId || node.id === targetId) && node.pathRole === "participant")) return
+    pushEditHistory()
+    if (nodes) appStateSetters.setNodes(reconcileEdgeDerivedPathRoles(nodes, transition.items))
+    appStateSetters.setEdges(transition.items)
+  }
+  applyCanvasSelectionState(appStateSetters, { nodeIds: [], edgeIds: [id], barrierIds: [] })
   appStateSetters.setInspectorMode("inspector")
 }
 
@@ -322,14 +328,15 @@ export function finishConnectionDraftAtClientPointAction({
   pushEditHistory: PushCanvasEditHistory
   now?: number
 }): boolean {
-  if (!connectionDraft) return false
+  if (!connectionDraft || connectionDraft.pointerId !== pointerId) return false
   const magneticTarget = releasePoint
     ? nearestConnectionMagnetTarget({
       nodes,
+      edges,
       sourceId: connectionDraft.sourceId,
       current: releasePoint,
       radius: connectionSnapRadiusWorld,
-      sourceStepRole: connectionDraft.stepRole,
+      sourcePathEdgeId: connectionDraft.pathEdgeId,
     })
     : null
   const targetId = magneticTarget?.targetId ?? (releasePoint ? null : connectionDraft.snapTargetId) ?? flowNodeIdAtDocumentPoint({
@@ -341,15 +348,15 @@ export function finishConnectionDraftAtClientPointAction({
   const transition = completeConnectionDraftTransition(connectionDraft, pointerId, targetId)
   if (!transition) return false
   if (transition.target) {
-    const stepRole = magneticTarget
-      ? magneticTarget.stepRole ?? connectionDraft.stepRole
-      : (releasePoint ? connectionDraft.stepRole : (connectionDraft.snapStepRole ?? connectionDraft.stepRole))
+    const pathEdgeId = connectionDraft.pathEdgeId ?? magneticTarget?.pathEdgeId ?? (!releasePoint ? connectionDraft.snapPathEdgeId : undefined)
+    const stepRole = pathEdgeId ? (connectionDraft.pathEdgeId ? "release" : "addition") : undefined
     createConnectionEdgeAction({
       edges,
       nodes,
       sourceId: transition.target.sourceId,
       targetId: transition.target.targetId,
       stepRole,
+      pathEdgeId,
       appStateSetters,
       pushEditHistory,
       now,
@@ -414,7 +421,8 @@ export function endCanvasPointerAction({
     if (transition) appStateSetters.setDragState(transition.dragState)
   }
   if (connectionDraft?.pointerId === event.pointerId) {
-    finishConnectionDraftAtClientPoint(event.pointerId, event.clientX, event.clientY)
+    if (event.type === "pointercancel") appStateSetters.setConnectionDraft(null)
+    else finishConnectionDraftAtClientPoint(event.pointerId, event.clientX, event.clientY)
   }
   if (barrierDraft?.pointerId === event.pointerId) {
     const releasePoint = screenToWorld({ x: event.clientX, y: event.clientY })
@@ -446,13 +454,13 @@ export function endCanvasPointerAction({
 export function startConnectionAction({
   event,
   sourceId,
-  stepRole,
+  pathEdgeId,
   screenToWorld,
   appStateSetters,
 }: {
-  event: PointerEvent<HTMLElement>
+  event: PointerEvent<HTMLElement | SVGElement>
   sourceId: string
-  stepRole?: Extract<EdgeStepRole, "addition">
+  pathEdgeId?: string
   screenToWorld: ScreenToWorld
   appStateSetters: ProjectWorkspaceStateSetters
 }): void {
@@ -462,7 +470,7 @@ export function startConnectionAction({
     event.pointerId,
     sourceId,
     screenToWorld({ x: event.clientX, y: event.clientY }),
-    stepRole,
+    pathEdgeId,
   )
   applyCanvasSelectionState(appStateSetters, transition.selection)
   appStateSetters.setKeyboardEdgeSourceId(transition.keyboardEdgeSourceId)
@@ -497,7 +505,6 @@ export function startBarrierAnnotationAction({
 export function completeConnectionToNodeAction({
   event,
   targetId,
-  targetStepRole,
   connectionDraft,
   nodes,
   edges,
@@ -506,7 +513,6 @@ export function completeConnectionToNodeAction({
 }: {
   event: PointerEvent<HTMLElement>
   targetId: string
-  targetStepRole?: Extract<EdgeStepRole, "release">
   connectionDraft: ConnectionDraft | null
   nodes?: FlowNode[]
   edges: FlowEdge[]
@@ -517,21 +523,18 @@ export function completeConnectionToNodeAction({
   if (!transition) return
   event.stopPropagation()
   if (transition.target) {
-    const stepRole = connectionDraft?.stepRole ?? targetStepRole ?? connectionDraft?.snapStepRole
+    const pathEdgeId = connectionDraft?.pathEdgeId
+    const stepRole = pathEdgeId ? "release" : undefined
     createConnectionEdgeAction({
       edges,
       nodes,
       sourceId: transition.target.sourceId,
       targetId: transition.target.targetId,
       stepRole,
+      pathEdgeId,
       appStateSetters,
       pushEditHistory,
     })
   }
   appStateSetters.setConnectionDraft(transition.connectionDraft)
-}
-
-function sideSpeciesEdgeInvolvingNode(edge: FlowEdge, nodeId: string): boolean {
-  return (edge.stepRole === "addition" || edge.stepRole === "release")
-    && (edge.sourceId === nodeId || edge.targetId === nodeId)
 }

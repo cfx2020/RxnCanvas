@@ -1,4 +1,5 @@
-import type { EdgeStepRole, FlowBarrier, FlowNode, Point } from "../domain/projectPackages"
+import type { FlowBarrier, FlowEdge, FlowNode, Point } from "../domain/projectPackages"
+import { isPathEdge } from "../domain/reactionGraphRoles"
 import {
   energyToKcal,
   formatBarrierValue,
@@ -10,6 +11,7 @@ import { clamp, flowNodeSize } from "./canvasGeometry"
 export type EdgeSegment = {
   path: string
   labelPoint: Point
+  tangent: Point
 }
 
 export type BarrierSegment = {
@@ -25,24 +27,55 @@ export type BarrierSegment = {
 
 export type BarrierRelativeEnergyLookup = ReadonlyMap<string, number | null>
 
-export const stepConnectorOffsetY = 38
-
-export function createEdgeSegment(source: FlowNode, target: FlowNode, stepRole?: EdgeStepRole): EdgeSegment {
-  const start = edgeSourceAnchor(source, stepRole)
-  const end = edgeTargetAnchor(target, stepRole)
+export function createEdgeSegment(source: FlowNode, target: FlowNode): EdgeSegment {
+  const start = edgeSourceAnchor(source)
+  const end = edgeTargetAnchor(target)
   const horizontal = Math.abs(end.x - start.x)
   const vertical = Math.abs(end.y - start.y)
   const bend = clamp(Math.max(horizontal * 0.34, vertical * 0.2), 28, 96)
   const { controlFrom, controlTo } = edgeControlPoints(start, end, bend)
-  const labelPoint = cubicBezierPoint(start, controlFrom, controlTo, end, 0.5)
+  return bezierSegment(start, end, controlFrom, controlTo)
+}
+
+export function createFlowEdgeSegment(edge: FlowEdge, nodeMap: Map<string, FlowNode>, edges: FlowEdge[]): EdgeSegment | null {
+  const source = nodeMap.get(edge.sourceId)
+  const target = nodeMap.get(edge.targetId)
+  if (!source || !target) return null
+  if (isPathEdge(edge)) return createEdgeSegment(source, target)
+  const path = edges.find((item) => item.id === edge.pathEdgeId && isPathEdge(item))
+  const pathSource = path && nodeMap.get(path.sourceId)
+  const pathTarget = path && nodeMap.get(path.targetId)
+  if (!pathSource || !pathTarget) return null
+  const main = createEdgeSegment(pathSource, pathTarget)
+  return edge.stepRole === "addition"
+    ? createStepCurve(edgeSourceAnchor(source), main.labelPoint, "addition", main.tangent)
+    : createStepCurve(main.labelPoint, edgeTargetAnchor(target), "release", main.tangent)
+}
+
+export function createStepCurve(start: Point, end: Point, role: "addition" | "release", tangent: Point): EdgeSegment {
+  const bend = Math.min(clamp(Math.hypot(end.x - start.x, end.y - start.y) * 0.4, 36, 140), Math.max(16, Math.abs(end.x - start.x) * 0.48))
+  const controlFrom = role === "release"
+    ? { x: start.x + tangent.x * bend, y: start.y + tangent.y * bend }
+    : { x: start.x + bend, y: start.y }
+  const controlTo = role === "addition"
+    ? { x: end.x - tangent.x * bend, y: end.y - tangent.y * bend }
+    : { x: end.x - bend, y: end.y }
+  return bezierSegment(start, end, controlFrom, controlTo)
+}
+
+function bezierSegment(start: Point, end: Point, controlFrom: Point, controlTo: Point): EdgeSegment {
+  const dx = controlTo.x + end.x - start.x - controlFrom.x
+  const dy = controlTo.y + end.y - start.y - controlFrom.y
+  const length = Math.hypot(dx, dy) || 1
   return {
     path: cubicPath(start, end, controlFrom, controlTo),
-    labelPoint: { x: labelPoint.x, y: labelPoint.y },
+    labelPoint: cubicBezierPoint(start, controlFrom, controlTo, end, 0.5),
+    tangent: { x: dx / length, y: dy / length },
   }
 }
 
-export function createConnectionPreviewPath(source: FlowNode, current: Point, stepRole?: EdgeStepRole): string {
-  const start = edgeSourceAnchor(source, stepRole)
+export function createConnectionPreviewPath(source: FlowNode, current: Point): string {
+  const start = edgeSourceAnchor(source)
   const bend = Math.max(80, Math.abs(current.x - start.x) * 0.42)
   const { controlFrom, controlTo } = edgeControlPoints(start, current, bend)
   return cubicPath(start, current, controlFrom, controlTo)
@@ -183,23 +216,14 @@ export function roundPathCoordinate(value: number): number {
   return Math.round(value * 10) / 10
 }
 
-function edgeSourceAnchor(source: FlowNode, stepRole?: EdgeStepRole): Point {
+export function edgeSourceAnchor(source: FlowNode): Point {
   const size = flowNodeSize(source)
-  if (stepRole === "addition") return stepConnectorAnchor(source, "addition", size)
   return { x: source.position.x + size.width, y: source.position.y + size.height * 0.5 }
 }
 
-function edgeTargetAnchor(target: FlowNode, stepRole?: EdgeStepRole): Point {
+function edgeTargetAnchor(target: FlowNode): Point {
   const size = flowNodeSize(target)
-  if (stepRole === "release") return stepConnectorAnchor(target, "release", size)
   return { x: target.position.x, y: target.position.y + size.height * 0.5 }
-}
-
-function stepConnectorAnchor(node: FlowNode, role: Extract<EdgeStepRole, "addition" | "release">, size = flowNodeSize(node)): Point {
-  return {
-    x: role === "addition" ? node.position.x + size.width : node.position.x,
-    y: node.position.y + size.height * 0.5 - stepConnectorOffsetY,
-  }
 }
 
 function edgeControlPoints(start: Point, end: Point, bend: number): {

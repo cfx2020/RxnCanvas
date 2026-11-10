@@ -628,8 +628,10 @@ function deriveEnergyGraphModel(
   const baselineId = mainPath[0]
     ?? modelPathNodes.find((node) => nodeEnergyForRelative(node, defaultEnergyDisplayOptions.energySource) !== null)?.id
     ?? defaultModel.defaultBaselineNodeId
-  const additionsByPathNodeId = new Map<string, string[]>()
-  const releasesAfterPathNodeId = new Map<string, string[]>()
+  const additionsByEdgeId = new Map<string, string[]>()
+  const releasesByEdgeId = new Map<string, string[]>()
+  const addedParticipantIds = new Set<string>()
+  const releasedParticipantIds = new Set<string>()
   const roleByNodeId = new Map<string, RelativeEnergyRole>()
   const termsByNodeId = new Map<string, EnergyExpressionTerm[]>()
   const relativeTableVisibilityByNodeId = new Map<string, boolean>()
@@ -656,21 +658,24 @@ function deriveEnergyGraphModel(
     const role = edgeStepRole(edge)
     if (role !== "addition" && role !== "release") continue
     const participantId = participantEndpoint(edge, participantIds)
-    const pathId = pathEndpoint(edge, participantId)
-    if (!participantId || !pathId || !nodeById.has(participantId)) continue
-    const map = role === "addition" ? additionsByPathNodeId : releasesAfterPathNodeId
+    const pathId = edge.pathEdgeId
+    if (!participantId || !pathId || !pathEdges.some((path) => path.id === pathId) || !nodeById.has(participantId)) continue
+    const map = role === "addition" ? additionsByEdgeId : releasesByEdgeId
     map.set(pathId, uniqueParticipantNodeIds([...(map.get(pathId) ?? []), participantId], nodeById, nodeOrder))
-    roleByNodeId.set(participantId, role === "addition" ? "addition-term" : "release-term")
+    const participantIdsForRole = role === "addition" ? addedParticipantIds : releasedParticipantIds
+    participantIdsForRole.add(participantId)
+    roleByNodeId.set(participantId, addedParticipantIds.has(participantId) && releasedParticipantIds.has(participantId)
+      ? "participant-term"
+      : role === "addition" ? "addition-term" : "release-term")
     termsByNodeId.set(participantId, [])
     relativeTableVisibilityByNodeId.set(participantId, false)
   }
 
-  const pathStartsWithParticipantAddition = baselineId ? (additionsByPathNodeId.get(baselineId) ?? []).length > 0 : false
-  const baselineSubtractIds = pathStartsWithParticipantAddition ? [] : [baselineId].filter((id): id is string => Boolean(id))
+  const baselineSubtractIds = [baselineId].filter((id): id is string => Boolean(id))
   const contextByNodeId = new Map<string, PathParticipantContext>()
   if (baselineId) {
     contextByNodeId.set(baselineId, normalizeParticipantContext({
-      additions: additionsByPathNodeId.get(baselineId) ?? [],
+      additions: [],
       releases: [],
     }, nodeOrder))
     const queue = [baselineId]
@@ -678,10 +683,11 @@ function deriveEnergyGraphModel(
       const nodeId = queue[index]
       const context = contextByNodeId.get(nodeId)
       if (!context) continue
-      for (const nextId of successors.get(nodeId) ?? []) {
+      for (const step of pathEdges.filter((edge) => edge.sourceId === nodeId)) {
+        const nextId = step.targetId
         const candidate = normalizeParticipantContext({
-          additions: [...context.additions, ...(additionsByPathNodeId.get(nextId) ?? [])],
-          releases: [...context.releases, ...(releasesAfterPathNodeId.get(nodeId) ?? [])],
+          additions: [...context.additions, ...(additionsByEdgeId.get(step.id) ?? [])],
+          releases: [...context.releases, ...(releasesByEdgeId.get(step.id) ?? [])],
         }, nodeOrder)
         const current = contextByNodeId.get(nextId)
         if (current && !participantContextIsBetter({
@@ -701,7 +707,7 @@ function deriveEnergyGraphModel(
   for (const node of pathNodes) {
     const context = contextByNodeId.get(node.id)
     if (!context) continue
-    if (node.id === baselineId && !pathStartsWithParticipantAddition) {
+    if (node.id === baselineId) {
       roleByNodeId.set(node.id, "baseline")
       termsByNodeId.set(node.id, [])
       relativeTableVisibilityByNodeId.set(node.id, true)
@@ -729,11 +735,6 @@ function participantEndpoint(edge: FlowEdge, participantIds: Set<string>): strin
   if (participantIds.has(edge.sourceId)) return edge.sourceId
   if (participantIds.has(edge.targetId)) return edge.targetId
   return null
-}
-
-function pathEndpoint(edge: FlowEdge, participantId: string | null): string | null {
-  if (!participantId) return null
-  return edge.sourceId === participantId ? edge.targetId : edge.sourceId
 }
 
 function expressionTermsForPathContext(

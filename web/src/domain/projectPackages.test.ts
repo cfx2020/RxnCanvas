@@ -318,7 +318,7 @@ describe("project packages", () => {
           { ...nodes[1], pathRole: "bad-role" },
         ],
         edges: [
-          { ...edges[0], stepRole: "addition" },
+          { id: "side", sourceId: "ligand", targetId: "ts-endo", label: "path", stepRole: "addition", pathEdgeId: "edge-bad" },
           { ...edges[0], id: "edge-bad", stepRole: "bad-step" },
         ],
         barriers,

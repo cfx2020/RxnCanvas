@@ -74,6 +74,7 @@ describe("energyDisplay", () => {
   it("derives Ir-style relative energy expressions only from explicit path semantics", () => {
     const nodes: FlowNode[] = [
       irNode("tsr", "i1N2fix14-tsr", -6774.84468, -6774.46879252),
+      irNode("final", "final", -6665, -6665),
       irNode("tsf", "i1N2fix14-tsf", -6774.830559, -6774.44492798),
       irNode("ts", "i1N2fix14-ts", -6774.817266, -6774.43530137, "transition"),
       irNode("base", "4b-1", -5209.716178, -5209.21691981),
@@ -87,9 +88,10 @@ describe("energyDisplay", () => {
       edge("four-b", "tsf"),
       edge("tsf", "ts"),
       edge("ts", "tsr"),
-      edge("base", "cl", "release"),
-      edge("one", "tsf", "addition"),
-      edge("tsr", "n2", "release"),
+      edge("base", "cl", "release", "base-four-b"),
+      edge("one", "tsf", "addition", "four-b-tsf"),
+      edge("tsr", "n2", "release", "tsr-final"),
+      edge("tsr", "final"),
     ]
 
     const gasRows = energyTableRows(nodes, { ...defaultEnergyDisplayOptions, energySource: "gas" }, explicitEdges)
@@ -164,10 +166,10 @@ describe("energyDisplay", () => {
       edge("lower", "product", "branch"),
       edge("base", "upper", "branch"),
       edge("upper", "product", "branch"),
-      edge("upper", "released-upper", "release"),
-      edge("lower", "released-lower", "release"),
-      edge("cl-upper", "product", "addition"),
-      edge("cl-lower", "product", "addition"),
+      edge("upper", "released-upper", "release", "upper-product"),
+      edge("lower", "released-lower", "release", "lower-product"),
+      edge("cl-upper", "product", "addition", "upper-product"),
+      edge("cl-lower", "product", "addition", "lower-product"),
     ]
 
     const rows = energyTableRows(nodes, defaultEnergyDisplayOptions, edges)
@@ -189,11 +191,11 @@ describe("energyDisplay", () => {
     const edges: FlowEdge[] = [
       edge("base", "step"),
       edge("step", "product"),
-      edge("base", "released-early", "release"),
-      edge("base", "released-early-copy", "release"),
-      edge("step", "released-early", "release"),
-      edge("added-early", "step", "addition"),
-      edge("added-early", "product", "addition"),
+      edge("base", "released-early", "release", "base-step"),
+      edge("base", "released-early-copy", "release", "base-step"),
+      edge("step", "released-early", "release", "step-product"),
+      edge("added-early", "step", "addition", "base-step"),
+      edge("added-early", "product", "addition", "step-product"),
     ]
 
     const product = rowById(energyTableRows(nodes, defaultEnergyDisplayOptions, edges), "product")
@@ -205,6 +207,28 @@ describe("energyDisplay", () => {
       "-2:s-i1",
     ])
     expect(product.relative).toBeCloseTo(106)
+  })
+
+  it.each([false, true])("describes mixed-role species independently of connection order (reversed: %s)", (reverse) => {
+    const nodes = [
+      kcalNode("base", "base", 0),
+      kcalNode("step", "step", 20),
+      kcalNode("product", "product", 40),
+      kcalNode("end", "end", 60),
+      kcalNode("shared", "shared", 5, "participant"),
+    ]
+    const sideEdges = [
+      edge("shared", "step", "addition", "base-step"),
+      edge("step", "shared", "release", "step-product"),
+      edge("shared", "end", "addition", "product-end"),
+    ]
+    const rows = energyTableRows(nodes, defaultEnergyDisplayOptions, [
+      edge("base", "step"), edge("step", "product"), edge("product", "end"),
+      ...(reverse ? sideEdges.reverse() : sideEdges),
+    ])
+    expect(rowById(rows, "shared").relativeRole).toBe("participant-term")
+    expect(rowById(rows, "shared").relative).toBeNull()
+    expect(rowById(rows, "end").relative).toBeCloseTo(55)
   })
 
   it("keeps branched expressions rooted at the selected zero while disconnected path fragments use standalone values", () => {
@@ -224,9 +248,10 @@ describe("energyDisplay", () => {
     const edges: FlowEdge[] = [
       edge("base", "upper-ts"),
       edge("base", "lower-ts"),
-      edge("base", "released", "release"),
-      edge("upper-added", "upper-ts", "addition"),
-      edge("lower-added", "lower-ts", "addition"),
+      edge("base", "released", "release", "base-upper-ts"),
+      { ...edge("base", "released", "release", "base-lower-ts"), id: "lower-release" },
+      edge("upper-added", "upper-ts", "addition", "base-upper-ts"),
+      edge("lower-added", "lower-ts", "addition", "base-lower-ts"),
       edge("upper-product", "upper-tail"),
       edge("upper-tail", "upper-end"),
       edge("lower-product", "lower-tail"),
@@ -294,7 +319,7 @@ describe("energyDisplay", () => {
     ]
     const edges = [
       edge("base", "target"),
-      edge("additive", "target", "addition"),
+      edge("additive", "target", "addition", "base-target"),
       edge("target", "next"),
     ]
 
@@ -330,8 +355,8 @@ function irNode(
   }
 }
 
-function edge(sourceId: string, targetId: string, stepRole?: FlowEdge["stepRole"]): FlowEdge {
-  return { id: `${sourceId}-${targetId}`, sourceId, targetId, label: "path", stepRole }
+function edge(sourceId: string, targetId: string, stepRole?: FlowEdge["stepRole"], pathEdgeId?: string): FlowEdge {
+  return { id: `${sourceId}-${targetId}`, sourceId, targetId, label: "path", stepRole, pathEdgeId }
 }
 
 function kcalNode(

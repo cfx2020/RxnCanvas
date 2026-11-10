@@ -1,3 +1,4 @@
+import { pruneDanglingStepEdges } from "./reactionGraphRoles"
 import type { CoordinatePreview, ParseCandidate, ParsedEnergyTableData, ParsedEnergyUnit, SourceParseResult } from "./sourceParseTypes"
 import { compactVibrationalModesForPersistence, normalizeVibrationalModes } from "./vibrations"
 
@@ -77,6 +78,8 @@ export type FlowEdge = {
   targetId: string
   label: string
   stepRole?: EdgeStepRole
+  /** Main path edge whose midpoint owns this addition/release. */
+  pathEdgeId?: string
 }
 
 export type FlowBarrier = {
@@ -221,7 +224,7 @@ export function buildProjectPackage(
         id: "canvas-1",
         label: "画布 1",
         nodes: (nodesOrCanvases as FlowNode[]).map(normalizeProjectNode),
-        edges: (edgesOrOptions as FlowEdge[]).map(normalizeProjectEdge),
+        edges: pruneDanglingStepEdges((edgesOrOptions as FlowEdge[]).map(normalizeProjectEdge)),
         barriers: Array.isArray((resolvedOptions as BuildProjectPackageLegacyOptions)?.barriers)
           ? (resolvedOptions as BuildProjectPackageLegacyOptions).barriers!.map(normalizeProjectBarrier)
           : [],
@@ -449,6 +452,9 @@ function normalizeProjectEdge(edge: FlowEdge | Partial<FlowEdge>, index: number)
     targetId: stringOrFallback(edge.targetId, ""),
     label: stringOrFallback(edge.label, "step"),
     stepRole: isEdgeStepRole(edge.stepRole) ? edge.stepRole : undefined,
+    pathEdgeId: edge.stepRole === "addition" || edge.stepRole === "release"
+      ? nonEmptyStringOrUndefined(edge.pathEdgeId)
+      : undefined,
   }
 }
 
@@ -498,7 +504,7 @@ function normalizeProjectCanvas(
   index = 0,
 ): RxnCanvasProjectCanvas {
   const nodes = Array.isArray(canvas.nodes) ? canvas.nodes.map(normalizeProjectNode) : []
-  const edges = Array.isArray(canvas.edges) ? canvas.edges.map(normalizeProjectEdge) : []
+  const edges = pruneDanglingStepEdges(Array.isArray(canvas.edges) ? canvas.edges.map(normalizeProjectEdge) : [])
   const barriers = Array.isArray(canvas.barriers) ? canvas.barriers.map(normalizeProjectBarrier) : []
   const annotations = Array.isArray(canvas.annotations)
     ? canvas.annotations

@@ -1,4 +1,5 @@
 import type { FlowBarrier, FlowEdge, FlowNode, Point } from "../domain/projectPackages"
+import { pruneDanglingStepEdges, reconcileEdgeDerivedPathRoles } from "../domain/reactionGraphRoles"
 import type { CanvasSelectionIds } from "./canvasSelectionState"
 
 export type CanvasClipboardPayload = {
@@ -44,9 +45,9 @@ export function copyCanvasSelection(
   const selectedNodeIds = new Set(selection.nodeIds)
   const copiedNodes = collections.nodes.filter((node) => selectedNodeIds.has(node.id)).map(cloneNode)
   const copiedNodeIds = new Set(copiedNodes.map((node) => node.id))
-  const copiedEdges = collections.edges
+  const copiedEdges = pruneDanglingStepEdges(collections.edges
     .filter((edge) => copiedNodeIds.has(edge.sourceId) && copiedNodeIds.has(edge.targetId))
-    .map((edge) => ({ ...edge }))
+    .map((edge) => ({ ...edge })))
   const copiedBarriers = collections.barriers
     .filter((barrier) => copiedNodeIds.has(barrier.sourceId) && copiedNodeIds.has(barrier.targetId))
     .map((barrier) => ({ ...barrier }))
@@ -54,7 +55,7 @@ export function copyCanvasSelection(
   if (copiedNodes.length === 0 && copiedEdges.length === 0 && copiedBarriers.length === 0) return null
 
   return {
-    nodes: copiedNodes,
+    nodes: reconcileEdgeDerivedPathRoles(copiedNodes, copiedEdges),
     edges: copiedEdges,
     barriers: copiedBarriers,
     sourceSelection: {
@@ -97,13 +98,18 @@ export function pasteCanvasClipboard(
     }
   })
 
+  const edgeIdMap = new Map(payload.edges.map((edge) => {
+    const id = nextAvailableId(`${edge.id}-copy`, usedEdgeIds)
+    usedEdgeIds.add(id)
+    return [edge.id, id]
+  }))
   const pastedEdges = payload.edges.flatMap((edge) => {
     const sourceId = nodeIdMap.get(edge.sourceId)
     const targetId = nodeIdMap.get(edge.targetId)
     if (!sourceId || !targetId) return []
-    const nextId = nextAvailableId(`${edge.id}-copy`, usedEdgeIds)
-    usedEdgeIds.add(nextId)
-    return [{ ...edge, id: nextId, sourceId, targetId }]
+    return [{ ...edge, id: edgeIdMap.get(edge.id)!, sourceId, targetId,
+      ...(edge.pathEdgeId ? { pathEdgeId: edgeIdMap.get(edge.pathEdgeId) } : {}),
+    }]
   })
 
   const pastedBarriers = payload.barriers.flatMap((barrier) => {

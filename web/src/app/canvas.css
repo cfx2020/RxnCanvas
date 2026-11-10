@@ -976,33 +976,7 @@
   cursor: crosshair;
 }
 
-.node-step-connector {
-  top: calc(50% - 38px);
-  box-shadow:
-    0 0 0 5px rgba(255, 255, 255, 0.48),
-    0 10px 22px rgba(58, 85, 104, 0.18);
-}
-
-.node-step-connector-addition {
-  left: auto;
-  right: -12px;
-  background: #1fa283;
-  cursor: crosshair;
-}
-
-.node-step-connector-release {
-  left: -12px;
-  right: auto;
-  background: #d86756;
-  cursor: crosshair;
-}
-
-.node-step-connector {
-  pointer-events: none;
-}
-
-.node-connector-out::before,
-.node-step-connector::before {
+.node-connector-out::before {
   content: "";
   position: absolute;
   inset: -15px;
@@ -1011,23 +985,12 @@
 
 .node-connector-out:hover,
 .node-connector-out:focus-visible,
-.node-connector-out.is-keyboard-active,
-.node-step-connector-addition:hover,
-.node-step-connector-addition:focus-visible {
+.node-connector-out.is-keyboard-active {
   outline: none;
   background: #0f7965;
   box-shadow:
     0 0 0 5px rgba(255, 255, 255, 0.56),
     0 12px 28px rgba(31, 162, 131, 0.2);
-}
-
-.node-step-connector-release:hover,
-.node-step-connector-release:focus-visible {
-  outline: none;
-  background: #bd4e43;
-  box-shadow:
-    0 0 0 5px rgba(255, 255, 255, 0.56),
-    0 12px 28px rgba(180, 88, 72, 0.2);
 }
 
 .reaction-node.is-connection-snap-target .node-connector-in {
@@ -1185,4 +1148,19 @@
   font-size: var(--rxn-font-body);
   font-weight: 800;
   text-align: center;
+}
+
+.edge-midpoint-connector {
+  fill: var(--surface, #fff);
+  stroke: var(--accent, #64748b);
+  stroke-width: 2;
+  cursor: crosshair;
+  pointer-events: all;
+  opacity: 0.4;
+  transition: opacity 120ms;
+}
+.edge-midpoint-connector:hover,
+.edge-midpoint-connector.is-active,
+.canvas-surface.is-connecting .edge-midpoint-connector {
+  opacity: 1;
 }

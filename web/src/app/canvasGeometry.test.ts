@@ -56,17 +56,9 @@ describe("canvasGeometry", () => {
     expect(nodeDragPosition(drag, { x: 25, y: 5 }, true)).toEqual({ x: 112, y: 32 })
   })
 
-  it("derives stable default viewports for desktop and narrow screens", () => {
-    const desktop = defaultCanvasViewportForSize(fallbackCanvasSize)
-    expect(desktop.zoom).toBeCloseTo(0.687179487)
-    expect(desktop.x).toBe(350)
-    expect(desktop.y).toBe(198)
-
-    expect(defaultCanvasViewportForSize({ width: 390, height: 900 })).toEqual({
-      zoom: 0.62,
-      x: 124,
-      y: 221,
-    })
+  it("centers an empty canvas at normal scale on desktop and narrow screens", () => {
+    expect(defaultCanvasViewportForSize(fallbackCanvasSize)).toEqual({ x: 450, y: 320, zoom: 1 })
+    expect(defaultCanvasViewportForSize({ width: 390, height: 900 })).toEqual({ x: 195, y: 450, zoom: 1 })
   })
 
   it("converts client points and wheel gestures into viewport updates", () => {

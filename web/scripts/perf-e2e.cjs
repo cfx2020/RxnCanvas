@@ -41,6 +41,28 @@ async function main() {
           page.getByRole("button", { name: "Expand project sidebar" }),
         ).first().waitFor()
 
+        const fixture = {
+          schemaVersion: 2,
+          packageKind: "rxncanvas-project",
+          project: { id: "perf", label: "Performance test", meta: "open" },
+          files: [],
+          canvases: [{
+            id: "canvas-1", label: "Performance test",
+            nodes: [{
+              id: "perf-node", label: "Drag target", formula: "H2", kind: "intermediate",
+              method: "test", solvent: "none", energyGas: -1, energySolution: -1,
+              energyUnit: "hartree", position: { x: 20, y: 40 },
+            }],
+            edges: [], barriers: [], viewport: { x: 200, y: 200, zoom: 1 },
+            selectedNodeIds: [], selectedEdgeIds: [], selectedBarrierIds: [],
+          }],
+          activeCanvasId: "canvas-1", savedAt: "2026-11-09T00:00:00.000Z",
+        }
+        await page.getByLabel("Open project package", { exact: true }).setInputFiles({
+          name: "perf.rxncanvas.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(fixture)),
+        })
+        await page.getByRole("button", { name: "Node Drag target", exact: true }).waitFor()
+
         const cdp = await context.newCDPSession(page)
         await cdp.send("Performance.enable")
         const beforeSidebar = await readMetrics(cdp)

@@ -1,16 +1,16 @@
 const { spawn } = require("node:child_process")
 const fs = require("node:fs")
-const os = require("node:os")
 const path = require("node:path")
+const { materializeEngineRuntime } = require("./engine-runtime.cjs")
 
 const defaultRepoRoot = path.resolve(__dirname, "..", "..")
 const defaultTimeoutMs = 5000
+const defaultStartupTimeoutMs = 60000
 const maxWorkerCount = 3
 const pendingRequests = []
 const workers = new Set()
 
 let dispatchScheduled = false
-let materializedCleanupRegistered = false
 let materializedPackagedEngine = null
 let shutdownPromise = null
 
@@ -23,17 +23,21 @@ async function runEngineRequest(request, options = {}) {
 }
 
 function runPythonEngineRequest(request, options = {}) {
+  if (shutdownPromise) return Promise.resolve(engineUnavailableResponse("RxnCanvas local engine is shutting down."))
   const repoRoot = options.repoRoot || defaultRepoRoot
   const timeoutMs = options.timeoutMs || defaultTimeoutMs
-  const payload = JSON.stringify(request)
-  const config = resolveWorkerConfig(repoRoot)
+  const startupTimeoutMs = options.startupTimeoutMs || defaultStartupTimeoutMs
+  let payload
+  let config
+  try {
+    payload = JSON.stringify(request)
+    config = resolveWorkerConfig(repoRoot)
+  } catch (error) {
+    return Promise.resolve(engineUnavailableResponse(error.message))
+  }
 
   return new Promise((resolve) => {
-    if (shutdownPromise) {
-      resolve(engineUnavailableResponse("RxnCanvas local engine is shutting down."))
-      return
-    }
-    pendingRequests.push({ config, payload, resolve, timeoutMs, timer: null, worker: null })
+    pendingRequests.push({ command: request.command, config, payload, resolve, timeoutMs, startupTimeoutMs, timer: null })
     scheduleDispatch()
   })
 }
@@ -64,9 +68,21 @@ function dispatchRequests() {
   if (shutdownPromise) return
   while (pendingRequests.length > 0) {
     const request = pendingRequests[0]
+    const readyWorker = [...workers].find((worker) => (
+      worker.ready && !worker.closed && !worker.retiring && worker.config.key === request.config.key
+    ))
+    if (request.command === "engine.status" && readyWorker) {
+      pendingRequests.shift()
+      request.resolve(readyWorker.status)
+      continue
+    }
     let worker = findIdleWorker(request.config.key)
     if (!worker && workers.size < maxWorkerCount) {
-      worker = createWorker(request.config)
+      const initializingWorker = [...workers].some((candidate) => (
+        !candidate.ready && !candidate.closed && !candidate.retiring && candidate.config.key === request.config.key
+      ))
+      if (!readyWorker && initializingWorker) return
+      worker = createWorker(request.config, request.startupTimeoutMs)
     }
     if (!worker) {
       const incompatibleWorker = [...workers].find((candidate) => (
@@ -84,7 +100,7 @@ function dispatchRequests() {
 
 function findIdleWorker(configKey) {
   return [...workers].find((worker) => (
-    worker.spawned
+    worker.ready
     && !worker.closed
     && !worker.retiring
     && !worker.activeRequest
@@ -92,7 +108,7 @@ function findIdleWorker(configKey) {
   ))
 }
 
-function createWorker(config) {
+function createWorker(config, startupTimeoutMs) {
   const child = spawn(config.command, config.args, {
     cwd: config.cwd,
     env: config.env,
@@ -105,20 +121,34 @@ function createWorker(config) {
     closed: false,
     config,
     retiring: false,
+    ready: false,
+    status: null,
     spawned: false,
+    startupTimer: null,
+    killTimer: null,
     stderr: "",
     stdout: "",
   }
   workers.add(worker)
+  worker.startupTimer = setTimeout(() => {
+    failActiveRequest(worker, {
+      ok: false,
+      error: {
+        code: "engine_start_timeout",
+        message: `RxnCanvas local parser could not finish starting within ${startupTimeoutMs}ms.`,
+      },
+    })
+    retireWorker(worker)
+  }, startupTimeoutMs)
 
   child.once("spawn", () => {
     worker.spawned = true
-    if (worker.activeRequest) writeActiveRequest(worker)
-    scheduleDispatch()
+    if (worker.retiring) return
+    child.stdin.write(`${JSON.stringify({ command: "engine.status" })}\n`)
   })
   child.stdout.on("data", (chunk) => handleWorkerStdout(worker, chunk))
   child.stderr.on("data", (chunk) => {
-    worker.stderr += chunk.toString("utf8")
+    worker.stderr = (worker.stderr + chunk.toString("utf8")).slice(-16384)
   })
   child.stdin.on("error", (error) => {
     if (!worker.spawned || !worker.activeRequest) return
@@ -138,8 +168,13 @@ function createWorker(config) {
 
 function assignRequest(worker, request) {
   worker.activeRequest = request
+  if (worker.ready) writeActiveRequest(worker)
+}
+
+function writeActiveRequest(worker) {
+  const request = worker.activeRequest
+  if (!request || !worker.ready || worker.closed || worker.retiring) return
   worker.stderr = ""
-  request.worker = worker
   request.timer = setTimeout(() => {
     if (worker.activeRequest !== request) return
     failActiveRequest(worker, {
@@ -151,12 +186,6 @@ function assignRequest(worker, request) {
     })
     retireWorker(worker)
   }, request.timeoutMs)
-  if (worker.spawned) writeActiveRequest(worker)
-}
-
-function writeActiveRequest(worker) {
-  const request = worker.activeRequest
-  if (!request || worker.closed || worker.retiring) return
   worker.child.stdin.write(`${request.payload}\n`, (error) => {
     if (!error || worker.activeRequest !== request) return
     failActiveRequest(worker, {
@@ -168,6 +197,7 @@ function writeActiveRequest(worker) {
 }
 
 function handleWorkerStdout(worker, chunk) {
+  if (worker.retiring || worker.closed) return
   worker.stdout += chunk.toString("utf8")
   while (true) {
     const newlineIndex = worker.stdout.indexOf("\n")
@@ -185,7 +215,21 @@ function handleWorkerStdout(worker, chunk) {
       retireWorker(worker)
       return
     }
-    finishActiveRequest(worker, parsed)
+    if (!worker.ready) {
+      clearTimeout(worker.startupTimer)
+      if (parsed.ok !== true || parsed.data?.status !== "ready") {
+        failActiveRequest(worker, parsed.ok === false ? parsed : badResponse(worker.stderr))
+        retireWorker(worker)
+        return
+      }
+      worker.ready = true
+      worker.status = parsed
+      if (worker.activeRequest.command === "engine.status") finishActiveRequest(worker, parsed)
+      else writeActiveRequest(worker)
+      scheduleDispatch()
+    } else {
+      finishActiveRequest(worker, parsed)
+    }
     if (worker.stdout.split(/\r?\n/).some((extraLine) => extraLine.trim())) {
       retireWorker(worker)
       return
@@ -196,8 +240,10 @@ function handleWorkerStdout(worker, chunk) {
 function handleWorkerClose(worker) {
   if (worker.closed) return
   worker.closed = true
+  clearTimeout(worker.startupTimer)
+  clearTimeout(worker.killTimer)
   if (worker.activeRequest) {
-    const parsed = parseEngineResponse(worker.stdout)
+    const parsed = worker.ready ? parseEngineResponse(worker.stdout) : null
     finishActiveRequest(worker, parsed || badResponse(worker.stderr))
   }
   workers.delete(worker)
@@ -220,7 +266,11 @@ function failActiveRequest(worker, response) {
 function retireWorker(worker) {
   if (worker.retiring || worker.closed) return
   worker.retiring = true
+  clearTimeout(worker.startupTimer)
   worker.child.kill()
+  worker.killTimer = setTimeout(() => {
+    if (!worker.closed) worker.child.kill("SIGKILL")
+  }, 1000)
 }
 
 function badResponse(stderr) {
@@ -252,7 +302,7 @@ function shutdownEngineWorkers() {
     retireWorker(worker)
   }
   shutdownPromise = Promise.all(workerClosures).then(() => {
-    cleanupMaterializedPackagedEngine()
+    materializedPackagedEngine = null
     shutdownPromise = null
   })
   return shutdownPromise
@@ -280,19 +330,14 @@ function resolveEngineCommand() {
     const parts = process.env.RXNCANVAS_ENGINE_COMMAND.split(" ").filter(Boolean)
     return [parts[0], parts.slice(1)]
   }
-  const executableName = engineExecutableName()
   if (isPackagedAppRuntime() && process.resourcesPath) {
-    return [resolveMaterializedPackagedEngine(path.join(process.resourcesPath, "engine", executableName)), []]
+    return [resolveMaterializedPackagedEngine(path.join(process.resourcesPath, "engine", "rxncanvas-engine")), []]
   }
   const venv = path.join(defaultRepoRoot, "web", ".engine-build", "dev-venv")
   const venvPython = process.platform === "win32" ? path.join(venv, "Scripts", "python.exe") : path.join(venv, "bin", "python")
   const python = process.env.RXNCANVAS_PYTHON
     || (fs.existsSync(venvPython) ? venvPython : process.platform === "win32" ? "python" : "python3")
   return [python, ["-m", "rxncanvas.engine_ipc"]]
-}
-
-function engineExecutableName() {
-  return process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
 }
 
 function isPackagedAppRuntime() {
@@ -303,36 +348,10 @@ function resolveMaterializedPackagedEngine(sourcePath) {
   if (materializedPackagedEngine?.sourcePath === sourcePath && fs.existsSync(materializedPackagedEngine.executablePath)) {
     return materializedPackagedEngine.executablePath
   }
-  const runtimeDirectory = path.join(os.tmpdir(), "rxncanvas-engine-runtime", String(process.pid))
-  const executablePath = materializeEngineExecutable(sourcePath, runtimeDirectory)
-  materializedPackagedEngine = { executablePath, runtimeDirectory, sourcePath }
-  if (!materializedCleanupRegistered) {
-    materializedCleanupRegistered = true
-    process.once("exit", cleanupMaterializedPackagedEngine)
-  }
+  const cacheDirectory = path.join(require("electron").app.getPath("userData"), "engine-runtimes")
+  const executablePath = materializeEngineRuntime(sourcePath, cacheDirectory)
+  materializedPackagedEngine = { executablePath, sourcePath }
   return executablePath
-}
-
-function materializeEngineExecutable(sourcePath, runtimeDirectory) {
-  fs.mkdirSync(runtimeDirectory, { recursive: true, mode: 0o700 })
-  const executablePath = path.join(runtimeDirectory, path.basename(sourcePath))
-  const temporaryPath = `${executablePath}.${process.pid}.${Date.now()}.tmp`
-  try {
-    fs.copyFileSync(sourcePath, temporaryPath)
-    if (process.platform !== "win32") fs.chmodSync(temporaryPath, 0o755)
-    fs.renameSync(temporaryPath, executablePath)
-  } finally {
-    fs.rmSync(temporaryPath, { force: true })
-  }
-  return executablePath
-}
-
-function cleanupMaterializedPackagedEngine() {
-  if (!materializedPackagedEngine) return
-  try {
-    fs.rmSync(materializedPackagedEngine.runtimeDirectory, { recursive: true, force: true })
-  } catch {}
-  materializedPackagedEngine = null
 }
 
 function engineEnvironment(repoRoot) {
@@ -346,7 +365,6 @@ function engineEnvironment(repoRoot) {
 
 module.exports = {
   getEngineStatus,
-  materializeEngineExecutable,
   runEngineRequest,
   shutdownEngineWorkers,
 }

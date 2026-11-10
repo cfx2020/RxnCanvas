@@ -1,3 +1,5 @@
+import { ProjectWelcome } from "./ProjectWelcome"
+import { isPathEdge } from "../domain/reactionGraphRoles"
 import {
   useCallback,
   useEffect,
@@ -44,14 +46,14 @@ import {
   resizedNodeSize,
   worldPointFromClientPoint,
 } from "./canvasGeometry"
-import { createBarrierSegment, createEdgeSegment, type BarrierRelativeEnergyLookup } from "./canvasDrawing"
+import { createBarrierSegment, createFlowEdgeSegment, type BarrierRelativeEnergyLookup } from "./canvasDrawing"
 import {
   applyNodeSize,
   canvasBarrierSelectionTransition,
   canvasEdgeSelectionTransition,
   canvasNodeSelectionTransition,
+  deleteCanvasSelection,
   hasCanvasSelection as selectionHasItems,
-  keyboardConnectionEdgeTransition,
   keyboardConnectionSourceTransition,
   lastSelectedId,
   nodeSizeChanged,
@@ -95,12 +97,6 @@ import {
   canvasEditSnapshot,
   activeCanvasSnapshot,
   emptyProjectWorkspace,
-  initialBarriers,
-  initialEdges,
-  initialFiles,
-  initialNodes,
-  initialProjectWorkspaces,
-  initialProjects,
   projectWorkspaceSnapshot,
   type CanvasEditSnapshot,
   type ProjectWorkspaceSnapshot,
@@ -112,7 +108,6 @@ import {
   closeCanvasTabState,
   createCanvasTabState,
   deleteCanvasTabState,
-  initialCanvasTabs,
   projectCanvasesFromCanvasTabs,
   renameCanvasTabState,
   switchCanvasTabState,
@@ -221,6 +216,7 @@ import {
 	} from "./appCanvasEditActions"
 import {
   completeConnectionToNodeAction,
+  createConnectionEdgeAction,
   endCanvasPointerAction,
   finishConnectionDraftAtClientPointAction,
   handleCanvasPointerDownAction,
@@ -282,8 +278,7 @@ function findElementByData<T extends Element>(
 
 type CachedEdgeDragPreview = {
   edge: FlowEdge
-  source: FlowNode
-  target: FlowNode
+  midpoint: SVGCircleElement | null
   hitPath: SVGPathElement | null
   visiblePath: SVGPathElement | null
   labelElement: HTMLElement | null
@@ -452,7 +447,7 @@ export function App() {
   const autosaveQueueRef = useRef(new Map<string, ProjectAutosaveInput>())
   const autosaveImportDepthRef = useRef(new Map<string, number>())
   const autosaveRunnerRef = useRef<AutosaveRunner | null>(null)
-  const activeProjectIdRef = useRef(initialProjects[0].id)
+  const activeProjectIdRef = useRef("")
   const activeCanvasTabIdRef = useRef("canvas-1")
   const projectLifecycleGenerationRef = useRef(new Map<string, number>())
   const projectForgetInFlightRef = useRef(new Set<string>())
@@ -471,21 +466,21 @@ export function App() {
   const lastImagePasteAtRef = useRef(0)
   const canvasClipboardRef = useRef<CanvasClipboardPayload | null>(null)
   const canvasClipboardPasteIndexRef = useRef(0)
-  const [projects, setProjects] = useState(initialProjects)
-  const [projectWorkspaces, setProjectWorkspaces] = useState<Record<string, ProjectWorkspaceSnapshot>>(() => initialProjectWorkspaces(defaultCanvasViewport(null)))
-  const [activeProjectId, setActiveProjectId] = useState(initialProjects[0].id)
-  const [files, setFiles] = useState(initialFiles)
-  const [nodes, setNodes] = useState(initialNodes)
-  const [edges, setEdges] = useState(initialEdges)
-  const [barriers, setBarriers] = useState(initialBarriers)
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [projectWorkspaces, setProjectWorkspaces] = useState<Record<string, ProjectWorkspaceSnapshot>>({})
+  const [activeProjectId, setActiveProjectId] = useState("")
+  const [files, setFiles] = useState<SourceFile[]>([])
+  const [nodes, setNodes] = useState<FlowNode[]>([])
+  const [edges, setEdges] = useState<FlowEdge[]>([])
+  const [barriers, setBarriers] = useState<FlowBarrier[]>([])
   const [annotations, setAnnotations] = useState<CanvasAnnotation[]>([])
   const [viewport, setViewport] = useState<CanvasViewport>(() => defaultCanvasViewport(null))
-  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>(["ts-endo"])
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([])
   const [selectedBarrierIds, setSelectedBarrierIds] = useState<string[]>([])
-  const [selectedFileId, setSelectedFileId] = useState<string | null>(initialFiles[0].id)
-  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([initialFiles[0].id])
-  const [lastSelectedFileId, setLastSelectedFileId] = useState<string | null>(initialFiles[0].id)
+  const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([])
+  const [lastSelectedFileId, setLastSelectedFileId] = useState<string | null>(null)
   const [dragState, setDragState] = useState<CanvasDragState<CanvasEditSnapshot> | null>(null)
   const [connectionDraft, setConnectionDraft] = useState<ConnectionDraft | null>(null)
   const [barrierDraft, setBarrierDraft] = useState<BarrierDraft | null>(null)
@@ -503,7 +498,7 @@ export function App() {
       : false
   ))
   const [compactLeftRailOpen, setCompactLeftRailOpen] = useState(false)
-  const [canvasTabs, setCanvasTabs] = useState<CanvasTabState[]>(() => initialCanvasTabs(initialProjects[0].label))
+  const [canvasTabs, setCanvasTabs] = useState<CanvasTabState[]>([])
   const [activeCanvasTabId, setActiveCanvasTabId] = useState("canvas-1")
   const [keyboardEdgeSourceId, setKeyboardEdgeSourceId] = useState<string | null>(null)
   const [exportOptions] = useState<ReportExportOptions>({ ...defaultReportExportOptions })
@@ -512,6 +507,7 @@ export function App() {
   const [exportStatus, setExportStatus] = useState("No files exported in this session.")
   const [energyDisplayOptions, setEnergyDisplayOptions] = useState<EnergyDisplayOptions>(() => initialEnergyDisplayOptions())
   const [engineStatus, setEngineStatus] = useState<DesktopEngineStatus | null>(null)
+  const [engineStartupAttempt, setEngineStartupAttempt] = useState(0)
   const [projectValidation, setProjectValidation] = useState<ProjectValidationPayload | null>(null)
   const [importIssueDialog, setImportIssueDialog] = useState<ImportIssueDialogState | null>(null)
   const [candidateReview, setCandidateReview] = useState<CandidateReviewState | null>(null)
@@ -647,13 +643,13 @@ export function App() {
     barrierIds: projectCanvases.flatMap((canvas) => canvas.barriers.map((barrier) => barrier.id)),
   }), [projectCanvases])
   const openCanvasTabs = useMemo(() => canvasTabs.filter((tab) => !tab.closed), [canvasTabs])
-  const autosaveInput = useMemo<ProjectAutosaveInput>(() => ({
+  const autosaveInput = useMemo<ProjectAutosaveInput | null>(() => activeProject ? ({
     project: activeProject,
     files,
     canvases: projectCanvases,
     activeCanvasId: activeCanvasTabId,
     lifecycleGeneration: projectLifecycleGenerationRef.current.get(activeProject.id) ?? 0,
-  }), [activeCanvasTabId, activeProject, files, projectCanvases])
+  }) : null, [activeCanvasTabId, activeProject, files, projectCanvases])
   const nodeMap = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
   const activeProjectLabel = activeProject?.label ?? "Untitled Study"
   const activeCanvasLabel = canvasTabs.find((tab) => tab.id === activeCanvasTabId)?.label ?? activeProjectLabel
@@ -738,7 +734,8 @@ export function App() {
         .find((item) => item.dataset.flowNodeId === nodeId) ?? null
 
     const edgePreviews = edges.flatMap<CachedEdgeDragPreview>((edge) => {
-      if (edge.sourceId !== nodeId && edge.targetId !== nodeId) return []
+      const path = edges.find((item) => item.id === edge.pathEdgeId)
+      if (![edge.sourceId, edge.targetId, path?.sourceId, path?.targetId].includes(nodeId)) return []
       const source = nodeMap.get(edge.sourceId)
       const target = nodeMap.get(edge.targetId)
       if (!source || !target) return []
@@ -746,8 +743,7 @@ export function App() {
       const labelElement = findElementByData<HTMLElement>(canvas, "[data-flow-edge-label-id]", "flowEdgeLabelId", edge.id)
       return [{
         edge,
-        source,
-        target,
+        midpoint: findElementByData<SVGCircleElement>(canvas, "[data-flow-midpoint-edge-id]", "flowMidpointEdgeId", edge.id),
         hitPath: edgeElement?.querySelector<SVGPathElement>(".edge-hit-path") ?? null,
         visiblePath: edgeElement?.querySelector<SVGPathElement>(".edge-visible-path") ?? null,
         labelElement,
@@ -794,20 +790,21 @@ export function App() {
     target.style.transform = `translate(${position.x}px, ${position.y}px)`
 
     const previewNode = { ...cache.node, position }
+    const previewNodeMap = new Map(cache.nodeMap)
+    previewNodeMap.set(nodeId, previewNode)
     for (const edgePreview of cache.edges) {
-      const source = edgePreview.edge.sourceId === nodeId ? previewNode : edgePreview.source
-      const targetNode = edgePreview.edge.targetId === nodeId ? previewNode : edgePreview.target
-      const segment = createEdgeSegment(source, targetNode, edgePreview.edge.stepRole)
+      const segment = createFlowEdgeSegment(edgePreview.edge, previewNodeMap, edges)
+      if (!segment) continue
+      edgePreview.midpoint?.setAttribute("cx", String(segment.labelPoint.x))
+      edgePreview.midpoint?.setAttribute("cy", String(segment.labelPoint.y))
       edgePreview.hitPath?.setAttribute("d", segment.path)
       edgePreview.visiblePath?.setAttribute("d", segment.path)
       if (edgePreview.labelElement) {
-        edgePreview.labelElement.style.transform = `translate(${segment.labelPoint.x - edgePreview.labelWidth / 2}px, ${segment.labelPoint.y - 16}px)`
+        edgePreview.labelElement.style.transform = `translate(${segment.labelPoint.x - edgePreview.labelWidth / 2}px, ${segment.labelPoint.y - (isPathEdge(edgePreview.edge) ? 48 : 16)}px)`
       }
     }
 
     if (cache.barriers.length > 0) {
-      const previewNodeMap = new Map(cache.nodeMap)
-      previewNodeMap.set(nodeId, previewNode)
       for (const barrierPreview of cache.barriers) {
         const segment = createBarrierSegment(barrierPreview.barrier, previewNodeMap, energyDisplayOptions, relativeEnergyByNodeId)
         if (!segment) continue
@@ -819,7 +816,7 @@ export function App() {
         }
       }
     }
-  }, [buildNodeDragPreviewCache, energyDisplayOptions, relativeEnergyByNodeId])
+  }, [buildNodeDragPreviewCache, edges, energyDisplayOptions, relativeEnergyByNodeId])
 
   const clearDragPreview = useCallback(() => {
     setCanvasLivePanActive(false)
@@ -859,20 +856,21 @@ export function App() {
     element.style.height = `${size.height}px`
 
     const previewNode = { ...cache.node, size }
+    const previewNodeMap = new Map(cache.nodeMap)
+    previewNodeMap.set(nodeId, previewNode)
     for (const edgePreview of cache.edges) {
-      const source = edgePreview.edge.sourceId === nodeId ? previewNode : edgePreview.source
-      const targetNode = edgePreview.edge.targetId === nodeId ? previewNode : edgePreview.target
-      const segment = createEdgeSegment(source, targetNode, edgePreview.edge.stepRole)
+      const segment = createFlowEdgeSegment(edgePreview.edge, previewNodeMap, edges)
+      if (!segment) continue
+      edgePreview.midpoint?.setAttribute("cx", String(segment.labelPoint.x))
+      edgePreview.midpoint?.setAttribute("cy", String(segment.labelPoint.y))
       edgePreview.hitPath?.setAttribute("d", segment.path)
       edgePreview.visiblePath?.setAttribute("d", segment.path)
       if (edgePreview.labelElement) {
-        edgePreview.labelElement.style.transform = `translate(${segment.labelPoint.x - edgePreview.labelWidth / 2}px, ${segment.labelPoint.y - 16}px)`
+        edgePreview.labelElement.style.transform = `translate(${segment.labelPoint.x - edgePreview.labelWidth / 2}px, ${segment.labelPoint.y - (isPathEdge(edgePreview.edge) ? 48 : 16)}px)`
       }
     }
 
     if (cache.barriers.length > 0) {
-      const previewNodeMap = new Map(cache.nodeMap)
-      previewNodeMap.set(nodeId, previewNode)
       for (const barrierPreview of cache.barriers) {
         const segment = createBarrierSegment(barrierPreview.barrier, previewNodeMap, energyDisplayOptions, relativeEnergyByNodeId)
         if (!segment) continue
@@ -884,7 +882,7 @@ export function App() {
         }
       }
     }
-  }, [energyDisplayOptions, nodeMap, relativeEnergyByNodeId, startNodeResizePreview])
+  }, [edges, energyDisplayOptions, nodeMap, relativeEnergyByNodeId, startNodeResizePreview])
 
   useLayoutEffect(() => {
     const updateToolbarMetrics = () => {
@@ -917,7 +915,7 @@ export function App() {
     updateToolbarMetrics()
     window.addEventListener("resize", updateToolbarMetrics)
     return () => window.removeEventListener("resize", updateToolbarMetrics)
-  }, [leftSidebarOpen, rightSidebarOpen, toolbarPlacement.mode, viewMode])
+  }, [activeProjectId, startupRestorePending, leftSidebarOpen, rightSidebarOpen, toolbarPlacement.mode, viewMode])
 
   useEffect(() => {
     if (typeof window.localStorage?.setItem !== "function") return
@@ -1376,10 +1374,6 @@ export function App() {
     })
   }, [appStateSetters, canvasEditHistorySetters, currentEditSnapshot, historyFuture, historyPast])
 
-  const resetCanvasViewport = useCallback(() => {
-    setViewport(defaultCanvasViewport(canvasRef.current))
-  }, [])
-
   const fitCanvasViewport = useCallback(() => {
     setViewport(fitViewportToNodes(nodes, canvasRef.current))
   }, [nodes])
@@ -1391,10 +1385,6 @@ export function App() {
     setNodes(nextNodes)
     setViewport(fitViewportToNodes(nextNodes, canvasRef.current))
   }, [edges, energyDisplayOptions, nodes, pushEditHistory])
-
-  useEffect(() => {
-    resetCanvasViewport()
-  }, [resetCanvasViewport])
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return
@@ -1503,7 +1493,7 @@ export function App() {
     getViewport: () => liveViewportRef.current,
     previewViewport: previewCanvasViewport,
     finishPreview: finishCanvasViewportPreview,
-  }), [activeCanvasTabId, finishCanvasViewportPreview, previewCanvasViewport, viewMode])
+  }), [activeProjectId, activeCanvasTabId, finishCanvasViewportPreview, previewCanvasViewport, viewMode])
 
   const handleCanvasPointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
@@ -1650,6 +1640,7 @@ export function App() {
       barrierDraft,
       dragState,
       nodes,
+      edges,
       connectionSnapRadiusWorld: connectionSnapRadiusPx / viewport.zoom,
       viewport,
       screenToWorld,
@@ -1659,7 +1650,7 @@ export function App() {
         previewNodePosition,
       },
     })
-  }, [appStateSetters, barrierDraft, connectionDraft, dragState, nodes, previewCanvasViewport, previewNodePosition, screenToWorld, viewport])
+  }, [appStateSetters, barrierDraft, connectionDraft, dragState, edges, nodes, previewCanvasViewport, previewNodePosition, screenToWorld, viewport])
 
   const flushPointerMove = useCallback(() => {
     pointerMoveFrameRef.current = null
@@ -1763,11 +1754,12 @@ export function App() {
   useEffect(() => subscribeConnectionDraftPointer({
     draft: connectionDraft,
     nodes,
+    edges,
     snapRadiusWorld: connectionSnapRadiusPx / viewport.zoom,
     screenToWorld,
     setConnectionDraft,
     finishConnectionDraftAtClientPoint,
-  }), [connectionDraft, finishConnectionDraftAtClientPoint, nodes, screenToWorld, viewport.zoom])
+  }), [connectionDraft, edges, finishConnectionDraftAtClientPoint, nodes, screenToWorld, viewport.zoom])
 
   useLayoutEffect(() => {
     if (typeof document === "undefined") return
@@ -1796,11 +1788,11 @@ export function App() {
     }
   }, [inspectorMode])
 
-  const startConnection = useCallback((event: PointerEvent<HTMLElement>, sourceId: string, stepRole?: "addition") => {
+  const startConnection = useCallback((event: PointerEvent<HTMLElement | SVGElement>, sourceId: string, pathEdgeId?: string) => {
     startConnectionAction({
       event,
       sourceId,
-      stepRole,
+      pathEdgeId,
       screenToWorld,
       appStateSetters,
     })
@@ -1815,11 +1807,10 @@ export function App() {
     })
   }, [appStateSetters, screenToWorld])
 
-  const completeConnectionToNode = useCallback((event: PointerEvent<HTMLElement>, targetId: string, targetStepRole?: "release") => {
+  const completeConnectionToNode = useCallback((event: PointerEvent<HTMLElement>, targetId: string) => {
     completeConnectionToNodeAction({
       event,
       targetId,
-      targetStepRole,
       connectionDraft,
       nodes,
       edges,
@@ -1880,7 +1871,6 @@ export function App() {
         workspaces: projectWorkspaces,
         activeProjectId,
         currentSnapshot: currentProjectWorkspaceSnapshot(),
-        replaceProjects: Boolean(result.projectDirectory),
       })
       if (!restored.ok) {
         setProjectValidation(restored.validation)
@@ -1924,7 +1914,6 @@ export function App() {
         deletedProjectId: projectId,
         currentSnapshot: latestState.activeSnapshot,
         emptyViewport: defaultCanvasViewport(canvasRef.current),
-        now: Date.now(),
       })
       autosaveQueueRef.current.delete(projectId)
       autosaveKeysRef.current.delete(projectId)
@@ -2321,6 +2310,7 @@ export function App() {
   }, [appStateSetters, candidateRegisterBusy, candidateReview, currentProjectWorkspaceSnapshot, pushEditHistory])
 
   const importFiles = useCallback(async (fileList: FileList | File[], projectId = activeProjectId) => {
+    if (!projectId) return
     const rawFiles = Array.from(fileList)
     const desktopApi = window.rxncanvasDesktop
     const projectFiles = projectId === activeProjectId
@@ -2375,6 +2365,7 @@ export function App() {
   }, [])
 
   const addImageAnnotations = useCallback(async (imageFiles: File[], center?: Point) => {
+    if (!activeProjectIdRef.current) return false
     const filesToInsert = imageFiles.filter(isCanvasImageFile)
     if (filesToInsert.length === 0) return false
     const canvas = canvasRef.current
@@ -2450,6 +2441,7 @@ export function App() {
   ])
 
   const pasteImagesFromSystemClipboard = useCallback(async () => {
+    if (!activeProjectIdRef.current) return false
     const imageFiles = await imageFilesFromSystemClipboard()
     if (imageFiles.length === 0) return false
     return addImageAnnotations(imageFiles)
@@ -2468,7 +2460,7 @@ export function App() {
 
   useEffect(() => {
     const handlePaste = (event: ClipboardEvent) => {
-      if (viewMode !== "canvas") return
+      if (!activeProjectIdRef.current || viewMode !== "canvas") return
       if (isEditablePasteTarget(event.target)) return
       const files = imageFilesFromClipboardData(event.clipboardData)
       if (files.length === 0) {
@@ -2487,7 +2479,7 @@ export function App() {
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return
-      if (viewMode !== "canvas") return
+      if (!activeProjectIdRef.current || viewMode !== "canvas") return
       if (isEditablePasteTarget(event.target)) return
       if (event.key.toLowerCase() !== "v" || (!event.metaKey && !event.ctrlKey)) return
       window.setTimeout(() => {
@@ -2538,6 +2530,7 @@ export function App() {
   }, [activeProjectId, beginAutosaveImportGate, currentProjectWorkspaceSnapshot, projectWorkspaces, runImportParseJob, stageSourceFilesForProject])
 
   const openImportPicker = useCallback((projectId = activeProjectId) => {
+    if (!projectId) return
     openImportPickerAction({
       projectId,
       hasDesktopRuntime: Boolean(window.rxncanvasDesktop),
@@ -2550,7 +2543,7 @@ export function App() {
   }, [activeProjectId, importDesktopFiles])
 
   useEffect(() => {
-    return window.rxncanvasDesktop?.onMenuImportFiles(openImportPicker)
+    return window.rxncanvasDesktop?.onMenuImportFiles?.(openImportPicker)
   }, [openImportPicker])
 
   useEffect(() => {
@@ -2580,7 +2573,6 @@ export function App() {
       workspaces: restoreState.workspaces,
       activeProjectId: restoreState.activeProjectId,
       currentSnapshot: restoreState.activeSnapshot,
-      replaceProjects: options?.replaceProjects,
     })
     if (!transition.ok) {
       setProjectValidation(transition.validation)
@@ -2610,7 +2602,7 @@ export function App() {
     let finalTransition: Extract<ProjectPackageRestoreTransition, { ok: true }> | null = null
     let finalValidation: ProjectValidationPayload | null | undefined
 
-    for (const [index, payload] of payloads.entries()) {
+    for (const payload of payloads) {
       const transition = projectPackageRestoreTransitionFromContent({
         content: payload.content,
         validation: payload.validation,
@@ -2618,7 +2610,6 @@ export function App() {
         workspaces: restoreState.workspaces,
         activeProjectId: restoreState.activeProjectId,
         currentSnapshot: restoreState.activeSnapshot,
-        replaceProjects: payload.replaceProjects ?? index === 0,
       })
       finalValidation = transition.validation
       if (!transition.ok) continue
@@ -2677,6 +2668,7 @@ export function App() {
   }, [restoreProjectPackage])
 
   const saveProjectPackage = useCallback(async () => {
+    if (!activeProject) return
     const result = await saveProjectPackageToRuntime({
       desktopApi: window.rxncanvasDesktop,
       project: activeProject,
@@ -2783,11 +2775,11 @@ export function App() {
 
   useEffect(() => {
     const previousInput = autosaveInputRef.current
-    if (autosaveHydratedRef.current && previousInput && previousInput.project.id !== autosaveInput.project.id) {
+    if (autosaveHydratedRef.current && previousInput && previousInput.project.id !== autosaveInput?.project.id) {
       void runAutosaveProject(previousInput)
     }
     autosaveInputRef.current = autosaveInput
-    if (autosaveQueueRef.current.has(autosaveInput.project.id)) {
+    if (autosaveInput && autosaveQueueRef.current.has(autosaveInput.project.id)) {
       if (autosaveKeysRef.current.get(autosaveInput.project.id) === projectAutosaveKey(autosaveInput)) {
         autosaveQueueRef.current.delete(autosaveInput.project.id)
         return
@@ -2798,7 +2790,7 @@ export function App() {
   }, [autosaveInput, runAutosaveProject])
 
   useEffect(() => {
-    if (!window.rxncanvasDesktop?.autosaveProjectPackage) return
+    if (!window.rxncanvasDesktop?.autosaveProjectPackage || !autosaveInput) return
     if (startupRestorePending) return
 
     if (!autosaveHydratedRef.current) {
@@ -2832,7 +2824,7 @@ export function App() {
   useEffect(() => watchDesktopEngineStatus({
     desktopApi: window.rxncanvasDesktop,
     setEngineStatus,
-  }), [])
+  }), [engineStartupAttempt])
 
   const handleImportInputChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const transition = pendingImportProjectTransition(activeProjectId, pendingImportProjectIdRef.current)
@@ -2867,14 +2859,13 @@ export function App() {
     const deletedNodeIds = new Set(nodes.filter((node) => node.sourceFileId && deletedFileIds.has(node.sourceFileId)).map((node) => node.id))
     if (deletedNodeIds.size > 0) {
       pushEditHistory()
-      setNodes((current) => current.filter((node) => !deletedNodeIds.has(node.id)))
-      setEdges((current) => current.filter((edge) => !deletedNodeIds.has(edge.sourceId) && !deletedNodeIds.has(edge.targetId)))
-      setBarriers((current) => current.filter((barrier) => !deletedNodeIds.has(barrier.sourceId) && !deletedNodeIds.has(barrier.targetId)))
+      const remaining = deleteCanvasSelection({ nodes, edges, barriers }, { nodeIds: [...deletedNodeIds], edgeIds: [], barrierIds: [] })
+      setNodes(remaining.nodes)
+      setEdges(remaining.edges)
+      setBarriers(remaining.barriers)
       setSelectedNodeIds((current) => current.filter((nodeId) => !deletedNodeIds.has(nodeId)))
-      setSelectedEdgeIds((current) => current.filter((edgeId) => {
-        const edge = edges.find((item) => item.id === edgeId)
-        return edge ? !deletedNodeIds.has(edge.sourceId) && !deletedNodeIds.has(edge.targetId) : true
-      }))
+      const remainingEdgeIds = new Set(remaining.edges.map((edge) => edge.id))
+      setSelectedEdgeIds((current) => current.filter((edgeId) => remainingEdgeIds.has(edgeId)))
       setSelectedBarrierIds((current) => current.filter((barrierId) => {
         const barrier = barriers.find((item) => item.id === barrierId)
         return barrier ? !deletedNodeIds.has(barrier.sourceId) && !deletedNodeIds.has(barrier.targetId) : true
@@ -2892,11 +2883,15 @@ export function App() {
 
   const selectNode = useCallback((nodeId: string, mode: GraphSelectionMode = "replace") => {
     if (keyboardEdgeSourceId && keyboardEdgeSourceId !== nodeId) {
-      const transition = keyboardConnectionEdgeTransition(`edge-${Date.now()}`, keyboardEdgeSourceId, nodeId)
-      if (!transition) return
-      pushEditHistory()
-      setEdges((current) => [...current, transition.edge])
-      applyCanvasSelectionTransitionState(appStateSetters, transition)
+      createConnectionEdgeAction({
+        edges,
+        nodes,
+        sourceId: keyboardEdgeSourceId,
+        targetId: nodeId,
+        appStateSetters,
+        pushEditHistory,
+      })
+      setKeyboardEdgeSourceId(null)
       return
     }
     const transition = canvasNodeSelectionTransition({
@@ -2905,7 +2900,7 @@ export function App() {
       barrierIds: selectedBarrierIds,
     }, nodeId, mode, keyboardEdgeSourceId)
     applyCanvasSelectionTransitionState(appStateSetters, transition)
-  }, [appStateSetters, keyboardEdgeSourceId, pushEditHistory, selectedBarrierIds, selectedEdgeIds, selectedNodeIds])
+  }, [appStateSetters, edges, keyboardEdgeSourceId, nodes, pushEditHistory, selectedBarrierIds, selectedEdgeIds, selectedNodeIds])
 
   const selectEdge = useCallback((edgeId: string, mode: GraphSelectionMode = "replace") => {
     const transition = canvasEdgeSelectionTransition({
@@ -2967,6 +2962,7 @@ export function App() {
   }, [updateNodeManualStructure])
 
   const exportReportFormat = useCallback(async (format: ReportExportFormat) => {
+    if (!activeProject) return
     setInspectorMode("inspector")
     await exportSelectedReportFormats({
       exportOptions: {
@@ -2985,7 +2981,7 @@ export function App() {
       setExportStatus,
       setExportArtifacts,
     })
-  }, [activeCanvasLabel, activeProject.label, edges, energyRows, exportOptions, files, nodes])
+  }, [activeCanvasLabel, activeProject, edges, energyRows, exportOptions, files, nodes])
 
   const openSourceFileInSystemApp = useCallback(async (fileId: string) => {
     const file = files.find((item) => item.id === fileId)
@@ -3314,7 +3310,7 @@ export function App() {
     />
   )
 
-  const workbenchCommands = useMemo<WorkbenchCommand[]>(() => [
+  const workbenchCommands = useMemo<WorkbenchCommand[]>(() => ([
     { id: "tool-select", label: "Select Tool", group: "Tools", shortcut: "V", run: () => setTool("select") },
     { id: "tool-pan", label: "Pan Tool", group: "Tools", shortcut: "H", run: () => setTool("pan") },
     { id: "tool-text", label: "Text Tool", group: "Tools", shortcut: "X", run: () => setTool("text") },
@@ -3328,7 +3324,7 @@ export function App() {
     { id: "settings", label: "Open Settings", group: "Project", run: () => openSettings() },
     { id: "undo", label: "Undo Canvas Edit", group: "Edit", shortcut: "⌘Z", run: undoEdit, enabled: historyPast.length > 0 },
     { id: "redo", label: "Redo Canvas Edit", group: "Edit", shortcut: "⇧⌘Z", run: redoEdit, enabled: historyFuture.length > 0 },
-  ], [applyAutoLayout, fitCanvasViewport, historyFuture.length, historyPast.length, leftSidebarOpen, nodes.length, openImagePicker, openSettings, redoEdit, rightSidebarOpen, tableDrawerOpen, undoEdit])
+  ] satisfies WorkbenchCommand[]).filter((command) => activeProject || command.id === "settings"), [activeProject, applyAutoLayout, fitCanvasViewport, historyFuture.length, historyPast.length, leftSidebarOpen, nodes.length, openImagePicker, openSettings, redoEdit, rightSidebarOpen, tableDrawerOpen, undoEdit])
 
   useEffect(() => {
     if (appModalOpen) setCommandPaletteOpen(false)
@@ -3359,13 +3355,23 @@ export function App() {
   const leftSidebarVisible = isCompactLayout ? compactLeftRailOpen : leftSidebarOpen
   const appShellClassName = `app-shell theme-${theme}${isMacDesktop ? " is-macos-desktop" : ""}${isCompactLayout ? " is-compact-layout" : ""}${isCompactLayout && compactLeftRailOpen ? " is-compact-left-open" : ""}${leftSidebarVisible ? "" : " is-left-collapsed"}${rightSidebarOpen ? "" : " is-right-collapsed"}${desktopWindowState.isFullScreen ? " is-window-fullscreen" : ""}${desktopWindowState.isMaximized ? " is-window-maximized" : ""}${desktopWindowState.isFullScreen || desktopWindowState.isMaximized ? " is-window-edge-to-edge" : ""}${tableDrawerOpen || structurePreviewNode || structureEditorNode ? " has-overlay-view" : ""}`
 
-  if (startupRestorePending) {
+  const desktopEnginePending = Boolean(window.rxncanvasDesktop?.getEngineStatus) && engineStatus === null
+  const desktopEngineError = window.rxncanvasDesktop?.getEngineStatus && engineStatus?.ok === false
+    ? engineStatus.error
+    : null
+  if (startupRestorePending || desktopEnginePending || desktopEngineError) {
     return (
       <div className={`${appShellClassName} is-startup-restoring`} style={appShellStyle}>
-        <div className="startup-restore-view" role="status" aria-live="polite">
-          <span className="startup-restore-spinner" aria-hidden="true" />
-          <strong>Opening workspace</strong>
-          <span>Loading your recent RxnCanvas project...</span>
+        <div className="startup-restore-view" role={desktopEngineError ? "alert" : "status"} aria-live="polite">
+          {desktopEngineError ? <>
+            <strong>Couldn't open RxnCanvas</strong>
+            <span title={desktopEngineError.message}>The local calculation tools could not start. Retrying automatically…</span>
+            <button type="button" onClick={() => setEngineStartupAttempt((attempt) => attempt + 1)}>Try again</button>
+          </> : <>
+            <span className="startup-restore-spinner" aria-hidden="true" />
+            <strong>Opening RxnCanvas</strong>
+            <span>Preparing your workspace…</span>
+          </>}
         </div>
       </div>
     )
@@ -3420,14 +3426,14 @@ export function App() {
             <PanelLeft size={16} />
           </button>
         </div>
-        <CanvasTabBar
+        {activeProject ? <CanvasTabBar
           tabs={openCanvasTabs}
           activeTabId={activeCanvasTabId}
           onSelectTab={switchCanvasTab}
           onCreateTab={createCanvasTab}
           onRenameTab={renameCanvasTab}
           onCloseTab={closeCanvasTab}
-        />
+        /> : <span className="welcome-window-title">RxnCanvas</span>}
         <div className="window-toolbar-actions" aria-label="Window actions">
           <button
             type="button"
@@ -3438,9 +3444,9 @@ export function App() {
           >
             {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
           </button>
-          <EngineStatusPill status={engineStatus} />
           <button
             ref={exportTriggerRef}
+            disabled={!activeProject}
             type="button"
             className="window-toolbar-button floating-export-trigger"
             aria-label="Export"
@@ -3456,6 +3462,7 @@ export function App() {
             aria-label={rightSidebarOpen ? "Collapse node sidebar" : "Expand node sidebar"}
             title={rightSidebarOpen ? "Collapse node sidebar" : "Expand node sidebar"}
             aria-pressed={rightSidebarOpen}
+            disabled={!activeProject}
             onClick={() => setRightSidebarOpen((current) => !current)}
           >
             <PanelRight size={16} />
@@ -3522,7 +3529,7 @@ export function App() {
         </div>
       ) : null}
 
-      <main className={`workspace${leftSidebarVisible ? "" : " is-left-collapsed"}${rightSidebarOpen ? "" : " is-right-collapsed"}`}>
+      <main className={`workspace${leftSidebarVisible ? "" : " is-left-collapsed"}${activeProject && rightSidebarOpen ? "" : " is-right-collapsed"}`}>
         {isCompactLayout ? (
           <div
             className="compact-left-rail-hover-zone"
@@ -3535,7 +3542,7 @@ export function App() {
         <section className={`workbench-shell view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`} aria-label="Reaction flow workspace">
           <ProjectValidationNotice validation={projectValidation} />
 
-          <div ref={canvasStageRef} className={`canvas-stage view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`}>
+          {!activeProject ? <ProjectWelcome onCreate={createProject} onOpen={openProjectPackage} /> : <div ref={canvasStageRef} className={`canvas-stage view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`}>
             <WorkbenchToolbar
               tool={tool}
               viewMode={viewMode}
@@ -3656,10 +3663,10 @@ export function App() {
                 />
               </div>
             ) : null}
-          </div>
+          </div>}
         </section>
 
-        <InspectorPanel
+        {activeProject ? <InspectorPanel
           collapsed={!rightSidebarOpen}
           node={selectedNode}
           file={selectedFile}
@@ -3679,7 +3686,7 @@ export function App() {
           maxWidth={inspectorMaxWidth}
           onResizePointerDown={startInspectorResize}
           onResizeStep={setClampedInspectorWidth}
-        />
+        /> : null}
       </main>
       {structurePreviewNode ? (
         <StructurePreviewDialog
@@ -4319,7 +4326,7 @@ function buildEnergyRowsSignature(
   edges: FlowEdge[],
   options: EnergyDisplayOptions,
 ): string {
-  const edgeSignature = edges.map((edge) => `${edge.id}:${edge.sourceId}:${edge.targetId}:${edge.label}:${edge.stepRole ?? ""}`).join("|")
+  const edgeSignature = edges.map((edge) => `${edge.id}:${edge.sourceId}:${edge.targetId}:${edge.label}:${edge.stepRole ?? ""}:${edge.pathEdgeId ?? ""}`).join("|")
   const nodeSignature = nodes.map((node) => [
     node.id,
     node.label,
@@ -4399,24 +4406,6 @@ function sameSourceFileReplacementTarget(file: SourceFile, importedFile: ImportS
 
 function normalizedSourceFileName(name: string): string {
   return name.trim().toLowerCase()
-}
-
-function EngineStatusPill({ status }: { status: DesktopEngineStatus | null }) {
-  const ready = status?.ok === true && status.data.status === "ready"
-  const browserPreview = status?.ok === false && status.error.code === "browser_preview"
-  if (status === null || ready || browserPreview) return null
-  const label = "Engine offline"
-
-  return (
-    <span
-      className={`engine-status-pill${ready ? " is-ready" : ""}${browserPreview ? " is-preview" : ""}`}
-      aria-label={`Engine status: ${label}`}
-      title={ready ? status.data.engineVersion : status?.ok === false ? status.error.message : label}
-    >
-      <span aria-hidden="true" />
-      {label}
-    </span>
-  )
 }
 
 function ProjectValidationNotice({ validation }: { validation: ProjectValidationPayload | null }) {

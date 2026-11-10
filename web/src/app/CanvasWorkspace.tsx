@@ -10,7 +10,8 @@ import {
   type PointerEvent,
 } from "react"
 import { Maximize2, UploadCloud, ZoomIn, ZoomOut } from "lucide-react"
-import type { CanvasAnnotation, CanvasViewport, EdgeStepRole, FlowBarrier, FlowEdge, FlowNode, Point, SourceFile } from "../domain/projectPackages"
+import type { CanvasAnnotation, CanvasViewport, FlowBarrier, FlowEdge, FlowNode, Point, SourceFile } from "../domain/projectPackages"
+import { isPathEdge } from "../domain/reactionGraphRoles"
 import type { CoordinatePreview } from "../domain/sourceParseTypes"
 import {
   clamp,
@@ -29,8 +30,9 @@ import {
   createBarrierDraftPreviewPath,
   createBarrierSegment,
   createConnectionPreviewPath,
-  createEdgeSegment,
-  stepConnectorOffsetY,
+  createFlowEdgeSegment,
+  createStepCurve,
+  edgeSourceAnchor,
   type BarrierSegment,
   type BarrierRelativeEnergyLookup,
 } from "./canvasDrawing"
@@ -70,8 +72,8 @@ export type ConnectionDraft = {
   current: Point
   snapTargetId?: string
   snapTargetSide?: "left" | "right"
-  snapStepRole?: Extract<EdgeStepRole, "release">
-  stepRole?: Extract<EdgeStepRole, "addition">
+  snapPathEdgeId?: string
+  pathEdgeId?: string
 }
 
 export type BarrierDraft = {
@@ -244,8 +246,8 @@ export const CanvasSurface = memo(function CanvasSurface({
   onPointerEnd: (event: PointerEvent<HTMLDivElement>) => void
   onNodePointerDown: (event: PointerEvent<HTMLElement>, node: FlowNode) => void
   onNodeResizePointerDown: (event: PointerEvent<HTMLElement>, node: FlowNode) => void
-  onNodePointerUp: (event: PointerEvent<HTMLElement>, targetId: string, targetStepRole?: Extract<EdgeStepRole, "release">) => void
-  onStartConnection: (event: PointerEvent<HTMLElement>, sourceId: string, stepRole?: Extract<EdgeStepRole, "addition">) => void
+  onNodePointerUp: (event: PointerEvent<HTMLElement>, targetId: string) => void
+  onStartConnection: (event: PointerEvent<HTMLElement | SVGElement>, sourceId: string, pathEdgeId?: string) => void
   onStartBarrierAnnotation: (event: PointerEvent<HTMLElement>, sourceId: string) => void
   onStartKeyboardConnection: (sourceId: string) => void
   onSelectNode: (nodeId: string, mode?: GraphSelectionMode) => void
@@ -302,7 +304,6 @@ export const CanvasSurface = memo(function CanvasSurface({
   }, [files])
 
   const connectionSnapTargetId = connectionDraft?.snapTargetId ?? null
-  const connectionSnapStepRole = connectionDraft?.snapStepRole ?? null
   const barrierSnapTargetId = barrierDraft?.snapTargetId ?? null
   const barrierSnapTargetSide = barrierDraft?.snapTargetSide ?? null
   const stableOnNodePointerDown = useLatestCallback(onNodePointerDown)
@@ -414,7 +415,7 @@ export const CanvasSurface = memo(function CanvasSurface({
   return (
     <div
       ref={canvasRef}
-      className={`canvas-surface ${tool === "pan" ? "is-panning" : tool === "text" ? "is-text-tool" : "is-selecting"}${rubberBandDraft ? " has-rubber-band" : ""}${connectionDraft ? ` is-connecting ${connectionDraft.stepRole === "addition" ? "is-connecting-addition" : "is-connecting-path"}` : ""}${barrierDraft ? " is-connecting-barrier" : ""}${connectionSnapTargetId || barrierSnapTargetId ? " is-connection-snapped" : ""}`}
+      className={`canvas-surface ${tool === "pan" ? "is-panning" : tool === "text" ? "is-text-tool" : "is-selecting"}${rubberBandDraft ? " has-rubber-band" : ""}${connectionDraft ? " is-connecting" : ""}${barrierDraft ? " is-connecting-barrier" : ""}${connectionSnapTargetId || barrierSnapTargetId ? " is-connection-snapped" : ""}`}
       aria-label="Graph canvas surface"
       aria-keyshortcuts="Delete Backspace Escape ArrowUp ArrowDown ArrowLeft ArrowRight Meta+Z Control+Z Control+Y"
       tabIndex={0}
@@ -448,6 +449,7 @@ export const CanvasSurface = memo(function CanvasSurface({
             <ReactionEdge
               key={edge.id}
               edge={edge}
+              edges={edges}
               nodeMap={nodeMap}
               selected={selectedEdgeIdSet.has(edge.id)}
               onSelect={stableOnSelectEdge}
@@ -464,7 +466,27 @@ export const CanvasSurface = memo(function CanvasSurface({
               }}
             />
           ))}
-          {connectionDraft ? <ConnectionPreview draft={connectionDraft} nodeMap={nodeMap} /> : null}
+          {edges.filter(isPathEdge).map((edge) => {
+            const segment = createFlowEdgeSegment(edge, nodeMap, edges)
+            if (!segment) return null
+            return (
+              <circle
+                key={`midpoint-${edge.id}`}
+                className={`edge-midpoint-connector${hoveredEdgeId === edge.id || selectedEdgeIdSet.has(edge.id) ? " is-active" : ""}`}
+                data-flow-midpoint-edge-id={edge.id}
+                cx={segment.labelPoint.x}
+                cy={segment.labelPoint.y}
+                r={8}
+                aria-label={`Step midpoint from ${nodeMap.get(edge.sourceId)?.label} to ${nodeMap.get(edge.targetId)?.label}`}
+                onPointerDown={(event) => stableOnStartConnection(event, edge.sourceId, edge.id)}
+                onPointerEnter={() => stableOnHoverEdge(edge.id)}
+                onPointerLeave={() => stableOnHoverEdge(null)}
+              >
+                <title>Drag out to release a species; drag a species here to add it</title>
+              </circle>
+            )
+          })}
+          {connectionDraft ? <ConnectionPreview draft={connectionDraft} nodeMap={nodeMap} edges={edges} /> : null}
           {barrierDraft ? <BarrierDraftPreview draft={barrierDraft} nodeMap={nodeMap} /> : null}
           {barriers.map((barrier) => (
             <BarrierAnnotation
@@ -496,7 +518,6 @@ export const CanvasSurface = memo(function CanvasSurface({
             coordinatePreview={coordinatePreviewForNode(node, fileById)}
             selected={selectedNodeIdSet.has(node.id)}
             connectionSnapTarget={connectionSnapTargetId === node.id}
-            connectionSnapStepRole={connectionSnapTargetId === node.id ? connectionSnapStepRole : null}
             barrierSnapTargetSide={barrierSnapTargetId === node.id ? barrierSnapTargetSide : null}
             keyboardConnectionActive={node.id === keyboardEdgeSourceId}
             inputConnected={connectedInputNodeIds.has(node.id)}
@@ -540,6 +561,7 @@ export const CanvasSurface = memo(function CanvasSurface({
           <ReactionEdgeLabel
             key={`${edge.id}-label`}
             edge={edge}
+            edges={edges}
             nodeMap={nodeMap}
             selected={selectedEdgeIdSet.has(edge.id)}
             hovered={hoveredEdgeId === edge.id}
@@ -813,7 +835,6 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   coordinatePreview,
   selected,
   connectionSnapTarget,
-  connectionSnapStepRole,
   barrierSnapTargetSide,
   keyboardConnectionActive,
   inputConnected,
@@ -843,7 +864,6 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   coordinatePreview: CoordinatePreview | null
   selected: boolean
   connectionSnapTarget: boolean
-  connectionSnapStepRole: Extract<EdgeStepRole, "release"> | null
   barrierSnapTargetSide: "left" | "right" | null
   keyboardConnectionActive: boolean
   inputConnected: boolean
@@ -856,8 +876,8 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   energyBaseline: boolean
   onPointerDown: (event: PointerEvent<HTMLElement>, node: FlowNode) => void
   onResizePointerDown: (event: PointerEvent<HTMLElement>, node: FlowNode) => void
-  onPointerUp: (event: PointerEvent<HTMLElement>, targetId: string, targetStepRole?: Extract<EdgeStepRole, "release">) => void
-  onStartConnection: (event: PointerEvent<HTMLElement>, sourceId: string, stepRole?: Extract<EdgeStepRole, "addition">) => void
+  onPointerUp: (event: PointerEvent<HTMLElement>, targetId: string) => void
+  onStartConnection: (event: PointerEvent<HTMLElement | SVGElement>, sourceId: string, pathEdgeId?: string) => void
   onStartBarrierAnnotation: (event: PointerEvent<HTMLElement>, sourceId: string) => void
   onStartKeyboardConnection: (sourceId: string) => void
   onSelectNode: (nodeId: string, mode?: GraphSelectionMode) => void
@@ -878,7 +898,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   const relativeEnergySymbol = energySource === "solution" ? "ΔG" : "ΔE"
   const cardSize = flowNodeSize(node)
   const relativeEnergyLabel = formatNodeCardRelativeEnergy(relativeEnergy, outputUnit)
-  const hideRelativeEnergy = relativeRole === "addition-term" || relativeRole === "release-term"
+  const hideRelativeEnergy = relativeRole === "addition-term" || relativeRole === "release-term" || relativeRole === "participant-term"
   const cardWidth = cardSize.width
   const previewSize = {
     width: Math.max(128, cardWidth - 28),
@@ -928,7 +948,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      className={`reaction-node node-${node.kind}${node.pathRole === "participant" ? " node-participant" : ""}${selected ? " is-selected" : ""}${connectionSnapTarget ? (connectionSnapStepRole === "release" ? " is-connection-snap-target-release" : " is-connection-snap-target") : ""}${barrierSnapTargetSide ? ` is-barrier-snap-target-${barrierSnapTargetSide}` : ""}${inputConnected ? " has-input-edge" : ""}${outputConnected ? " has-output-edge" : ""}`}
+      className={`reaction-node node-${node.kind}${node.pathRole === "participant" ? " node-participant" : ""}${selected ? " is-selected" : ""}${connectionSnapTarget ? " is-connection-snap-target" : ""}${barrierSnapTargetSide ? ` is-barrier-snap-target-${barrierSnapTargetSide}` : ""}${inputConnected ? " has-input-edge" : ""}${outputConnected ? " has-output-edge" : ""}`}
       aria-label={`Node ${node.label}`}
       data-flow-node-id={node.id}
       style={{
@@ -944,16 +964,6 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
       <span
         className="node-connector node-connector-in"
         aria-hidden="true"
-      />
-      <span
-        role="button"
-        tabIndex={0}
-        className="node-connector node-step-connector node-step-connector-addition"
-        style={{ top: `calc(50% - ${stepConnectorOffsetY}px)` }}
-        aria-label={`Start addition edge from ${node.label}`}
-        title={`Start addition edge from ${node.label}`}
-        onPointerDown={(event) => onStartConnection(event, node.id, "addition")}
-        onKeyDown={(event) => event.stopPropagation()}
       />
       <div className="node-header">
         <div className="node-header-main">
@@ -1034,20 +1044,6 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
         aria-pressed={keyboardConnectionActive}
         onPointerDown={(event) => onStartConnection(event, node.id)}
         onKeyDown={handleConnectorKeyDown}
-      />
-      <span
-        role="button"
-        tabIndex={0}
-        className="node-connector node-step-connector node-step-connector-release"
-        style={{ top: `calc(50% - ${stepConnectorOffsetY}px)` }}
-        aria-label={`Finish release edge at ${node.label}`}
-        title={`Finish release edge at ${node.label}`}
-        onPointerDown={(event) => event.stopPropagation()}
-        onPointerUp={(event) => {
-          event.stopPropagation()
-          onPointerUp(event, node.id, "release")
-        }}
-        onKeyDown={(event) => event.stopPropagation()}
       />
       <button
         type="button"
@@ -1174,7 +1170,6 @@ type ReactionNodeCardComparableProps = {
   coordinatePreview: CoordinatePreview | null
   selected: boolean
   connectionSnapTarget: boolean
-  connectionSnapStepRole: Extract<EdgeStepRole, "release"> | null
   barrierSnapTargetSide: "left" | "right" | null
   keyboardConnectionActive: boolean
   inputConnected: boolean
@@ -1196,7 +1191,6 @@ function areReactionNodeCardPropsEqual(
     && previous.coordinatePreview === next.coordinatePreview
     && previous.selected === next.selected
     && previous.connectionSnapTarget === next.connectionSnapTarget
-    && previous.connectionSnapStepRole === next.connectionSnapStepRole
     && previous.barrierSnapTargetSide === next.barrierSnapTargetSide
     && previous.keyboardConnectionActive === next.keyboardConnectionActive
     && previous.inputConnected === next.inputConnected
@@ -1211,6 +1205,7 @@ function areReactionNodeCardPropsEqual(
 }
 
 type EdgeComparableProps = {
+  edges: FlowEdge[]
   edge: FlowEdge
   nodeMap: Map<string, FlowNode>
   selected: boolean
@@ -1221,10 +1216,12 @@ type EdgeLabelComparableProps = EdgeComparableProps & {
 }
 
 function areReactionEdgePropsEqual(previous: EdgeComparableProps, next: EdgeComparableProps): boolean {
-  return previous.edge === next.edge
-    && previous.selected === next.selected
-    && previous.nodeMap.get(previous.edge.sourceId) === next.nodeMap.get(next.edge.sourceId)
-    && previous.nodeMap.get(previous.edge.targetId) === next.nodeMap.get(next.edge.targetId)
+  if (previous.edge !== next.edge || previous.selected !== next.selected) return false
+  const previousPath = previous.edges.find((edge) => edge.id === previous.edge.pathEdgeId)
+  const nextPath = next.edges.find((edge) => edge.id === next.edge.pathEdgeId)
+  return previousPath === nextPath
+    && [previous.edge.sourceId, previous.edge.targetId, previousPath?.sourceId, previousPath?.targetId]
+      .every((id) => !id || previous.nodeMap.get(id) === next.nodeMap.get(id))
 }
 
 function areReactionEdgeLabelPropsEqual(previous: EdgeLabelComparableProps, next: EdgeLabelComparableProps): boolean {
@@ -1255,6 +1252,7 @@ function areBarrierAnnotationLabelPropsEqual(previous: BarrierComparableProps, n
 
 const ReactionEdge = memo(function ReactionEdge({
   edge,
+  edges,
   nodeMap,
   selected,
   onSelect,
@@ -1262,6 +1260,7 @@ const ReactionEdge = memo(function ReactionEdge({
   onContextMenu,
 }: {
   edge: FlowEdge
+  edges: FlowEdge[]
   nodeMap: Map<string, FlowNode>
   selected: boolean
   onSelect: (edgeId: string, mode?: GraphSelectionMode) => void
@@ -1271,7 +1270,8 @@ const ReactionEdge = memo(function ReactionEdge({
   const source = nodeMap.get(edge.sourceId)
   const target = nodeMap.get(edge.targetId)
   if (!source || !target) return null
-  const segment = createEdgeSegment(source, target, edge.stepRole)
+  const segment = createFlowEdgeSegment(edge, nodeMap, edges)
+  if (!segment) return null
   const visibleRoleLabel = edgeStepRoleVisibleLabel(edge.stepRole)
   const roleLabel = visibleRoleLabel ? `${visibleRoleLabel} ` : ""
 
@@ -1314,6 +1314,7 @@ const ReactionEdge = memo(function ReactionEdge({
 
 const ReactionEdgeLabel = memo(function ReactionEdgeLabel({
   edge,
+  edges,
   nodeMap,
   selected,
   hovered,
@@ -1321,6 +1322,7 @@ const ReactionEdgeLabel = memo(function ReactionEdgeLabel({
   onUpdateLabel,
 }: {
   edge: FlowEdge
+  edges: FlowEdge[]
   nodeMap: Map<string, FlowNode>
   selected: boolean
   hovered: boolean
@@ -1348,7 +1350,8 @@ const ReactionEdgeLabel = memo(function ReactionEdgeLabel({
   const source = nodeMap.get(edge.sourceId)
   const target = nodeMap.get(edge.targetId)
   if (!source || !target) return null
-  const segment = createEdgeSegment(source, target, edge.stepRole)
+  const segment = createFlowEdgeSegment(edge, nodeMap, edges)
+  if (!segment) return null
 
   return (
     <div
@@ -1356,7 +1359,7 @@ const ReactionEdgeLabel = memo(function ReactionEdgeLabel({
       data-flow-edge-label-id={edge.id}
       data-flow-edge-id={edge.id}
       style={{
-        transform: `translate(${segment.labelPoint.x - labelWidth / 2}px, ${segment.labelPoint.y - 16}px)`,
+        transform: `translate(${segment.labelPoint.x - labelWidth / 2}px, ${segment.labelPoint.y - (isPathEdge(edge) ? 48 : 16)}px)`,
         width: labelWidth,
         height: 32,
       }}
@@ -1471,28 +1474,20 @@ function EdgeInlineLabelEditor({ label, onValueChange, onApply, onDone }: {
   )
 }
 
-function ConnectionPreview({ draft, nodeMap }: { draft: ConnectionDraft; nodeMap: Map<string, FlowNode> }) {
+function ConnectionPreview({ draft, nodeMap, edges }: { draft: ConnectionDraft; nodeMap: Map<string, FlowNode>; edges: FlowEdge[] }) {
   const source = nodeMap.get(draft.sourceId)
   if (!source) return null
-  const visibleStepRole = draft.snapStepRole ?? draft.stepRole
+  const pathEdgeId = draft.pathEdgeId ?? draft.snapPathEdgeId
+  const pathEdge = edges.find((edge) => edge.id === pathEdgeId)
+  const main = pathEdge && createFlowEdgeSegment(pathEdge, nodeMap, edges)
+  const role = draft.pathEdgeId ? "release" : draft.snapPathEdgeId ? "addition" : null
+  const path = main && role
+    ? createStepCurve(role === "release" ? main.labelPoint : edgeSourceAnchor(source), draft.current, role, main.tangent).path
+    : createConnectionPreviewPath(source, draft.current)
   return (
     <>
-      <path
-        className={[
-          "connection-preview-path",
-          visibleStepRole ? `is-${visibleStepRole}` : "",
-          draft.snapTargetId ? "is-snapped" : "",
-        ].filter(Boolean).join(" ")}
-        d={createConnectionPreviewPath(source, draft.current, visibleStepRole)}
-      />
-      {draft.snapTargetId ? (
-        <circle
-          className={`connection-preview-snap-halo${visibleStepRole ? ` is-${visibleStepRole}` : ""}`}
-          cx={draft.current.x}
-          cy={draft.current.y}
-          r="17"
-        />
-      ) : null}
+      <path className={`connection-preview-path${role ? ` is-${role}` : ""}${draft.snapTargetId ? " is-snapped" : ""}`} d={path} />
+      {draft.snapTargetId ? <circle className={`connection-preview-snap-halo${role ? ` is-${role}` : ""}`} cx={draft.current.x} cy={draft.current.y} r="17" /> : null}
     </>
   )
 }

@@ -62,7 +62,6 @@ describe("appRuntimeEffects", () => {
     await openProjectPackageFromRuntime({ desktopApi: api, projectInput: null, restoreProjectPackage })
     expect(api.openProjectPackage).toHaveBeenCalledTimes(1)
     expect(restoreProjectPackage).toHaveBeenCalledWith("{}", null, {
-      replaceProjects: false,
       projectDirectory: undefined,
     })
   })
@@ -79,7 +78,6 @@ describe("appRuntimeEffects", () => {
     const restoreProjectPackage = vi.fn()
     await openProjectPackageFromRuntime({ desktopApi: api, projectInput: null, restoreProjectPackage })
     expect(restoreProjectPackage).toHaveBeenCalledWith("{}", null, {
-      replaceProjects: true,
       projectDirectory: "/tmp/ir.rxncanvas",
     })
   })
@@ -166,11 +164,9 @@ describe("appRuntimeEffects", () => {
       content: "{\"packageKind\":\"rxncanvas-project\"}",
       projectDirectory: "/tmp/recent.rxncanvas",
       validation: null,
-      replaceProjects: true,
     })
 
     expect(restoreProjectPackage).toHaveBeenCalledWith("{\"packageKind\":\"rxncanvas-project\"}", null, {
-      replaceProjects: true,
       projectDirectory: "/tmp/recent.rxncanvas",
     })
   })
@@ -181,7 +177,6 @@ describe("appRuntimeEffects", () => {
       content: "{\"packageKind\":\"rxncanvas-project\"}",
       projectDirectory: "/tmp/ir.rxncanvas",
       validation: null,
-      replaceProjects: true,
       source: "startup",
     }))
     const api = desktopApi({ getStartupProjectContent })
@@ -195,7 +190,6 @@ describe("appRuntimeEffects", () => {
       content: "{\"packageKind\":\"rxncanvas-project\"}",
       projectDirectory: "/tmp/ir.rxncanvas",
       validation: null,
-      replaceProjects: true,
       source: "startup",
     }])
     dispose()
@@ -205,8 +199,8 @@ describe("appRuntimeEffects", () => {
     const getStartupProjectContent = vi.fn(async () => ({
       canceled: false,
       projectContents: [
-        { content: "{\"id\":\"older\"}", projectDirectory: "/tmp/older.rxncanvas", validation: null, replaceProjects: true, source: "startup" },
-        { content: "{\"id\":\"newer\"}", projectDirectory: "/tmp/newer.rxncanvas", validation: null, replaceProjects: true, source: "startup" },
+        { content: "{\"id\":\"older\"}", projectDirectory: "/tmp/older.rxncanvas", validation: null, source: "startup" },
+        { content: "{\"id\":\"newer\"}", projectDirectory: "/tmp/newer.rxncanvas", validation: null, source: "startup" },
       ],
     }))
     const api = desktopApi({ getStartupProjectContent })
@@ -215,8 +209,8 @@ describe("appRuntimeEffects", () => {
     await Promise.resolve()
     expect(restoreProjectPackages).toHaveBeenCalledTimes(1)
     expect(restoreProjectPackages.mock.calls[0][0]).toEqual([
-      { content: "{\"id\":\"older\"}", projectDirectory: "/tmp/older.rxncanvas", validation: null, replaceProjects: true, source: "startup" },
-      { content: "{\"id\":\"newer\"}", projectDirectory: "/tmp/newer.rxncanvas", validation: null, replaceProjects: true, source: "startup" },
+      { content: "{\"id\":\"older\"}", projectDirectory: "/tmp/older.rxncanvas", validation: null, source: "startup" },
+      { content: "{\"id\":\"newer\"}", projectDirectory: "/tmp/newer.rxncanvas", validation: null, source: "startup" },
     ])
   })
 
@@ -370,5 +364,46 @@ describe("appRuntimeEffects", () => {
     expect(setEngineStatus).toHaveBeenCalledWith(null)
     expect(setEngineStatus).toHaveBeenCalledWith({ ok: true, data: { status: "ready", engineVersion: "test", capabilities: [] } })
     dispose()
+  })
+
+  it("rechecks a failed engine status until it recovers, then stops", async () => {
+    vi.useFakeTimers()
+    const ready: DesktopEngineStatus = { ok: true, data: { status: "ready", engineVersion: "test", capabilities: [] } }
+    const getEngineStatus = vi.fn()
+      .mockResolvedValueOnce({ ok: false, error: { code: "engine_timeout", message: "Timed out" } })
+      .mockRejectedValueOnce(new Error("Restarting"))
+      .mockResolvedValue(ready)
+    const setEngineStatus = vi.fn()
+    const dispose = watchDesktopEngineStatus({ desktopApi: desktopApi({ getEngineStatus }), setEngineStatus })
+    try {
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(getEngineStatus).toHaveBeenCalledTimes(3)
+      expect(setEngineStatus).toHaveBeenLastCalledWith(ready)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getEngineStatus).toHaveBeenCalledTimes(3)
+    } finally {
+      dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not overlap status requests or retry after disposal", async () => {
+    vi.useFakeTimers()
+    let resolveStatus!: (status: DesktopEngineStatus) => void
+    const getEngineStatus = vi.fn(() => new Promise<DesktopEngineStatus>((resolve) => { resolveStatus = resolve }))
+    const setEngineStatus = vi.fn()
+    const dispose = watchDesktopEngineStatus({ desktopApi: desktopApi({ getEngineStatus }), setEngineStatus })
+    try {
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getEngineStatus).toHaveBeenCalledTimes(1)
+      dispose()
+      resolveStatus({ ok: false, error: { code: "engine_timeout", message: "Timed out" } })
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getEngineStatus).toHaveBeenCalledTimes(1)
+      expect(setEngineStatus).toHaveBeenCalledTimes(1)
+    } finally {
+      dispose()
+      vi.useRealTimers()
+    }
   })
 })
