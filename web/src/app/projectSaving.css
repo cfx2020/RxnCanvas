@@ -1,0 +1,38 @@
+.project-save-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--rxn-z-settings) + 1);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(15 23 42 / 28%);
+}
+.project-save-dialog {
+  width: min(420px, 100%);
+  box-sizing: border-box;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel, #fff);
+  color: var(--text, #182b36);
+  box-shadow: 0 18px 60px rgb(15 23 42 / 20%);
+}
+.project-save-dialog h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.project-save-dialog p { margin: 12px 0 24px; font-size: 13px; line-height: 1.6; }
+.project-save-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.project-save-actions button {
+  border: 1px solid var(--border, #cbd5da);
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.project-save-actions .is-primary { background: #226c86; color: #fff; border-color: #226c86; }
+.theme-dark .project-save-dialog { background: #202629; color: #e5edef; border-color: #465055; }
+.window-toolbar-button.is-unsaved { color: #bc7627; }
+@media (max-width: 430px) {
+  .project-save-dialog { padding: 20px; }
+  .project-save-actions { justify-content: stretch; }
+  .project-save-actions button { flex: 1; white-space: nowrap; }
+}

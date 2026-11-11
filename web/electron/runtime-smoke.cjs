@@ -2,6 +2,7 @@ const { spawn } = require("node:child_process")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
+const { exportProjectWorkspaceArchive } = require("./project-store.cjs")
 
 const projectRoot = path.join(__dirname, "..")
 const releaseDir = path.join(projectRoot, "release")
@@ -122,11 +123,15 @@ async function runStartupRestoreSmoke(executablePath) {
       nodeLabel: "Older Restore TS",
       energy: -123,
     })
+    const activeFile = path.join(tempRoot, "Startup Restore Smoke.rxncanvas")
+    const olderFile = path.join(tempRoot, "Older Restore Smoke.rxncanvas")
+    await exportProjectWorkspaceArchive(projectDirectory, activeFile)
+    await exportProjectWorkspaceArchive(olderProjectDirectory, olderFile)
     fs.mkdirSync(userDataDir, { recursive: true })
     fs.writeFileSync(path.join(userDataDir, "recent-projects.json"), `${JSON.stringify({
       version: 1,
-      activeProjectPath: projectDirectory,
-      projectPaths: [projectDirectory, olderProjectDirectory],
+      activeProjectPath: activeFile,
+      projectPaths: [activeFile, olderFile],
     }, null, 2)}\n`, "utf8")
 
     return await runPackagedApp(executablePath, {
@@ -141,7 +146,7 @@ async function runStartupRestoreSmoke(executablePath) {
 }
 
 function writeSmokeProjectDirectory(tempRoot, options) {
-  const projectDirectory = path.join(tempRoot, options.directoryName)
+  const projectDirectory = path.join(tempRoot, `${options.directoryName}.cache`)
   const metadataDirectory = path.join(projectDirectory, ".rxncanvas")
   const sourcesDirectory = path.join(projectDirectory, "sources")
   fs.mkdirSync(metadataDirectory, { recursive: true })

@@ -3,18 +3,15 @@ const { execFile } = require("node:child_process")
 const fs = require("node:fs/promises")
 const path = require("node:path")
 const { fileURLToPath } = require("node:url")
+const crypto = require("node:crypto")
+const { ProjectDocuments } = require("./project-documents.cjs")
 const { getEngineStatus, runEngineRequest, shutdownEngineWorkers } = require("./engine-bridge.cjs")
 const { buildImportIssueDialog } = require("./import-issues.cjs")
 const {
   defaultImportStoredPathForFile,
-  exportProjectWorkspaceArchive,
-  importProjectWorkspaceArchive,
   materializeImportSourceFile,
   projectStoredPathForSourcePath,
   readProjectContent,
-  resolveProjectStatePath,
-  saveProjectContent,
-  slimProjectPackageForPersistence,
   sourceFileDiskMetadata,
 } = require("./project-store.cjs")
 const {
@@ -27,7 +24,6 @@ const {
 const {
   loadPreferences,
   patchPreferences,
-  savePreferences,
 } = require("./preferences-store.cjs")
 const {
   appLabel,
@@ -69,8 +65,16 @@ let startupProjectRestorePromise = null
 let startupProjectRestoreConsumed = false
 const projectDirectoriesById = new Map()
 const projectLifecycleGenerationById = new Map()
+const projectImportJobs = new Map()
+let projectDocuments
+let quitRequested = false
+const closeApprovedWindows = new WeakSet()
+const closePendingWindows = new WeakSet()
+const closeReadyWindows = new WeakSet()
+const closeRequestSentWindows = new WeakSet()
 
 function createMainWindow() {
+  projectDocuments = new ProjectDocuments(path.join(app.getPath("temp"), `rxncanvas-documents-${process.pid}-${crypto.randomUUID()}`))
   const window = new BrowserWindow({
     width: 1440,
     height: 940,
@@ -93,6 +97,29 @@ function createMainWindow() {
   installMacWindowControls(window)
   installWindowStateBridge(window)
   installRendererNavigationGuards(window)
+  window.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+    if (!isMainFrame || isInPlace) return
+    closeReadyWindows.delete(window)
+    closeRequestSentWindows.delete(window)
+  })
+  window.on("close", (event) => {
+    if (runtimeSmokeExit || closeApprovedWindows.has(window)) return
+    event.preventDefault()
+    if (closePendingWindows.has(window)) return
+    closePendingWindows.add(window)
+    sendCloseRequest(window)
+  })
+  const documents = projectDocuments
+  window.on("closed", () => {
+    if (projectDocuments === documents) {
+      projectDocuments = null
+      latestSourceImportGenerationByKey.clear()
+      projectDirectoriesById.clear()
+      currentProjectDirectory = null
+      currentProjectId = null
+    }
+    void Promise.allSettled([...projectImportJobs.values()].flatMap((jobs) => [...jobs])).then(() => documents.dispose())
+  })
 
   if (runtimeSmokeExit) {
     if (runtimeStartupRestoreSmoke) prepareStartupProjectRestore()
@@ -187,24 +214,27 @@ function prepareStartupProjectRestore() {
   startupProjectRestorePromise = restoreRecentProjectPayloads()
 }
 
-async function restoreRecentProjectPayloads() {
+async function restoreRecentProjectPayloads(documents = projectDocuments) {
   const payloads = []
   let activePayload = null
   let state = { projectPaths: recentProjectPaths, activeProjectPath }
   let removedInvalidRecentProject = false
   for (const filePath of startupRestoreProjectPaths()) {
     try {
-      const startupDirectory = await projectDirectoryForStartupRestore(filePath)
-      if (!startupDirectory) {
+      const isFile = filePath.toLowerCase().endsWith(".rxncanvas") && (await fs.stat(filePath)).isFile()
+      if (documents !== projectDocuments) return []
+      if (!isFile) {
         state = removeRecentProjectState(state, filePath)
         removedInvalidRecentProject = true
         continue
       }
-      const projectPackage = await readProjectPackageWithValidation(filePath)
-      const restoredPath = projectPackage.projectDirectory ?? filePath
+      const projectPackage = await readProjectPackageWithValidation(filePath, documents)
+      if (documents !== projectDocuments) return []
+      const restoredPath = filePath
       state = recordRecentProjectState(state, restoredPath, { active: false })
       const payload = {
         filePath,
+        alreadyOpen: projectPackage.alreadyOpen,
         projectDirectory: projectPackage.projectDirectory,
         content: projectPackage.content,
         validation: projectPackage.validation,
@@ -215,20 +245,23 @@ async function restoreRecentProjectPayloads() {
         activePayload = payload
       }
     } catch (error) {
+      if (documents !== projectDocuments) return []
       state = removeRecentProjectState(state, filePath)
       removedInvalidRecentProject = true
       console.warn(`Could not restore recent RxnCanvas project ${filePath}: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
+  if (documents !== projectDocuments) return []
   if (payloads.length === 0 && !removedInvalidRecentProject) return []
   if (payloads.length > 0) {
     activePayload = activePayload ?? payloads[0]
-    const activePath = activePayload.projectDirectory ?? activePayload.filePath
+    const activePath = activePayload.filePath
     state = recordRecentProjectState(state, activePath)
   }
   recentProjectPaths = state.projectPaths
   activeProjectPath = state.activeProjectPath
   await persistRecentProjects()
+  if (documents !== projectDocuments) return []
   if (removedInvalidRecentProject) installApplicationMenu()
   if (!activePayload) return []
   const orderedPayloads = [
@@ -257,19 +290,6 @@ function startupRestoreProjectPaths() {
   if (activeProjectPath) ordered.push(activeProjectPath)
   ordered.push(...withoutActive)
   return uniqueRuntimeProjectPaths(ordered)
-}
-
-async function projectDirectoryForStartupRestore(filePath) {
-  const projectDirectory = await projectDirectoryForOpenedPath(filePath)
-  if (!projectDirectory) return null
-  if (isBundledOrManagedRuntimeProjectDirectory(projectDirectory)) return null
-  return projectDirectory
-}
-
-function isBundledOrManagedRuntimeProjectDirectory(projectDirectory) {
-  const userDataRoot = path.resolve(userDataDirectory())
-  const managedProjectsRoot = path.join(userDataRoot, "projects")
-  return isPathInside(projectDirectory, managedProjectsRoot)
 }
 
 function userDataDirectory() {
@@ -607,7 +627,7 @@ function installRuntimeSmokeExit(window) {
                   }
                 }
                 const desktop = window.rxncanvasDesktop
-                if (!desktop?.getEngineStatus || !desktop?.registerImportCandidates || !desktop?.createProjectFolder || !desktop?.autosaveProjectPackage) {
+                if (!desktop?.getEngineStatus || !desktop?.registerImportCandidates || !desktop?.createProject || !desktop?.autosaveProjectPackage) {
                   reject(new Error("desktop preload engine API is unavailable"))
                   return
                 }
@@ -664,9 +684,8 @@ function installRuntimeSmokeExit(window) {
                     savedAt: "2026-06-17T00:00:00.000Z",
                   }),
                 })
-                const autosaveCodes = new Set((autosaved?.validation?.issues || []).map((issue) => issue.code))
-                if (autosaved?.projectDirectory || !autosaveCodes.has("project_folder_required")) {
-                  reject(new Error("desktop autosave should require an explicit workspace folder before writing"))
+                if (!autosaved?.canceled) {
+                  reject(new Error("desktop autosave must be disabled by default"))
                   return
                 }
                 resolve({
@@ -728,14 +747,14 @@ function installApplicationMenu() {
       submenu: [
         {
           label: "Import Files",
-          accelerator: "CmdOrCtrl+O",
+          accelerator: "CmdOrCtrl+Shift+I",
           click: (item, focusedWindow) => {
             if (focusedWindow) focusedWindow.webContents.send("rxncanvas:menu-import-files")
           },
         },
         {
-          label: "Open RxnCanvas Project Folder",
-          accelerator: "CmdOrCtrl+Shift+O",
+          label: "Open Project…",
+          accelerator: "CmdOrCtrl+O",
           click: (item, focusedWindow) => {
             if (focusedWindow) focusedWindow.webContents.send("rxncanvas:menu-open-project")
           },
@@ -745,11 +764,16 @@ function installApplicationMenu() {
           submenu: recentProjectsMenuItems(),
         },
         {
-          label: "Export RxnCanvas Project Zip",
+          label: "Save",
           accelerator: "CmdOrCtrl+S",
           click: (item, focusedWindow) => {
             if (focusedWindow) focusedWindow.webContents.send("rxncanvas:menu-save-project")
           },
+        },
+        {
+          label: "Save As…",
+          accelerator: "CmdOrCtrl+Shift+S",
+          click: (_item, focusedWindow) => focusedWindow?.webContents.send("rxncanvas:menu-save-project-as"),
         },
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
@@ -796,7 +820,7 @@ function installApplicationMenu() {
               message: `RxnCanvas ${app.getVersion()}`,
               detail: [
                 "Local-first reaction pathway workbench for computational chemistry results.",
-                "Project data stays in the workspace folders you choose.",
+                "Save complete projects as portable .rxncanvas files.",
                 `Application data: ${app.getPath("userData")}`,
                 "Support and security contact are not configured for this unpublished build.",
               ].join("\n"),
@@ -894,6 +918,7 @@ async function openRecentProject(filePath, focusedWindow) {
     if (targetWindow) {
       targetWindow.webContents.send("rxncanvas:open-project-content", {
         filePath,
+        alreadyOpen: projectPackage.alreadyOpen,
         projectDirectory: projectPackage.projectDirectory,
         content: projectPackage.content,
         validation: projectPackage.validation,
@@ -947,7 +972,21 @@ ipcMain.handle("rxncanvas:show-import-issues", async (event, payload) => {
   return { ok: true, shown: true }
 })
 
-ipcMain.handle("rxncanvas:import-source-files", async (_event, payload) => {
+ipcMain.handle("rxncanvas:import-source-files", (_event, payload) => {
+  const projectId = payload?.projectId
+  const operation = importProjectSourceFiles(payload)
+  let jobs = projectImportJobs.get(projectId)
+  if (!jobs) { jobs = new Set(); projectImportJobs.set(projectId, jobs) }
+  jobs.add(operation)
+  const clear = () => {
+    jobs.delete(operation)
+    if (jobs.size === 0) projectImportJobs.delete(projectId)
+  }
+  void operation.then(clear, clear)
+  return operation
+})
+
+async function importProjectSourceFiles(payload) {
   let files = Array.isArray(payload?.files)
     ? payload.files.map(importSourceFilePayload).filter(Boolean)
     : []
@@ -1029,7 +1068,7 @@ ipcMain.handle("rxncanvas:import-source-files", async (_event, payload) => {
     },
     ...(warnings.length > 0 ? { warnings } : {}),
   }
-})
+}
 
 async function parsedImportSourceFilePayloads({
   files,
@@ -1355,26 +1394,6 @@ function reportArtifactFilterName(extension) {
   }
 }
 
-ipcMain.handle("rxncanvas:save-json-snapshot", async (_event, payload) => {
-  const defaultPath = payload?.defaultName || "rxncanvas-flow.json"
-  const content = typeof payload?.content === "string" ? payload.content : "{}"
-  const result = await dialog.showSaveDialog({
-    title: "Export RxnCanvas snapshot",
-    defaultPath,
-    filters: [
-      { name: "JSON", extensions: ["json"] },
-      { name: "All files", extensions: ["*"] },
-    ],
-  })
-
-  if (result.canceled || !result.filePath) {
-    return { canceled: true }
-  }
-
-  await fs.writeFile(result.filePath, content, "utf8")
-  return { canceled: false, filePath: result.filePath }
-})
-
 ipcMain.handle("rxncanvas:save-report-artifact", async (_event, payload) => {
   const requestedDefaultName = typeof payload?.defaultName === "string" && payload.defaultName.trim()
     ? payload.defaultName
@@ -1408,47 +1427,31 @@ ipcMain.handle("rxncanvas:save-report-artifact", async (_event, payload) => {
 })
 
 ipcMain.handle("rxncanvas:open-project-package", async () => {
+  const documents = projectDocuments
   const result = await dialog.showOpenDialog({
-    title: "Open RxnCanvas project folder or archive",
+    title: "Open RxnCanvas project",
     buttonLabel: "Open Project",
     defaultPath: app.getPath("documents"),
-    properties: ["openFile", "openDirectory"],
-    filters: [
-      { name: "RxnCanvas projects", extensions: ["zip", "json", "rxncanvas"] },
-      { name: "All files", extensions: ["*"] },
-    ],
+    properties: ["openFile"],
+    filters: [{ name: "RxnCanvas project", extensions: ["rxncanvas"] }],
   })
-
-  if (result.canceled || result.filePaths.length === 0) {
-    return { canceled: true }
-  }
-
-  const selectedPath = result.filePaths[0]
-  const importedArchive = selectedPath.toLowerCase().endsWith(".zip")
-    ? await importProjectWorkspaceArchive(
-        selectedPath,
-        await uniqueProjectDirectory(path.join(path.dirname(selectedPath), importedArchiveFolderName(selectedPath))),
-      )
-    : null
-  const filePath = importedArchive?.projectDirectory ?? selectedPath
-  const projectPackage = await readProjectPackageWithValidation(filePath)
-  activateProjectDirectory(projectPackage.content, projectPackage.projectDirectory)
-  await rememberRecentProject(projectPackage.projectDirectory ?? filePath)
-  return {
-    canceled: false,
-    filePath,
-    ...(importedArchive ? { sourceArchivePath: importedArchive.filePath } : {}),
-    projectDirectory: projectPackage.projectDirectory,
-    content: projectPackage.content,
-    validation: projectPackage.validation,
-  }
+  if (result.canceled || !result.filePaths[0]) return { canceled: true }
+  const filePath = result.filePaths[0]
+  if (documents !== projectDocuments) return { canceled: true }
+  const opened = await readProjectPackageWithValidation(filePath, documents)
+  if (documents !== projectDocuments) return { canceled: true }
+  activateProjectDirectory(opened.content, opened.projectDirectory)
+  await rememberRecentProject(filePath)
+  return { ...opened, canceled: false, filePath }
 })
 
 ipcMain.handle("rxncanvas:get-startup-project-content", async () => {
   if (startupProjectRestoreConsumed) return { canceled: true }
   if (!startupProjectRestorePromise) return { canceled: true }
   startupProjectRestoreConsumed = true
-  const payloads = await startupProjectRestorePromise
+  const restore = startupProjectRestorePromise
+  const payloads = await restore
+  if (restore !== startupProjectRestorePromise || !projectDocuments) return { canceled: true }
   if (!payloads || payloads.length === 0) return { canceled: true }
   return {
     canceled: false,
@@ -1456,161 +1459,114 @@ ipcMain.handle("rxncanvas:get-startup-project-content", async () => {
   }
 })
 
-ipcMain.handle("rxncanvas:create-project-folder", async (_event, payload) => {
-  const content = typeof payload?.content === "string" ? payload.content : "{}"
-  const identity = projectIdentityFromContent(content)
-  const folderName = safeWorkspaceFolderName(payload?.projectLabel || identity?.label || "RxnCanvas Project")
-  const result = await dialog.showOpenDialog({
-    title: "Choose where to create the RxnCanvas project folder",
-    buttonLabel: "Create Project Folder Here",
-    defaultPath: app.getPath("documents"),
-    properties: ["openDirectory", "createDirectory"],
-  })
-
-  if (result.canceled || result.filePaths.length === 0) {
-    return { canceled: true }
-  }
-
-  const projectDirectory = await uniqueProjectDirectory(path.join(result.filePaths[0], folderName))
-  const savedProject = await saveProjectContent(projectDirectory, content, {
-    previousProjectDirectory: currentProjectDirectory,
-  })
-  activateProjectDirectory(savedProject.content, savedProject.projectDirectory)
-  await rememberRecentProject(savedProject.projectDirectory)
-  const validation = await validateProjectPackageContent(savedProject.content, savedProject.projectDirectory)
-  return {
-    canceled: false,
-    filePath: savedProject.filePath,
-    projectDirectory: savedProject.projectDirectory,
-    content: savedProject.content,
-    validation,
-  }
+ipcMain.handle("rxncanvas:create-project", async (_event, payload) => {
+  const created = await projectDocuments.create(payload.content)
+  activateProjectDirectory(created.content, created.projectDirectory)
+  return { ...created, canceled: false }
 })
 
 ipcMain.handle("rxncanvas:save-project-package", async (_event, payload) => {
-  const defaultPath = archiveDefaultPath(payload?.defaultName || "rxncanvas-project.rxncanvas.zip")
-  const content = typeof payload?.content === "string" ? payload.content : "{}"
-  const identity = projectIdentityFromContent(content)
-  const exportProjectDirectory = projectDirectoryForIdentity(identity)
-  if (!exportProjectDirectory) {
-    return {
-      canceled: false,
-      projectDirectory: null,
-      content,
-      validation: projectFolderRequiredValidation("Export project needs an open project folder. Create or open a workspace folder first."),
-    }
-  }
-
-  // Imports can finish while the dialog is open, so commit this snapshot before waiting.
-  await saveProjectContent(exportProjectDirectory, content, {
-    previousProjectDirectory: exportProjectDirectory,
-  })
-  const result = await dialog.showSaveDialog({
-    title: "Export RxnCanvas project archive",
-    defaultPath,
-    filters: [
-      { name: "RxnCanvas project archive", extensions: ["zip"] },
-      { name: "All files", extensions: ["*"] },
-    ],
-  })
-
-  if (result.canceled || !result.filePath) {
-    return { canceled: true }
-  }
-
-  const archivedProject = await exportProjectWorkspaceArchive(exportProjectDirectory, result.filePath)
-  const savedContent = await readProjectContent(archivedProject.projectDirectory)
-  activateProjectDirectory(savedContent, archivedProject.projectDirectory)
-  await rememberRecentProject(archivedProject.projectDirectory)
-  const validation = await validateProjectPackageContent(savedContent, archivedProject.projectDirectory)
-  return {
-    canceled: false,
-    filePath: archivedProject.filePath,
-    projectDirectory: archivedProject.projectDirectory,
-    content: savedContent,
-    validation,
-  }
+  return saveProjectDocument(payload)
 })
 
 ipcMain.handle("rxncanvas:autosave-project-package", async (_event, payload) => {
-  const defaultPath = payload?.defaultName || "rxncanvas-project.rxncanvas"
-  const content = typeof payload?.content === "string" ? payload.content : "{}"
-  const identity = projectIdentityFromContent(content)
-  const lifecycleGeneration = identity?.id ? projectLifecycleGeneration(identity.id) : null
-  const projectDirectory = autosaveProjectDirectory(identity, defaultPath)
-  if (!projectDirectory) {
-    return {
-      canceled: false,
-      filePath: null,
-      projectDirectory: null,
-      content,
-      validation: projectFolderRequiredValidation("Create or open a project folder before autosave can copy source files."),
-    }
-  }
-  const previousProjectDirectory = identity?.id
-    ? projectDirectoriesById.get(identity.id) ?? currentProjectDirectory
-    : currentProjectDirectory
-  const savedProject = await saveProjectContent(projectDirectory, content, {
-    previousProjectDirectory,
-  })
-  const lifecycleIsCurrent = Boolean(identity?.id && lifecycleGeneration === projectLifecycleGeneration(identity.id))
-  if (lifecycleIsCurrent) {
-    if (savedProject.projectDirectory) {
-      projectDirectoriesById.set(identity.id, savedProject.projectDirectory)
-    }
-    await rememberRecentProject(savedProject.filePath, { active: false })
-  }
-  const validation = lifecycleIsCurrent
-    ? await validateProjectPackageContent(savedProject.content, savedProject.projectDirectory)
-    : null
-  return {
-    canceled: false,
-    filePath: savedProject.filePath,
-    projectDirectory: savedProject.projectDirectory,
-    content: savedProject.content,
-    validation,
-  }
+  const preferences = await loadPreferences(userDataDirectory())
+  if (!preferences.autosaveEnabled) return { canceled: true }
+  return saveProjectDocument(payload, true)
 })
 
-ipcMain.handle("rxncanvas:set-active-project", async (_event, payload) => {
-  const projectId = typeof payload?.projectId === "string" ? payload.projectId : null
-  if (!projectId) return { ok: false }
-  let projectDirectory = projectDirectoriesById.get(projectId)
-  if (!projectDirectory) {
-    projectDirectory = await projectDirectoryFromActiveProjectPayload(projectId, payload)
+async function saveProjectDocument(payload, automatic = false) {
+  const documents = projectDocuments
+  const content = typeof payload?.content === "string" ? payload.content : "{}"
+  const identity = projectIdentityFromContent(content)
+  const session = documents?.get(identity?.id)
+  if (!session || session.closing) throw new Error("The project is no longer open.")
+  const generation = projectLifecycleGeneration(identity.id)
+  let targetPath
+  if (payload?.saveAs || !session.filePath) {
+    if (automatic) return { canceled: true }
+    const result = await dialog.showSaveDialog({
+      title: payload?.saveAs ? "Save Project As" : "Save Project",
+      defaultPath: session.filePath ?? path.join(app.getPath("documents"), path.basename(payload?.defaultName || "Untitled.rxncanvas")),
+      filters: [{ name: "RxnCanvas project", extensions: ["rxncanvas"] }],
+    })
+    if (result.canceled || !result.filePath) return { canceled: true }
+    targetPath = result.filePath
   }
-  if (!projectDirectory) return { ok: false }
+  if (documents !== projectDocuments || generation !== projectLifecycleGeneration(identity.id)) return { canceled: true }
+  const saved = await documents.save(content, targetPath)
+  if (saved.canceled) return saved
+  if (documents === projectDocuments && generation === projectLifecycleGeneration(identity.id)) {
+    await rememberRecentProject(saved.filePath, { active: currentProjectId === identity.id })
+  }
+  return saved
+}
+
+ipcMain.handle("rxncanvas:set-active-project", async (_event, payload) => {
+  const projectId = payload?.projectId
+  const session = projectDocuments.get(projectId)
+  if (!session) return { ok: false }
   currentProjectId = projectId
-  currentProjectDirectory = projectDirectory
-  projectDirectoriesById.set(projectId, projectDirectory)
-  await rememberRecentProject(projectDirectory)
-  return { ok: true, projectDirectory }
+  currentProjectDirectory = session.projectDirectory
+  projectDirectoriesById.set(projectId, session.projectDirectory)
+  if (session.filePath) await rememberRecentProject(session.filePath)
+  return { ok: true, projectDirectory: session.projectDirectory }
 })
 
 ipcMain.handle("rxncanvas:forget-project", async (_event, payload) => {
-  const projectId = typeof payload?.projectId === "string" ? payload.projectId : null
-  if (!projectId) return { ok: false }
-  invalidateProjectLifecycle(projectId)
-  const mappedDirectory = projectDirectoriesById.get(projectId)
-  const payloadProject = mappedDirectory ? null : await projectPayloadForProjectId(projectId, payload)
-  const projectDirectory = mappedDirectory ?? payloadProject?.projectDirectory ?? null
-  if (!projectDirectory) return { ok: false, error: "Project directory is unavailable for recent-project removal." }
+  const documents = projectDocuments
+  const projectId = payload?.projectId
+  const session = documents?.get(projectId)
+  if (!session) return { ok: true }
+  session.closing = true
   try {
-    await forgetRecentProject(projectDirectory)
-  } catch (error) {
-    return {
-      ok: false,
-      projectDirectory,
-      error: error instanceof Error ? error.message : String(error),
+    invalidateProjectLifecycle(projectId)
+    for (const key of latestSourceImportGenerationByKey.keys()) {
+      if (key.startsWith(`${path.resolve(session.projectDirectory)}\0`)) latestSourceImportGenerationByKey.delete(key)
     }
+    if (session.filePath) await forgetRecentProject(session.filePath)
+    await Promise.allSettled(projectImportJobs.get(projectId) ?? [])
+    await documents.forget(projectId)
+  } catch (error) {
+    if (documents === projectDocuments && documents.get(projectId) === session) session.closing = false
+    throw error
   }
+  if (documents !== projectDocuments) return { ok: true }
   projectDirectoriesById.delete(projectId)
   if (currentProjectId === projectId) {
     currentProjectId = null
     currentProjectDirectory = null
   }
-  return { ok: true, projectDirectory }
+  return { ok: true, projectDirectory: session.projectDirectory }
 })
+
+ipcMain.on("rxncanvas:document-edited", (event, edited) => {
+  BrowserWindow.fromWebContents(event.sender)?.setDocumentEdited(Boolean(edited))
+})
+
+ipcMain.on("rxncanvas:close-handler-ready", (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender)
+  if (!window) return
+  closeReadyWindows.add(window)
+  sendCloseRequest(window)
+})
+
+ipcMain.handle("rxncanvas:confirm-close", (event, approved) => {
+  const window = BrowserWindow.fromWebContents(event.sender)
+  if (!window) return
+  closePendingWindows.delete(window)
+  closeRequestSentWindows.delete(window)
+  if (!approved) { quitRequested = false; return }
+  closeApprovedWindows.add(window)
+  if (quitRequested) app.quit()
+  else window.close()
+})
+
+function sendCloseRequest(window) {
+  if (!closePendingWindows.has(window) || !closeReadyWindows.has(window) || closeRequestSentWindows.has(window)) return
+  closeRequestSentWindows.add(window)
+  window.webContents.send("rxncanvas:request-close")
+}
 
 ipcMain.handle("rxncanvas:get-preferences", async () => {
   const preferences = await loadPreferences(userDataDirectory())
@@ -1717,124 +1673,12 @@ ipcMain.handle("rxncanvas:open-source-file", async (_event, payload) => {
 
 ipcMain.handle("rxncanvas:engine-status", async () => getEngineStatus(runtimeSmokeExit ? { timeoutMs: runtimeSmokeTimeoutMs } : {}))
 
-async function readProjectPackageWithValidation(filePath) {
-  const rawContent = await readProjectContent(filePath)
-  const projectDirectory = await projectDirectoryForOpenedPath(filePath)
-  const content = await enrichProjectContentWithStoredSourceCoordinates(rawContent, projectDirectory)
+async function readProjectPackageWithValidation(filePath, documents = projectDocuments) {
+  const opened = await documents.open(filePath)
+  const { projectDirectory } = opened
+  const content = opened.content
   const validation = await validateProjectPackageContent(content, projectDirectory)
-  return {
-    content,
-    projectDirectory,
-    validation,
-  }
-}
-
-async function enrichProjectContentWithStoredSourceCoordinates(content, projectDirectory) {
-  let projectPackage
-  try {
-    projectPackage = JSON.parse(content)
-  } catch {
-    return content
-  }
-  const files = Array.isArray(projectPackage?.files) ? projectPackage.files : []
-  const slimContent = () => `${JSON.stringify(slimProjectPackageForPersistence(projectPackage))}\n`
-  if (!projectDirectory) return slimContent()
-  const targets = files.flatMap((file, index) => {
-    if (!shouldHydrateStoredSourceFile(file)) return []
-    const sourcePath = path.join(projectDirectory, file.storedPath)
-    return [{
-      index,
-      file,
-      sourcePath,
-    }]
-  })
-  if (targets.length === 0) return slimContent()
-
-  const preview = await runEngineRequest({
-    command: "import.preview",
-    files: targets.map((target) => ({
-      name: typeof target.file.name === "string" && target.file.name ? target.file.name : path.basename(target.sourcePath),
-      size: Number.isFinite(target.file.size) ? target.file.size : 0,
-      preview: typeof target.file.preview === "string" ? target.file.preview : "",
-      sourcePath: target.sourcePath,
-    })),
-  }, { timeoutMs: 20000 })
-  if (!preview.ok || !Array.isArray(preview.data?.files)) return slimContent()
-
-  let changed = false
-  const nextFiles = [...files]
-  targets.forEach((target, resultIndex) => {
-    const parse = preview.data.files[resultIndex]?.parse
-    if (!shouldReplaceStoredSourceParse(target.file.parse, parse)) return
-    nextFiles[target.index] = {
-      ...target.file,
-      kind: typeof parse.sourceKind === "string" && parse.sourceKind ? parse.sourceKind : target.file.kind,
-      status: parse.parsed ? "parsed" : target.file.status === "ready" ? "parsed" : target.file.status,
-      parse,
-    }
-    changed = true
-  })
-
-  const nextProjectPackage = slimProjectPackageForPersistence({ ...projectPackage, files: changed ? nextFiles : files })
-  return `${JSON.stringify(nextProjectPackage)}\n`
-}
-
-function shouldHydrateStoredSourceFile(file) {
-  if (!file || typeof file !== "object") return false
-  if (typeof file.storedPath !== "string" || !isSafeProjectRelativePath(file.storedPath)) return false
-  const sourceKind = String(file.parse?.sourceKind || file.kind || "").toLowerCase()
-  const likelyCoordinateSource = ["gaussian", "orca", "xyz", "extxyz", "maple"].some((kind) => sourceKind.includes(kind))
-  const missingFullFileMetadata = !parseHasComputationMetadata(file.parse) || !parseHasBasisFunctionCount(file.parse)
-  if (!likelyCoordinateSource && file.parse && !missingFullFileMetadata) return false
-  return !parseHasCoordinateAtoms(file.parse) || missingFullFileMetadata
-}
-
-function shouldReplaceStoredSourceParse(currentParse, nextParse) {
-  if (!nextParse) return false
-  if (!currentParse) return true
-  if (sourceParseHasPendingDesktopJob(currentParse)) return true
-  if (parseHasCoordinateAtoms(nextParse) && !parseHasCoordinateAtoms(currentParse)) return true
-  if (parseHasComputationMetadata(nextParse) && !parseHasComputationMetadata(currentParse)) return true
-  if (parseHasBasisFunctionCount(nextParse) && !parseHasBasisFunctionCount(currentParse)) return true
-  return false
-}
-
-function sourceParseHasPendingDesktopJob(parse) {
-  if (!parse || typeof parse !== "object" || !Array.isArray(parse.warnings)) return false
-  return parse.warnings.some((warning) => (
-    warning?.code === "parse_deferred"
-    || warning?.code === "parse_queued"
-    || warning?.code === "parse_running"
-  ))
-}
-
-function parseHasCoordinateAtoms(parse) {
-  if (!parse || typeof parse !== "object") return false
-  if (coordinatePreviewHasAtoms(parse.coordinatePreview)) return true
-  return Array.isArray(parse.candidates) && parse.candidates.some((candidate) => coordinatePreviewHasAtoms(candidate?.coordinatePreview))
-}
-
-function parseHasComputationMetadata(parse) {
-  if (!parse || typeof parse !== "object") return false
-  const terminationStatus = typeof parse.terminationStatus === "string" ? parse.terminationStatus : ""
-  return ["normal", "error"].includes(terminationStatus)
-    || typeof parse.jobCpuTime === "string"
-    || typeof parse.elapsedTime === "string"
-}
-
-function parseHasBasisFunctionCount(parse) {
-  if (!parse || typeof parse !== "object") return false
-  if (energyTableHasBasisFunctionCount(parse.energyTable)) return true
-  return Array.isArray(parse.candidates) && parse.candidates.some((candidate) => energyTableHasBasisFunctionCount(candidate?.energyTable))
-}
-
-function energyTableHasBasisFunctionCount(table) {
-  if (!table || typeof table !== "object") return false
-  return Number.isFinite(table.gasBasisFunctions) || Number.isFinite(table.solBasisFunctions)
-}
-
-function coordinatePreviewHasAtoms(coordinatePreview) {
-  return Array.isArray(coordinatePreview?.atoms) && coordinatePreview.atoms.length > 0
+  return { ...opened, content, projectDirectory, validation }
 }
 
 async function validateProjectPackageContent(content, projectDirectory) {
@@ -1881,23 +1725,6 @@ function invalidateProjectLifecycle(projectId) {
   return nextGeneration
 }
 
-function autosaveProjectDirectory(identity, defaultPath) {
-  const projectDirectory = projectDirectoryForIdentity(identity)
-  if (projectDirectory) return projectDirectory
-  return null
-}
-
-function projectDirectoryForIdentity(identity) {
-  if (identity?.id) {
-    const mappedDirectory = projectDirectoriesById.get(identity.id)
-    if (mappedDirectory) return mappedDirectory
-  }
-  if (identity?.id && currentProjectDirectory && currentProjectId === identity.id) {
-    return currentProjectDirectory
-  }
-  return null
-}
-
 async function projectDirectoryFromActiveProjectPayload(projectId, payload) {
   const projectPayload = await projectPayloadForProjectId(projectId, payload)
   if (!projectPayload) return null
@@ -1908,85 +1735,16 @@ async function projectDirectoryFromActiveProjectPayload(projectId, payload) {
 async function projectPayloadForProjectId(projectId, payload) {
   const projectDirectory = typeof payload?.projectDirectory === "string" ? payload.projectDirectory : null
   if (!projectDirectory) return null
-  const resolvedDirectory = await projectDirectoryForOpenedPath(projectDirectory)
-  if (!resolvedDirectory) return null
-  const content = await readProjectContent(resolvedDirectory)
-  const identity = projectIdentityFromContent(content)
-  if (identity?.id !== projectId) return null
-  return { projectDirectory: resolvedDirectory, content }
-}
-
-async function projectDirectoryForOpenedPath(openedPath) {
-  try {
-    const stats = await fs.stat(openedPath)
-    if (stats.isDirectory()) {
-      await resolveProjectStatePath(openedPath)
-      return path.resolve(openedPath)
-    }
-  } catch {
-    return null
-  }
-
-  const stateFileName = path.basename(openedPath)
-  const metadataDirectory = path.basename(path.dirname(openedPath))
-  if (stateFileName === "project.json" && metadataDirectory === ".rxncanvas") {
-    return path.dirname(path.dirname(openedPath))
-  }
-  return null
+  const session = projectDocuments.get(projectId)
+  if (!session || path.resolve(projectDirectory) !== session.projectDirectory) return null
+  const content = await readProjectContent(session.projectDirectory)
+  return { projectDirectory: session.projectDirectory, content }
 }
 
 function isSafeProjectRelativePath(projectPath) {
   if (typeof projectPath !== "string" || !projectPath) return false
   if (path.isAbsolute(projectPath)) return false
   return !projectPath.split(/[\\/]+/).includes("..")
-}
-
-function projectFolderRequiredValidation(message) {
-  return {
-    valid: true,
-    summary: {},
-    issues: [{
-      severity: "warning",
-      code: "project_folder_required",
-      message,
-    }],
-  }
-}
-
-function archiveDefaultPath(defaultName) {
-  const stem = String(defaultName || "rxncanvas-project")
-    .replace(/\.rxncanvas\.zip$/i, "")
-    .replace(/\.rxncanvas$/i, "")
-    .replace(/\.json$/i, "")
-  return `${safeProjectPathStem(stem) || "rxncanvas-project"}.rxncanvas.zip`
-}
-
-function importedArchiveFolderName(archivePath) {
-  const stem = path.basename(archivePath)
-    .replace(/\.rxncanvas\.zip$/i, "")
-    .replace(/\.zip$/i, "")
-  return safeWorkspaceFolderName(stem)
-}
-
-async function uniqueProjectDirectory(preferredPath) {
-  const resolved = path.resolve(preferredPath)
-  try {
-    await fs.access(resolved)
-  } catch {
-    return resolved
-  }
-
-  const parent = path.dirname(resolved)
-  const basename = path.basename(resolved)
-  for (let index = 2; index < 1000; index += 1) {
-    const candidate = path.join(parent, `${basename} ${index}`)
-    try {
-      await fs.access(candidate)
-    } catch {
-      return candidate
-    }
-  }
-  return path.join(parent, `${basename} ${Date.now()}`)
 }
 
 function projectIdentityFromContent(content) {
@@ -2021,31 +1779,6 @@ function runtimeProjectComparisonKey(projectPath) {
   return process.platform === "win32" ? path.resolve(projectPath).toLowerCase() : path.resolve(projectPath)
 }
 
-function isPathInside(candidatePath, parentPath) {
-  const relativePath = path.relative(path.resolve(parentPath), path.resolve(candidatePath))
-  return relativePath === "" || (relativePath && !relativePath.startsWith("..") && !path.isAbsolute(relativePath))
-}
-
-function safeProjectPathStem(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 96)
-}
-
-function safeWorkspaceFolderName(value) {
-  const cleaned = String(value || "")
-    .trim()
-    .replace(/[<>:\"/\\|?*\u0000-\u001f]/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/^\.+|\.+$/g, "")
-    .slice(0, 96)
-    .trim()
-  return cleaned || "RxnCanvas Project"
-}
-
 app.whenReady().then(async () => {
   app.setName("RxnCanvas")
   void getEngineStatus()
@@ -2065,9 +1798,8 @@ app.whenReady().then(async () => {
   })
 })
 
-app.on("before-quit", () => {
-  void shutdownEngineWorkers()
-})
+app.on("before-quit", () => { quitRequested = true })
+app.on("will-quit", () => { void shutdownEngineWorkers() })
 
 app.on("window-all-closed", () => {
   if (devServerUrl || process.platform !== "darwin") app.quit()

@@ -16,9 +16,8 @@ contextBridge.exposeInMainWorld("rxncanvasDesktop", {
   registerImportCandidates: (payload) => ipcRenderer.invoke("rxncanvas:register-import-candidates", payload),
   parseSourcePreview: (payload) => ipcRenderer.invoke("rxncanvas:parse-source-preview", payload),
   inspectProjectSourceFiles: (payload) => ipcRenderer.invoke("rxncanvas:inspect-project-source-files", payload),
-  saveJsonSnapshot: (payload) => ipcRenderer.invoke("rxncanvas:save-json-snapshot", payload),
   saveReportArtifact: (payload) => ipcRenderer.invoke("rxncanvas:save-report-artifact", payload),
-  createProjectFolder: (payload) => ipcRenderer.invoke("rxncanvas:create-project-folder", payload),
+  createProject: (payload) => ipcRenderer.invoke("rxncanvas:create-project", payload),
   openProjectPackage: () => ipcRenderer.invoke("rxncanvas:open-project-package"),
   getStartupProjectContent: () => ipcRenderer.invoke("rxncanvas:get-startup-project-content"),
   saveProjectPackage: (payload) => ipcRenderer.invoke("rxncanvas:save-project-package", payload),
@@ -31,6 +30,19 @@ contextBridge.exposeInMainWorld("rxncanvasDesktop", {
   chooseExternalApp: (payload) => ipcRenderer.invoke("rxncanvas:choose-external-app", payload),
   readChemicalClipboard: () => ipcRenderer.invoke("rxncanvas:read-chemical-clipboard"),
   writeChemicalClipboard: (payload) => ipcRenderer.invoke("rxncanvas:write-chemical-clipboard", payload),
+  setDocumentEdited: (edited) => ipcRenderer.send("rxncanvas:document-edited", edited),
+  confirmClose: (approved) => ipcRenderer.invoke("rxncanvas:confirm-close", approved),
+  onRequestClose: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on("rxncanvas:request-close", listener)
+    ipcRenderer.send("rxncanvas:close-handler-ready")
+    return () => ipcRenderer.removeListener("rxncanvas:request-close", listener)
+  },
+  onMenuSaveProjectAs: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on("rxncanvas:menu-save-project-as", listener)
+    return () => ipcRenderer.removeListener("rxncanvas:menu-save-project-as", listener)
+  },
   getWindowState: () => ipcRenderer.invoke("rxncanvas:get-window-state"),
   onWindowStateChanged: (callback) => {
     const listener = (_event, state) => callback(state)

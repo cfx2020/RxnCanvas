@@ -337,14 +337,14 @@ export const ProjectRail = memo(function ProjectRail({
                   }}
                 >
                   <FolderOpen size={15} />
-                  <span>Use existing folder</span>
+                  <span>Open project…</span>
                 </button>
               </div>
             ) : null}
             {projectCreatorOpen ? (
               <form className="project-create-form" aria-label="Create project" onSubmit={submitProject}>
                 <label>
-                  <span>Project folder name</span>
+                  <span>Project name</span>
                   <input
                     aria-label="Project name"
                     value={projectNameDraft}
@@ -360,7 +360,7 @@ export const ProjectRail = memo(function ProjectRail({
                     Cancel
                   </button>
                 </div>
-                <p>Defaults to Documents in the desktop folder picker.</p>
+                <p>Choose where to save when you first save the project.</p>
               </form>
             ) : null}
             {projects.map((project) => {
@@ -813,7 +813,7 @@ function ProjectRailItem({
           <p>
             Removes this project, its canvases, and imported log registrations from the current sidebar.
           </p>
-          <small>Original source files and saved .rxncanvas folders on disk are not deleted.</small>
+          <small>Original source files and saved .rxncanvas files on disk are not deleted.</small>
           <div className="project-delete-confirm-actions">
             <button ref={cancelDeleteButtonRef} type="button" className="is-secondary" onClick={cancelDelete}>Cancel</button>
             <button ref={confirmDeleteButtonRef} type="button" className="is-danger" onClick={onConfirmDelete}>Remove from sidebar</button>

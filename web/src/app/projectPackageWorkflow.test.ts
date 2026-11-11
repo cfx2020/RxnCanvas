@@ -3,10 +3,8 @@ import type { ProjectSummary } from "../domain/projectPackages"
 import { emptyProjectWorkspace, type ProjectWorkspaceSnapshot } from "./projectWorkspace"
 import {
   invalidProjectPackageValidation,
-  projectPackageArchiveDefaultName,
   projectPackageDefaultName,
   projectPackageOpenRuntimeTransition,
-  projectPackageSaveRuntimeTransition,
   projectPackageRestoreFromContent,
   projectPackageRestoreTransitionFromContent,
   serializeProjectPackage,
@@ -37,14 +35,11 @@ function canvases() {
 }
 
 describe("projectPackageWorkflow", () => {
-  it("builds runtime-specific project package names and runtime transitions", () => {
+  it("builds runtime-specific project package names and the open transition", () => {
     expect(projectPackageDefaultName(project.label, "desktop")).toBe("ni-screen.rxncanvas")
-    expect(projectPackageDefaultName(project.label, "browser")).toBe("ni-screen.rxncanvas.json")
-    expect(projectPackageArchiveDefaultName(project.label)).toBe("ni-screen.rxncanvas.zip")
+    expect(projectPackageDefaultName(project.label, "browser")).toBe("ni-screen.rxncanvas")
     expect(projectPackageOpenRuntimeTransition(true)).toEqual({ shouldOpenDesktop: true, shouldOpenBrowserPicker: false })
     expect(projectPackageOpenRuntimeTransition(false)).toEqual({ shouldOpenDesktop: false, shouldOpenBrowserPicker: true })
-    expect(projectPackageSaveRuntimeTransition(true)).toEqual({ runtime: "desktop", shouldSaveDesktop: true, shouldDownloadBrowser: false })
-    expect(projectPackageSaveRuntimeTransition(false)).toEqual({ runtime: "browser", shouldSaveDesktop: false, shouldDownloadBrowser: true })
   })
 
   it("serializes current project state with barriers", () => {

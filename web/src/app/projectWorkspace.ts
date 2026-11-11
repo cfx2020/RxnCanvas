@@ -529,7 +529,7 @@ export function projectWorkspaceFromPackage(projectPackage: RxnCanvasProjectPack
     selectedFileId: projectPackage.files[0]?.id ?? null,
     selectedFileIds: projectPackage.files[0]?.id ? [projectPackage.files[0].id] : [],
     lastSelectedFileId: projectPackage.files[0]?.id ?? null,
-    energyDisplayOptions: defaultEnergyDisplayOptions,
+    energyDisplayOptions: { ...defaultEnergyDisplayOptions, ...projectPackage.energySettings },
     viewMode: "canvas",
     inspectorMode: "inspector",
   })

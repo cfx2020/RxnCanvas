@@ -68,7 +68,8 @@ describe("first launch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Project actions for Catalyst study" }))
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from sidebar" }))
-    expect(screen.getByRole("heading", { name: "Welcome to RxnCanvas" })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Don’t Save" }))
+    expect(await screen.findByRole("heading", { name: "Welcome to RxnCanvas" })).toBeInTheDocument()
     expect(document.querySelectorAll(".project-rail-item")).toHaveLength(0)
   })
 
@@ -115,11 +116,11 @@ describe("first launch", () => {
     }
   })
 
-  it("keeps the guidance when the desktop folder dialog is canceled", async () => {
-    const createProjectFolder = vi.fn().mockResolvedValue({ canceled: true })
+  it("creates an unsaved project after a cancelled Open dialog", async () => {
+    const createProject = vi.fn().mockResolvedValue({ canceled: false, projectDirectory: "/tmp/cache" })
     const openProjectPackage = vi.fn().mockResolvedValue({ canceled: true })
     Object.defineProperty(window, "rxncanvasDesktop", { configurable: true, value: {
-      platform: "darwin", createProjectFolder, openProjectPackage,
+      platform: "darwin", createProject, openProjectPackage,
     } })
     render(<App />)
     fireEvent.click(screen.getByRole("button", { name: "Open project" }))
@@ -127,8 +128,8 @@ describe("first launch", () => {
     fireEvent.click(screen.getByRole("button", { name: "New project" }))
     fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Canceled study" } })
     fireEvent.click(screen.getByRole("button", { name: "Create project" }))
-    await waitFor(() => expect(createProjectFolder).toHaveBeenCalledTimes(1))
-    expect(screen.getByRole("heading", { name: "Welcome to RxnCanvas" })).toBeInTheDocument()
-    expect(document.querySelectorAll(".project-rail-item")).toHaveLength(0)
+    await waitFor(() => expect(createProject).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole("heading", { name: "Welcome to RxnCanvas" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Save project" })).toBeEnabled()
   })
 })

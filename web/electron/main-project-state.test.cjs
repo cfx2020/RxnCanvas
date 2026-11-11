@@ -5,7 +5,7 @@ const path = require("node:path")
 const test = require("node:test")
 
 const { recordRecentProjectState } = require("./recent-projects.cjs")
-const { exportProjectWorkspaceArchive, importProjectWorkspaceArchive, materializeImportSourceFile, readProjectContent, saveProjectContent } = require("./project-store.cjs")
+const { ProjectDocuments } = require("./project-documents.cjs")
 
 const mainPath = path.join(__dirname, "main.cjs")
 const mainSource = fs.readFileSync(mainPath, "utf8")
@@ -20,86 +20,125 @@ function handlerSource(channel, nextChannel) {
   return mainSource.slice(start, end)
 }
 
-test("confirming archive export preserves imports completed while its dialog was open", async (t) => {
-  const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-export-during-import-"))
-  t.after(() => fs.rmSync(tempDirectory, { recursive: true, force: true }))
-  const projectDirectory = path.join(tempDirectory, "study")
-  const sourcePath = path.join(tempDirectory, "gas.log")
-  fs.writeFileSync(sourcePath, "complete calculation", "utf8")
-  const pendingFile = {
-    id: "gas",
-    name: "gas.log",
-    kind: "Gaussian",
-    status: "staged",
-    size: fs.statSync(sourcePath).size,
-    preview: "",
-    parse: { parsed: false, warnings: [{ code: "parse_deferred" }] },
-  }
-  const pendingPackage = {
-    schemaVersion: 2,
-    packageKind: "rxncanvas-project",
-    project: { id: "study", label: "Study" },
-    files: [pendingFile],
-    canvases: [],
-    activeCanvasId: "canvas-1",
-  }
-  const pendingContent = JSON.stringify(pendingPackage)
-  await saveProjectContent(projectDirectory, pendingContent)
-  let confirmDialog
-  let dialogOpened
-  const opened = new Promise((resolve) => { dialogOpened = resolve })
-  const confirmation = new Promise((resolve) => { confirmDialog = resolve })
-  let exportHandler
-  const dependencies = {
-    ipcMain: { handle: (_channel, handler) => { exportHandler = handler } },
-    dialog: { showSaveDialog: () => { dialogOpened(); return confirmation } },
-    archiveDefaultPath: (name) => name,
-    projectIdentityFromContent: (content) => JSON.parse(content).project,
-    projectDirectoryForIdentity: () => projectDirectory,
-    saveProjectContent,
-    exportProjectWorkspaceArchive,
-    readProjectContent,
-    activateProjectDirectory: () => {},
-    rememberRecentProject: async () => {},
-    validateProjectPackageContent: async () => ({ valid: true, issues: [] }),
-  }
-  new Function(...Object.keys(dependencies), handlerSource(
-    "rxncanvas:save-project-package",
-    "rxncanvas:autosave-project-package",
-  ))(...Object.values(dependencies))
+function documentSaveHandler(dependencies) {
+  const body = mainSource.match(/async function saveProjectDocument\(payload, automatic = false\) \{([\s\S]*?)\n\}/)[1]
+  return new Function(...Object.keys(dependencies), `return async function saveProjectDocument(payload, automatic = false) {${body}\n}`)(...Object.values(dependencies))
+}
 
-  const exporting = exportHandler({}, { content: pendingContent, defaultName: "study.rxncanvas.zip" })
-  await opened
-  const { sourcePath: _sourcePath, ...materialized } = await materializeImportSourceFile(projectDirectory, { ...pendingFile, sourcePath }, 0)
-  const completedContent = JSON.stringify({
-    ...pendingPackage,
-    files: [{ ...materialized, status: "parsed", parse: { parsed: true, warnings: [] }, parseChecksum: materialized.checksum }],
+test("manual save chooses a location once, Save As switches it, and auto save does not open dialogs", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-save-ipc-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const documents = new ProjectDocuments(path.join(root, "sessions"))
+  const content = JSON.stringify({ schemaVersion: 2, packageKind: "rxncanvas-project", project: { id: "study", label: "Study" }, files: [], canvases: [] })
+  await documents.create(content)
+  let dialogs = 0
+  const recent = []
+  const save = documentSaveHandler({
+    projectDocuments: documents, projectIdentityFromContent: (content) => JSON.parse(content).project,
+    projectLifecycleGeneration: () => 0, currentProjectId: "other",
+    app: { getPath: () => root }, path,
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: path.join(root, `save-${++dialogs}.rxncanvas`) }) },
+    rememberRecentProject: async (filePath, options) => recent.push({ filePath, options }),
   })
-  await saveProjectContent(projectDirectory, completedContent)
-  const archivePath = path.join(tempDirectory, "study.rxncanvas.zip")
-  confirmDialog({ canceled: false, filePath: archivePath })
-  await exporting
-
-  const saved = JSON.parse(await readProjectContent(projectDirectory))
-  assert.equal(saved.files[0].parse.parsed, true, "export overwrote the completed import with its pre-dialog snapshot")
-  assert.equal(fs.readFileSync(path.join(projectDirectory, materialized.storedPath), "utf8"), "complete calculation")
-  const restored = await importProjectWorkspaceArchive(archivePath, path.join(tempDirectory, "restored"))
-  const archived = JSON.parse(await readProjectContent(restored.projectDirectory))
-  assert.equal(archived.files[0].parse.parsed, true)
-  assert.equal(fs.readFileSync(path.join(restored.projectDirectory, materialized.storedPath), "utf8"), "complete calculation")
+  assert.equal((await save({ content }, true)).canceled, true)
+  assert.equal(dialogs, 0)
+  const first = await save({ content })
+  assert.equal(dialogs, 1)
+  assert.equal((await save({ content })).filePath, first.filePath)
+  const second = await save({ content, saveAs: true })
+  assert.equal(dialogs, 2)
+  assert.equal((await save({ content }, true)).filePath, second.filePath)
+  assert.equal(dialogs, 2)
+  assert.ok(recent.every((entry) => entry.options.active === false))
 })
 
-test("autosave records its project without changing the active project", () => {
-  const autosaveBody = handlerSource(
-    "rxncanvas:autosave-project-package",
-    "rxncanvas:set-active-project",
-  )
+test("save cancellation keeps the document untitled and never creates a visible file", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-cancel-save-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const documents = new ProjectDocuments(path.join(root, "sessions"))
+  const content = JSON.stringify({ schemaVersion: 2, packageKind: "rxncanvas-project", project: { id: "study" }, files: [], canvases: [] })
+  await documents.create(content)
+  const save = documentSaveHandler({
+    projectDocuments: documents, projectIdentityFromContent: (content) => JSON.parse(content).project,
+    projectLifecycleGeneration: () => 0, app: { getPath: () => root }, path,
+    dialog: { showSaveDialog: async () => ({ canceled: true }) },
+  })
+  assert.equal((await save({ content })).canceled, true)
+  assert.equal(documents.get("study").filePath, null)
+  assert.deepEqual(fs.readdirSync(root), ["sessions"])
+})
 
-  assert.doesNotMatch(autosaveBody, /activateProjectDirectory\(/)
-  assert.match(autosaveBody, /const lifecycleGeneration = identity\?\.id \? projectLifecycleGeneration\(identity\.id\) : null/)
-  assert.match(autosaveBody, /const lifecycleIsCurrent = Boolean\(identity\?\.id && lifecycleGeneration === projectLifecycleGeneration\(identity\.id\)\)/)
-  assert.match(autosaveBody, /projectDirectoriesById\.set\(identity\.id, savedProject\.projectDirectory\)/)
-  assert.match(autosaveBody, /rememberRecentProject\(savedProject\.filePath, \{ active: false \}\)/)
+test("native close waits for the renderer listener when close arrives during startup", () => {
+  const closeBody = mainSource.match(/window\.on\("close", \(event\) => \{([\s\S]*?)\n  \}\)/)?.[1]
+  const navigationBody = mainSource.match(/window\.webContents\.on\("did-start-navigation",[\s\S]*?\{([\s\S]*?)\n  \}\)/)?.[1]
+  const readyBody = mainSource.match(/ipcMain\.on\("rxncanvas:close-handler-ready", \(event\) => \{([\s\S]*?)\n\}\)/)?.[1]
+  const confirmBody = mainSource.match(/ipcMain\.handle\("rxncanvas:confirm-close", \(event, approved\) => \{([\s\S]*?)\n\}\)/)?.[1]
+  assert.ok(closeBody)
+  assert.ok(navigationBody)
+  assert.ok(readyBody)
+  assert.ok(confirmBody)
+  let prompts = 0
+  let closed = 0
+  let quits = 0
+  let prevented = 0
+  const window = { webContents: { send: () => { prompts++ } }, close: () => { closed++ } }
+  const lifecycle = new Function("window", "app", `
+    const closeApprovedWindows = new WeakSet()
+    const closePendingWindows = new WeakSet()
+    const closeReadyWindows = new WeakSet()
+    const closeRequestSentWindows = new WeakSet()
+    const runtimeSmokeExit = false
+    const BrowserWindow = { fromWebContents: () => window }
+    let quitRequested = false
+    function sendCloseRequest(window) {
+      ${mainSource.match(/function sendCloseRequest\(window\) \{([\s\S]*?)\n\}/)?.[1] ?? "throw new Error('sendCloseRequest missing')"}
+    }
+    return {
+      close: (event) => {${closeBody}\n},
+      navigate: (isMainFrame, isInPlace) => {${navigationBody}\n},
+      ready: () => { const event = { sender: {} }; ${readyBody}\n},
+      confirm: (approved) => { const event = {}; ${confirmBody}\n},
+      requestQuit: () => { quitRequested = true },
+    }
+  `)(window, { quit: () => { quits++ } })
+  const event = { preventDefault: () => { prevented++ } }
+  lifecycle.close(event)
+  assert.equal(prompts, 0, "the close request must wait until the renderer listener is registered")
+  lifecycle.ready()
+  assert.equal(prompts, 1, "registering the renderer listener must deliver the pending close request")
+  lifecycle.ready()
+  assert.equal(prompts, 1, "listener re-registration must not duplicate the close prompt")
+  lifecycle.close(event)
+  assert.equal(prompts, 1)
+  assert.equal(prevented, 2)
+  lifecycle.confirm(false)
+  assert.equal(quits, 0)
+  assert.equal(closed, 0)
+  lifecycle.navigate(false, false)
+  lifecycle.navigate(true, true)
+  lifecycle.close(event)
+  assert.equal(prompts, 2, "same-document navigation must retain the active renderer listener")
+  lifecycle.confirm(false)
+  lifecycle.navigate(true, false)
+  lifecycle.close(event)
+  assert.equal(prompts, 2, "close during a new document load must wait for its listener")
+  lifecycle.ready()
+  assert.equal(prompts, 3)
+  lifecycle.confirm(false)
+  lifecycle.requestQuit()
+  lifecycle.close(event)
+  assert.equal(prompts, 4)
+  lifecycle.confirm(false)
+  assert.equal(quits, 0)
+  assert.equal(closed, 0)
+  lifecycle.close(event)
+  assert.equal(prompts, 5)
+  lifecycle.confirm(true)
+  assert.equal(closed, 1)
+  assert.equal(quits, 0)
+  const before = prevented
+  lifecycle.close(event)
+  assert.equal(prevented, before)
 })
 
 test("inactive autosave keeps the selected recent project active", () => {
@@ -118,23 +157,6 @@ test("main recent-project wrapper forwards active-state options", () => {
   const rememberBody = mainSource.match(/async function rememberRecentProject\(filePath, options = \{\}\) \{([\s\S]*?)\n\}/)?.[1]
   assert.ok(rememberBody, "rememberRecentProject body missing")
   assert.match(rememberBody, /recordRecentProjectState\([^\n]+, filePath, options\)/)
-})
-
-test("forget invalidates autosaves before checking the project directory", () => {
-  const forgetBody = handlerSource("rxncanvas:forget-project", "rxncanvas:get-preferences")
-  const invalidateIndex = forgetBody.indexOf("invalidateProjectLifecycle(projectId)")
-  const directoryIndex = forgetBody.indexOf("projectDirectoriesById.get(projectId)")
-  const persistIndex = forgetBody.indexOf("await forgetRecentProject(projectDirectory)")
-  const deleteIndex = forgetBody.indexOf("projectDirectoriesById.delete(projectId)")
-
-  assert.notEqual(invalidateIndex, -1)
-  assert.notEqual(directoryIndex, -1)
-  assert.notEqual(persistIndex, -1)
-  assert.notEqual(deleteIndex, -1)
-  assert.ok(invalidateIndex < directoryIndex)
-  assert.ok(directoryIndex < persistIndex)
-  assert.ok(persistIndex < deleteIndex)
-  assert.match(forgetBody, /projectPayloadForProjectId\(projectId, payload\)/)
 })
 
 test("project lifecycle generations invalidate only the deleted project", () => {
@@ -160,7 +182,7 @@ test("project lifecycle generations invalidate only the deleted project", () => 
 test("project source inspection returns project-owned file metadata", () => {
   const inspectionBody = handlerSource(
     "rxncanvas:inspect-project-source-files",
-    "rxncanvas:save-json-snapshot",
+    "rxncanvas:save-report-artifact",
   )
 
   assert.match(inspectionBody, /projectDirectoriesById\.get\(projectId\)/)
@@ -189,4 +211,7 @@ test("preload exposes project source inspection to the renderer", () => {
     preloadSource,
     /inspectProjectSourceFiles: \(payload\) => ipcRenderer\.invoke\("rxncanvas:inspect-project-source-files", payload\)/,
   )
+  const closeSubscription = preloadSource.match(/onRequestClose: \(callback\) => \{([\s\S]*?)\n  \}/)?.[1]
+  assert.match(closeSubscription ?? "", /ipcRenderer\.on\("rxncanvas:request-close", listener\)/)
+  assert.match(closeSubscription ?? "", /ipcRenderer\.send\("rxncanvas:close-handler-ready"\)/)
 })

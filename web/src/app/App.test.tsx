@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from "fflate"
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { StrictMode } from "react"
 import { App } from "./App"
@@ -16,7 +17,28 @@ vi.mock("./browserEngine", async (importOriginal) => ({
   })),
 }))
 
+function projectArchiveFile(content: string, name = "test.rxncanvas") {
+  const value = JSON.parse(content)
+  const entries: Record<string, Uint8Array> = Object.create(null)
+  for (const [index, file] of value.files.entries()) {
+    file.storedPath = file.storedPath ?? `sources/${index}-${file.name}`
+    entries[file.storedPath] = strToU8(file.preview ?? "")
+  }
+  entries[".rxncanvas/project.json"] = strToU8(JSON.stringify(value))
+  const bytes = zipSync(entries)
+  const buffer = new Uint8Array(bytes).buffer
+  const file = new File([buffer], name, { type: "application/zip" })
+  Object.defineProperty(file, "arrayBuffer", { value: async () => buffer })
+  return file
+}
+
 async function renderWorkbench(allProjects = false) {
+  if (window.rxncanvasDesktop?.autosaveProjectPackage && !window.rxncanvasDesktop.getPreferences) {
+    window.rxncanvasDesktop.getPreferences = vi.fn().mockResolvedValue({
+      ok: true,
+      preferences: { schemaVersion: 1, appearance: "system", energyOutputUnit: "kcal/mol", autosaveEnabled: true, sourceOpeners: {} },
+    })
+  }
   const result = render(<App />)
   if (window.rxncanvasDesktop?.getStartupProjectContent) return result
   const projectInput = await screen.findByLabelText("Open project package")
@@ -34,8 +56,7 @@ async function renderWorkbench(allProjects = false) {
       selectedEdgeIds: [],
       selectedBarrierIds: [],
     }], { activeCanvasId: "canvas-1" }))
-    const file = new File([content], `${project.id}.rxncanvas.json`, { type: "application/json" })
-    Object.defineProperty(file, "text", { value: async () => content })
+    const file = projectArchiveFile(content, `${project.id}.rxncanvas`)
     await act(async () => {
       fireEvent.change(projectInput, { target: { files: [file] } })
     })
@@ -417,6 +438,12 @@ describe("App", () => {
   })
 
   beforeEach(() => {
+    const stored = new Map<string, string>()
+    Object.defineProperty(window, "localStorage", { configurable: true, value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    } })
     vi.mocked(parseBrowserSourceFile).mockReset().mockImplementation(async (file) => {
       const label = file.name.replace(/\.[^.]+$/, "")
       const parse = file.name.endsWith(".out") ? parsedOrcaSource(label) : parsedGaussianSource(label)
@@ -475,7 +502,6 @@ describe("App", () => {
           engineVersion: "test",
           capabilities: [],
         }),
-        saveJsonSnapshot: vi.fn(),
         saveReportArtifact: vi.fn(),
         openProjectPackage: vi.fn(),
         saveProjectPackage: vi.fn(),
@@ -583,11 +609,11 @@ describe("App", () => {
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Workspace actions" }))
-    fireEvent.click(screen.getByRole("menuitem", { name: "Use existing folder" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open project…" }))
     await act(async () => {
       fireEvent.change(screen.getByLabelText("Open project package"), {
         target: {
-          files: [new File([packageContent], "browser-open-study.rxncanvas", { type: "application/json" })],
+          files: [projectArchiveFile(packageContent, "browser-open-study.rxncanvas")],
         },
       })
       await Promise.resolve()
@@ -949,7 +975,7 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
     let dialog = screen.getByRole("alertdialog", { name: "Remove Diels-Alder Study from sidebar" })
     expect(dialog).toHaveTextContent("Diels-Alder Study")
-    expect(dialog).toHaveTextContent("Original source files and saved .rxncanvas folders on disk are not deleted")
+    expect(dialog).toHaveTextContent("Original source files and saved .rxncanvas files on disk are not deleted")
     const cancelButton = within(dialog).getByRole("button", { name: "Cancel" })
     const removeButton = within(dialog).getByRole("button", { name: "Remove from sidebar" })
     expect(cancelButton).toHaveFocus()
@@ -973,7 +999,7 @@ describe("App", () => {
     dialog = screen.getByRole("alertdialog", { name: "Remove Diels-Alder Study from sidebar" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove from sidebar" }))
 
-    expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Nickel catalysis open" })).toHaveAttribute("aria-current", "true")
     expect(screen.queryByRole("button", { name: "Node TS1 (Endo)" })).not.toBeInTheDocument()
     expect(screen.getByText("No nodes in this project")).toBeInTheDocument()
@@ -2394,8 +2420,8 @@ describe("App", () => {
     expect(JSON.parse(batchDrag.getData("application/x-rxncanvas-raw-file"))).toEqual({
       kind: "project-files",
       files: [
-        { projectFileId: "gaussian-log", path: "inputs/raw/gaussian-log-gaussian.log" },
-        { projectFileId: "orca-out", path: "inputs/raw/orca-out-orca.out" },
+        { projectFileId: "gaussian-log", path: "sources/0-gaussian.log" },
+        { projectFileId: "orca-out", path: "sources/1-orca.out" },
       ],
     })
 
@@ -2436,7 +2462,7 @@ describe("App", () => {
     dataTransfer.setData("application/x-rxncanvas-raw-file", JSON.stringify({
       kind: "project-file",
       projectFileId: "orca-out",
-      path: "inputs/raw/orca-out-orca.out",
+      path: "sources/1-orca.out",
     }))
 
     fireEvent.dragOver(surface, { dataTransfer })
@@ -3260,6 +3286,7 @@ describe("App", () => {
         projectContents: ["b", "a"].map((id, index) => ({
           content: crossProjectAutosavePackage(`project-${id}`, `Project ${id.toUpperCase()}`, `${id}.log`, `sources/${id}.log`),
           projectDirectory: `/tmp/project-${id}`,
+          filePath: `/tmp/project-${id}.rxncanvas`,
           source: "startup",
           validation: null,
         })),
@@ -3422,6 +3449,7 @@ describe("App", () => {
 
     expect(await screen.findByRole("button", { name: "Project B open" })).toHaveAttribute("aria-current", "true")
     fireEvent.click(screen.getByRole("button", { name: "Project A open" }))
+    fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
     await waitFor(() => {
       expect(autosaveProjectPackage.mock.calls.some(([payload]) => (
         JSON.parse(payload.content).project.id === "project-a"
@@ -3493,6 +3521,7 @@ describe("App", () => {
 
     expect(await screen.findByRole("button", { name: "Project B open" })).toHaveAttribute("aria-current", "true")
     fireEvent.click(screen.getByRole("button", { name: "Project A open" }))
+    fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
     await waitFor(() => expect(projectAAutosaveCalls).toBe(1), { timeout: 2500 })
 
     fireEvent.click(screen.getByRole("button", { name: "Project B open" }))
@@ -3510,140 +3539,6 @@ describe("App", () => {
     await waitFor(() => expect(projectAAutosaveCalls).toBe(2), { timeout: 2500 })
   })
 
-  it("preserves each project in the autosave queue while another project is saving", async () => {
-    const jobs = new Map([
-      ["project-a", deferred<any>()],
-      ["project-b", deferred<any>()],
-      ["project-c", deferred<any>()],
-    ])
-    const contents = new Map<string, string>()
-    const callOrder: string[] = []
-    const projectBPackage = JSON.parse(crossProjectAutosavePackage("project-b", "Project B", "B.log", "sources/b.log"))
-    projectBPackage.nodes = [{
-      id: "project-b-node",
-      label: "Project B node",
-      formula: "H2",
-      kind: "intermediate",
-      method: "B3LYP",
-      solvent: "gas",
-      energyGas: -1,
-      energyUnit: "hartree",
-      sourceStatus: "parsed",
-      sourceFileId: "shared-file",
-      position: { x: 40, y: 60 },
-    }]
-    const projectCPackage = JSON.parse(crossProjectAutosavePackage("project-c", "Project C", "C.log", "sources/c.log"))
-    projectCPackage.nodes = [{
-      id: "project-c-node",
-      label: "Project C node",
-      formula: "H2",
-      kind: "intermediate",
-      method: "B3LYP",
-      solvent: "gas",
-      energyGas: -1,
-      energyUnit: "hartree",
-      sourceStatus: "parsed",
-      sourceFileId: "shared-file",
-      position: { x: 40, y: 60 },
-    }]
-    const autosaveProjectPackage = vi.fn((payload: { content: string }) => {
-      const projectId = JSON.parse(payload.content).project.id as string
-      callOrder.push(projectId)
-      contents.set(projectId, payload.content)
-      return jobs.get(projectId)?.promise ?? Promise.reject(new Error(`Unexpected project ${projectId}`))
-    })
-    installDesktopImportRuntime({
-      getStartupProjectContent: vi.fn().mockResolvedValue({
-        canceled: false,
-        projectContents: [
-          {
-            content: crossProjectAutosavePackage("project-a", "Project A", "A.log", "sources/a.log"),
-            filePath: "/tmp/project-a.rxncanvas",
-            projectDirectory: "/tmp/project-a.rxncanvas",
-            source: "startup",
-            validation: null,
-          },
-          {
-            content: JSON.stringify(projectBPackage),
-            filePath: "/tmp/project-b.rxncanvas",
-            projectDirectory: "/tmp/project-b.rxncanvas",
-            source: "startup",
-            validation: null,
-          },
-          {
-            content: JSON.stringify(projectCPackage),
-            filePath: "/tmp/project-c.rxncanvas",
-            projectDirectory: "/tmp/project-c.rxncanvas",
-            source: "startup",
-            validation: null,
-          },
-        ],
-      }),
-      autosaveProjectPackage,
-    })
-
-    await renderWorkbench()
-    expect(await screen.findByRole("button", { name: "Project C open" })).toHaveAttribute("aria-current", "true")
-
-    vi.useFakeTimers()
-    try {
-      fireEvent.click(screen.getByRole("button", { name: "Project A open" }))
-      await act(async () => vi.advanceTimersByTimeAsync(901))
-      expect(callOrder).toEqual(["project-a"])
-
-      fireEvent.click(screen.getByRole("button", { name: "Project B open" }))
-      await act(async () => vi.advanceTimersByTimeAsync(901))
-      expect(callOrder).toEqual(["project-a"])
-      fireEvent.contextMenu(screen.getByRole("button", { name: "Node Project B node" }), { clientX: 500, clientY: 320 })
-      fireEvent.change(screen.getByLabelText("Node coefficient"), { target: { value: "2" } })
-      fireEvent.blur(screen.getByLabelText("Node coefficient"))
-
-      fireEvent.click(screen.getByRole("button", { name: "Project C open" }))
-      fireEvent.contextMenu(screen.getByRole("button", { name: "Node Project C node" }), { clientX: 500, clientY: 320 })
-      fireEvent.change(screen.getByLabelText("Node coefficient"), { target: { value: "2" } })
-      fireEvent.blur(screen.getByLabelText("Node coefficient"))
-      await act(async () => vi.advanceTimersByTimeAsync(901))
-      expect(callOrder).toEqual(["project-a"])
-
-      await act(async () => {
-        jobs.get("project-a")?.resolve({
-          canceled: false,
-          projectDirectory: "/tmp/project-a.rxncanvas",
-          content: contents.get("project-a"),
-          validation: null,
-        })
-        await vi.advanceTimersByTimeAsync(0)
-      })
-      expect(callOrder).toEqual(["project-a", "project-b"])
-      const savedProjectB = JSON.parse(contents.get("project-b") ?? "{}")
-      const savedProjectBNode = savedProjectB.canvases?.flatMap((canvas: { nodes?: Array<{ id: string; coefficient?: number }> }) => canvas.nodes ?? [])
-        .find((node: { id: string }) => node.id === "project-b-node")
-      expect(savedProjectBNode?.coefficient).toBe(2)
-
-      await act(async () => {
-        jobs.get("project-b")?.resolve({
-          canceled: false,
-          projectDirectory: "/tmp/project-b.rxncanvas",
-          content: contents.get("project-b"),
-          validation: null,
-        })
-        await vi.advanceTimersByTimeAsync(0)
-      })
-      expect(callOrder).toEqual(["project-a", "project-b", "project-c"])
-
-      await act(async () => {
-        jobs.get("project-c")?.resolve({
-          canceled: false,
-          projectDirectory: "/tmp/project-c.rxncanvas",
-          content: contents.get("project-c"),
-          validation: null,
-        })
-        await vi.advanceTimersByTimeAsync(0)
-      })
-    } finally {
-      vi.useRealTimers()
-    }
-  })
 
   it("cancels a queued autosave when undo returns to the in-flight project state", async () => {
     const autosaveJob = deferred<any>()
@@ -3712,112 +3607,6 @@ describe("App", () => {
     }
   })
 
-  it("ignores an in-flight autosave after its project is deleted", async () => {
-    const autosaveJob = deferred<any>()
-    const forgetProject = vi.fn().mockResolvedValue({ ok: true, projectDirectory: "/tmp/project-a.rxncanvas" })
-    const autosaveProjectPackage = vi.fn((payload: { content: string }) => {
-      const projectId = JSON.parse(payload.content).project.id
-      if (projectId === "project-a") return autosaveJob.promise
-      return Promise.resolve({
-        canceled: false,
-        projectDirectory: "/tmp/project-b.rxncanvas",
-        content: payload.content,
-        validation: null,
-      })
-    })
-    const projectAPackage = JSON.parse(crossProjectAutosavePackage("project-a", "Project A", "A.log", "sources/a.log"))
-    projectAPackage.nodes = [{
-      id: "project-a-node",
-      label: "Project A node",
-      formula: "H2",
-      kind: "intermediate",
-      method: "B3LYP",
-      solvent: "gas",
-      energyGas: -1,
-      energyUnit: "hartree",
-      sourceStatus: "parsed",
-      sourceFileId: "shared-file",
-      position: { x: 40, y: 60 },
-    }]
-    installDesktopImportRuntime({
-      getStartupProjectContent: vi.fn().mockResolvedValue({
-        canceled: false,
-        projectContents: [
-          {
-            content: crossProjectAutosavePackage("project-b", "Project B", "B.log", "sources/b.log"),
-            filePath: "/tmp/project-b.rxncanvas",
-            projectDirectory: "/tmp/project-b.rxncanvas",
-            source: "startup",
-            validation: null,
-          },
-          {
-            content: JSON.stringify(projectAPackage),
-            filePath: "/tmp/project-a.rxncanvas",
-            projectDirectory: "/tmp/project-a.rxncanvas",
-            source: "startup",
-            validation: null,
-          },
-        ],
-      }),
-      autosaveProjectPackage,
-      forgetProject,
-    })
-
-    await renderWorkbench()
-    expect(await screen.findByRole("button", { name: "Project A open" })).toHaveAttribute("aria-current", "true")
-
-    vi.useFakeTimers()
-    try {
-      fireEvent.contextMenu(screen.getByRole("button", { name: "Node Project A node" }), { clientX: 500, clientY: 320 })
-      fireEvent.change(screen.getByLabelText("Node coefficient"), { target: { value: "2" } })
-      fireEvent.blur(screen.getByLabelText("Node coefficient"))
-      await act(async () => vi.advanceTimersByTimeAsync(901))
-      expect(autosaveProjectPackage).toHaveBeenCalledTimes(1)
-
-      fireEvent.click(screen.getByRole("button", { name: "Project actions for Project A" }))
-      fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-      const dialog = screen.getByRole("alertdialog", { name: "Remove Project A from sidebar" })
-      fireEvent.click(within(dialog).getByRole("button", { name: "Remove from sidebar" }))
-      await act(async () => vi.advanceTimersByTimeAsync(901))
-
-      expect(forgetProject).toHaveBeenCalledWith({
-        projectId: "project-a",
-        projectDirectory: "/tmp/project-a.rxncanvas",
-      })
-      expect(screen.queryByRole("button", { name: "Project A open" })).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Project B open" })).toHaveAttribute("aria-current", "true")
-      expect(autosaveProjectPackage).toHaveBeenCalledTimes(1)
-
-      const savedContent = JSON.parse(autosaveProjectPackage.mock.calls[0][0].content)
-      savedContent.files[0].storedPath = "sources/a-late.log"
-      await act(async () => {
-        autosaveJob.resolve({
-          canceled: false,
-          projectDirectory: "/tmp/project-a.rxncanvas",
-          content: JSON.stringify(savedContent),
-          validation: {
-            valid: false,
-            summary: { projectId: "project-a" },
-            issues: [{
-              severity: "error",
-              code: "deleted_project_autosave",
-              message: "Deleted Project A autosave must be ignored.",
-            }],
-          },
-        })
-        await vi.advanceTimersByTimeAsync(0)
-      })
-
-      expect(screen.queryByRole("button", { name: "Project A open" })).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Project B open" })).toHaveAttribute("aria-current", "true")
-      expect(screen.queryByText("Deleted Project A autosave must be ignored.")).not.toBeInTheDocument()
-      expect(autosaveProjectPackage.mock.calls.filter(([payload]) => (
-        JSON.parse(payload.content).project.id === "project-a"
-      ))).toHaveLength(1)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
 
   it("rolls back Electron import placeholders when a parser job returns without parse data", async () => {
     const importJob = deferred<any>()

@@ -1,3 +1,7 @@
+import { useProjectSaving, type ProjectSaveInput } from "./useProjectSaving"
+import { sourceFilesWithSavedMetadata } from "./projectDocumentState"
+import { openBrowserProjectArchive, rememberBrowserProjectSource } from "./browserProjectDocuments"
+import { UnsavedChangesDialog } from "./UnsavedChangesDialog"
 import { ProjectWelcome } from "./ProjectWelcome"
 import { isPathEdge } from "../domain/reactionGraphRoles"
 import {
@@ -13,7 +17,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react"
-import { Download, Moon, PanelLeft, PanelRight, Plus, Sun, X } from "lucide-react"
+import { Save, Download, Moon, PanelLeft, PanelRight, Plus, Sun, X } from "lucide-react"
 import {
   defaultReportExportOptions,
   type ReportExportFormat,
@@ -136,7 +140,6 @@ import {
 import { type DesktopEngineStatus } from "./desktopRuntime"
 import { Molecule2DEditorDialog } from "./Molecule2DEditorDialog"
 import {
-  invalidProjectPackageValidation,
   projectPackageRestoreTransitionFromContent,
   serializeProjectPackage,
   type ProjectPackageRestoreTransition,
@@ -178,11 +181,9 @@ import {
   type ProjectTransitionApplication,
 } from "./appStateAppliers"
 import {
-  autosaveProjectPackageToRuntime,
   forgetProjectInRuntime,
   openProjectPackageFromRuntime,
   restoreStartupProjectFromRuntime,
-  saveProjectPackageToRuntime,
   setActiveProjectInRuntime,
   subscribeProjectPackageRuntimeMenus,
   type RestoreProjectPackageOptions,
@@ -316,16 +317,6 @@ const inspectorMinWidth = 248
 const inspectorMaxWidth = 520
 const inspectorDefaultWidth = 280
 
-type ProjectAutosaveInput = {
-  project: ProjectSummary
-  files: SourceFile[]
-  canvases: ReturnType<typeof projectCanvasesFromCanvasTabs>
-  activeCanvasId: string
-  lifecycleGeneration: number
-}
-
-type AutosaveRunner = (requestedInput?: ProjectAutosaveInput) => Promise<void>
-
 type ProjectRestoreRuntimeState = {
   projects: ProjectSummary[]
   workspaces: Record<string, ProjectWorkspaceSnapshot>
@@ -356,7 +347,7 @@ const desktopImportRejectedWarningCodes = new Set([
   "import_preview_missing",
   "import_preview_failed",
 ])
-const maxBrowserProjectPackageBytes = 64 * 1024 * 1024
+const maxBrowserProjectPackageBytes = 512 * 1024 * 1024
 const maxCanvasImageFileBytes = 10 * 1024 * 1024
 
 function initialDesktopPreferences(): DesktopPreferences {
@@ -440,13 +431,8 @@ export function App() {
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const projectInputRef = useRef<HTMLInputElement | null>(null)
   const pendingImportProjectIdRef = useRef<string | null>(null)
-  const autosaveHydratedRef = useRef(false)
-  const autosaveKeysRef = useRef(new Map<string, string>())
-  const autosaveInputRef = useRef<ProjectAutosaveInput | null>(null)
-  const autosaveInFlightRef = useRef(false)
-  const autosaveQueueRef = useRef(new Map<string, ProjectAutosaveInput>())
   const autosaveImportDepthRef = useRef(new Map<string, number>())
-  const autosaveRunnerRef = useRef<AutosaveRunner | null>(null)
+  const savingRef = useRef<ReturnType<typeof useProjectSaving> | null>(null)
   const activeProjectIdRef = useRef("")
   const activeCanvasTabIdRef = useRef("canvas-1")
   const projectLifecycleGenerationRef = useRef(new Map<string, number>())
@@ -548,12 +534,7 @@ export function App() {
       autosaveImportDepthRef.current.delete(projectId)
       window.setTimeout(() => {
         if (appDisposedRef.current || autosaveImportDepthRef.current.has(projectId)) return
-        const latestInput = autosaveInputRef.current?.project.id === projectId
-          ? autosaveInputRef.current
-          : autosaveQueueRef.current.get(projectId)
-        if (!latestInput) return
-        autosaveQueueRef.current.delete(projectId)
-        void autosaveRunnerRef.current?.(latestInput)
+        void savingRef.current?.save(projectId, { automatic: true })
       }, 0)
     }
   }, [])
@@ -618,8 +599,6 @@ export function App() {
   const selectedFile = selectedFileId ? files.find((file) => file.id === selectedFileId) ?? null : null
   const structurePreviewNode = structurePreviewNodeId ? nodes.find((node) => node.id === structurePreviewNodeId) ?? null : null
   const structureEditorNode = structureEditorNodeId ? nodes.find((node) => node.id === structureEditorNodeId) ?? null : null
-  const candidateReviewBlocked = Boolean(settingsOpen || importIssueDialog || structurePreviewNode || structureEditorNode)
-  const appModalOpen = candidateReviewBlocked || Boolean(candidateReview)
   const tableDrawerOpen = viewMode === "table"
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? projects[0]
   const currentCanvasSnapshot = useMemo(() => canvasTabSnapshotFromState({
@@ -643,13 +622,44 @@ export function App() {
     barrierIds: projectCanvases.flatMap((canvas) => canvas.barriers.map((barrier) => barrier.id)),
   }), [projectCanvases])
   const openCanvasTabs = useMemo(() => canvasTabs.filter((tab) => !tab.closed), [canvasTabs])
-  const autosaveInput = useMemo<ProjectAutosaveInput | null>(() => activeProject ? ({
+  const autosaveInput = useMemo<ProjectSaveInput | null>(() => activeProject ? ({
     project: activeProject,
     files,
     canvases: projectCanvases,
     activeCanvasId: activeCanvasTabId,
+    energySettings: { baselineNodeId: energyDisplayOptions.baselineNodeId, energySource: energyDisplayOptions.energySource },
     lifecycleGeneration: projectLifecycleGenerationRef.current.get(activeProject.id) ?? 0,
-  }) : null, [activeCanvasTabId, activeProject, files, projectCanvases])
+  }) : null, [activeCanvasTabId, activeProject, files, projectCanvases, energyDisplayOptions.baselineNodeId, energyDisplayOptions.energySource])
+  const documentInputs = useMemo(() => projects.flatMap((project) => {
+    if (project.id === activeProjectId) return autosaveInput ? [autosaveInput] : []
+    const snapshot = projectWorkspaces[project.id]
+    return snapshot ? [projectSaveInput(project, snapshot, projectLifecycleGenerationRef.current.get(project.id) ?? 0)] : []
+  }), [activeProjectId, autosaveInput, projectWorkspaces, projects])
+  const saving = useProjectSaving({
+    inputs: documentInputs,
+    autosaveEnabled: desktopPreferences.autosaveEnabled,
+    imports: autosaveImportDepthRef.current,
+    onSaved: (input, result) => {
+      rememberProjectDirectory(input.project.id, result.projectDirectory)
+      const saved = result.content ? parseProjectPackage(result.content) : null
+      if (!saved) return
+      if (activeProjectIdRef.current === input.project.id) {
+        setFiles((current) => sourceFilesWithSavedMetadata(current, saved.files, input.files))
+      } else {
+        setProjectWorkspaces((current) => {
+          const workspace = current[input.project.id]
+          if (!workspace) return current
+          return { ...current, [input.project.id]: { ...workspace, files: sourceFilesWithSavedMetadata(workspace.files, saved.files, input.files) } }
+        })
+      }
+    },
+    onValidation: (projectId, validation) => {
+      if (activeProjectIdRef.current === projectId) setProjectValidation(validation)
+    },
+  })
+  savingRef.current = saving
+  const candidateReviewBlocked = Boolean(settingsOpen || importIssueDialog || structurePreviewNode || structureEditorNode || saving.confirmation)
+  const appModalOpen = candidateReviewBlocked || Boolean(candidateReview)
   const nodeMap = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
   const activeProjectLabel = activeProject?.label ?? "Untitled Study"
   const activeCanvasLabel = canvasTabs.find((tab) => tab.id === activeCanvasTabId)?.label ?? activeProjectLabel
@@ -1873,7 +1883,7 @@ export function App() {
       now: Date.now(),
     })
     const desktopApi = window.rxncanvasDesktop
-    if (!desktopApi?.createProjectFolder) {
+    if (!desktopApi?.createProject) {
       applyProjectTransition(transition)
       return true
     }
@@ -1886,7 +1896,7 @@ export function App() {
       activeCanvasId: emptySnapshot.activeCanvasId,
     }, "desktop")
 
-    return desktopApi.createProjectFolder({
+    return desktopApi.createProject({
       projectLabel: transition.project.label,
       defaultName: serialized.defaultName,
       content: serialized.content,
@@ -1916,7 +1926,7 @@ export function App() {
       applyProjectTransition(restored)
       return true
     }).catch((error: unknown) => {
-      setProjectValidation(projectFolderCreationFailureValidation(error))
+      setProjectValidation(projectCreationFailureValidation(error))
       return false
     })
   }, [activeProjectId, applyProjectTransition, currentProjectWorkspaceSnapshot, projectWorkspaces, projects, rememberProjectDirectory])
@@ -1932,8 +1942,9 @@ export function App() {
     if (transition) applyProjectTransition(transition)
   }, [activeProjectId, applyProjectTransition, currentProjectWorkspaceSnapshot, projectWorkspaces])
 
-  const deleteProject = useCallback((projectId: string) => {
+  const deleteProject = useCallback(async (projectId: string) => {
     if (projectForgetInFlightRef.current.has(projectId)) return
+    if (!await savingRef.current?.guardProjects([projectId])) return
     const project = projects.find((item) => item.id === projectId)
     const projectDirectory = projectDirectoriesRef.current[projectId] ?? null
     const applyRemoval = () => {
@@ -1951,8 +1962,7 @@ export function App() {
         currentSnapshot: latestState.activeSnapshot,
         emptyViewport: defaultCanvasViewport(canvasRef.current),
       })
-      autosaveQueueRef.current.delete(projectId)
-      autosaveKeysRef.current.delete(projectId)
+      savingRef.current?.forget(projectId)
       projectLifecycleGenerationRef.current.set(
         projectId,
         (projectLifecycleGenerationRef.current.get(projectId) ?? 0) + 1,
@@ -1982,6 +1992,7 @@ export function App() {
         applyRemoval()
         return
       }
+      savingRef.current?.cancelClose(projectId)
       setProjectValidation(projectForgetFailureValidation(project?.label ?? projectId))
     }).finally(() => {
       projectForgetInFlightRef.current.delete(projectId)
@@ -2116,7 +2127,6 @@ export function App() {
       for (const batcher of desktopImportFrameBatchersRef.current) batcher.cancel()
       desktopImportFrameBatchersRef.current.clear()
       autosaveImportDepthRef.current.clear()
-      autosaveQueueRef.current.clear()
     }
   }, [])
 
@@ -2246,6 +2256,7 @@ export function App() {
           parsedFile,
           replacementTarget,
         )
+        if (!desktopApi && rawFiles[index]) rememberBrowserProjectSource(projectId, resolvedFile.id, rawFiles[index])
         if (frameBatcher) {
           frameBatcher.enqueue(resolvedFile, index)
           return
@@ -2602,6 +2613,16 @@ export function App() {
       activeProjectId,
       activeSnapshot: currentProjectWorkspaceSnapshot(),
     }
+    const openedId = options?.alreadyOpen ? parseProjectPackage(content)?.project.id : null
+    if (openedId && restoreState.projects.some((project) => project.id === openedId)) {
+      const existing = openProjectAction({
+        workspaces: restoreState.workspaces, activeProjectId: restoreState.activeProjectId,
+        targetProjectId: openedId, currentSnapshot: restoreState.activeSnapshot,
+        emptyViewport: defaultCanvasViewport(canvasRef.current),
+      })
+      if (existing) applyProjectTransition(existing)
+      return
+    }
     const transition = projectPackageRestoreTransitionFromContent({
       content,
       validation,
@@ -2615,6 +2636,7 @@ export function App() {
       return
     }
     rememberProjectDirectory(transition.activeProjectId, options?.projectDirectory)
+    savingRef.current?.markOpened(projectSaveInput(transition.projects.find((project) => project.id === transition.activeProjectId)!, transition.activeSnapshot, projectLifecycleGenerationRef.current.get(transition.activeProjectId) ?? 0), options?.filePath)
     projectRestoreStateRef.current = {
       projects: transition.projects,
       workspaces: transition.workspaces,
@@ -2651,6 +2673,7 @@ export function App() {
       if (!transition.ok) continue
 
       rememberProjectDirectory(transition.activeProjectId, payload.projectDirectory)
+      savingRef.current?.markOpened(projectSaveInput(transition.projects.find((project) => project.id === transition.activeProjectId)!, transition.activeSnapshot, projectLifecycleGenerationRef.current.get(transition.activeProjectId) ?? 0), payload.filePath)
       restoreState = {
         projects: transition.projects,
         workspaces: transition.workspaces,
@@ -2689,9 +2712,9 @@ export function App() {
       return
     }
     try {
-      restoreProjectPackage(await file.text(), null)
-    } catch {
-      setProjectValidation(invalidProjectPackageValidation())
+      restoreProjectPackage(await openBrowserProjectArchive(file), null, { filePath: file.name })
+    } catch (error) {
+      setProjectValidation({ valid: false, summary: {}, issues: [{ severity: "error", code: "project_open_failed", message: error instanceof Error ? error.message : String(error) }] })
     }
   }, [restoreProjectPackage])
 
@@ -2703,151 +2726,32 @@ export function App() {
     })
   }, [restoreProjectPackage])
 
-  const saveProjectPackage = useCallback(async () => {
-    if (!activeProject) return
-    const result = await saveProjectPackageToRuntime({
-      desktopApi: window.rxncanvasDesktop,
-      project: activeProject,
-      files,
-      canvases: projectCanvases,
-      activeCanvasId: activeCanvasTabId,
-      setProjectValidation,
-    })
-    rememberProjectDirectory(activeProject.id, result?.projectDirectory)
-  }, [activeCanvasTabId, activeProject, files, projectCanvases, rememberProjectDirectory])
-
-  const runAutosaveProject = useCallback(async (requestedInput?: ProjectAutosaveInput) => {
-    const desktopApi = window.rxncanvasDesktop
-    const requested = requestedInput ?? autosaveInputRef.current
-    if (!desktopApi?.autosaveProjectPackage || !requested) return
-
-    const latestState = projectRestoreStateRef.current
-    const project = latestState?.projects.find((item) => item.id === requested.project.id)
-    const snapshot = latestState?.activeProjectId === requested.project.id
-      ? latestState.activeSnapshot
-      : latestState?.workspaces[requested.project.id]
-    if (!project || !snapshot) return
-    const input: ProjectAutosaveInput = {
-      ...requested,
-      project,
-      files: snapshot.files,
-      canvases: snapshot.canvases,
-      activeCanvasId: snapshot.activeCanvasId,
-    }
-
-    const autosaveKey = projectAutosaveKey(input)
-    const lifecycleGeneration = input.lifecycleGeneration
-    if ((projectLifecycleGenerationRef.current.get(input.project.id) ?? 0) !== lifecycleGeneration) {
-      autosaveQueueRef.current.delete(input.project.id)
-      return
-    }
-    if ((autosaveImportDepthRef.current.get(input.project.id) ?? 0) > 0) {
-      autosaveQueueRef.current.delete(input.project.id)
-      autosaveQueueRef.current.set(input.project.id, input)
-      return
-    }
-    if (autosaveKey === autosaveKeysRef.current.get(input.project.id)) {
-      autosaveQueueRef.current.delete(input.project.id)
-      return
-    }
-    if (autosaveInFlightRef.current) {
-      autosaveQueueRef.current.delete(input.project.id)
-      autosaveQueueRef.current.set(input.project.id, input)
-      return
-    }
-
-    autosaveInFlightRef.current = true
-    autosaveKeysRef.current.set(input.project.id, autosaveKey)
-    try {
-      let responseValidation: ProjectValidationPayload | null | undefined
-      const result = await autosaveProjectPackageToRuntime({
-        desktopApi,
-        ...input,
-        setProjectValidation: (validation) => {
-          responseValidation = validation
-        },
-      })
-      if ((projectLifecycleGenerationRef.current.get(input.project.id) ?? 0) !== lifecycleGeneration) return
-      rememberProjectDirectory(input.project.id, result?.projectDirectory)
-      if (activeProjectIdRef.current === input.project.id) {
-        if (responseValidation !== undefined) setProjectValidation(responseValidation)
-      }
-      if (result?.content && activeProjectIdRef.current === input.project.id) {
-        setFiles((current) => sourceFilesWithAutosavedMetadata(current, result.content ?? "", input.files))
-      } else if (result?.content) {
-        setProjectWorkspaces((current) => {
-          const workspace = current[input.project.id]
-          if (!workspace) return current
-          const nextFiles = sourceFilesWithAutosavedMetadata(workspace.files, result.content ?? "", input.files)
-          if (nextFiles === workspace.files) return current
-          return {
-            ...current,
-            [input.project.id]: {
-              ...workspace,
-              files: nextFiles,
-            },
-          }
-        })
-      }
-    } catch (error) {
-      if ((projectLifecycleGenerationRef.current.get(input.project.id) ?? 0) === lifecycleGeneration) {
-        autosaveKeysRef.current.delete(input.project.id)
-      }
-      if ((projectLifecycleGenerationRef.current.get(input.project.id) ?? 0) === lifecycleGeneration
-        && activeProjectIdRef.current === input.project.id) {
-        setProjectValidation(projectAutosaveFailureValidation(error))
-      }
-    } finally {
-      autosaveInFlightRef.current = false
-      const nextQueued = autosaveQueueRef.current.entries().next().value as [string, ProjectAutosaveInput] | undefined
-      if (nextQueued) {
-        autosaveQueueRef.current.delete(nextQueued[0])
-        void runAutosaveProject(nextQueued[1])
-      }
-    }
-  }, [rememberProjectDirectory])
-
-  autosaveRunnerRef.current = runAutosaveProject
-
-  useEffect(() => {
-    const previousInput = autosaveInputRef.current
-    if (autosaveHydratedRef.current && previousInput && previousInput.project.id !== autosaveInput?.project.id) {
-      void runAutosaveProject(previousInput)
-    }
-    autosaveInputRef.current = autosaveInput
-    if (autosaveInput && autosaveQueueRef.current.has(autosaveInput.project.id)) {
-      if (autosaveKeysRef.current.get(autosaveInput.project.id) === projectAutosaveKey(autosaveInput)) {
-        autosaveQueueRef.current.delete(autosaveInput.project.id)
-        return
-      }
-      autosaveQueueRef.current.delete(autosaveInput.project.id)
-      autosaveQueueRef.current.set(autosaveInput.project.id, autosaveInput)
-    }
-  }, [autosaveInput, runAutosaveProject])
-
-  useEffect(() => {
-    if (!window.rxncanvasDesktop?.autosaveProjectPackage || !autosaveInput) return
-    if (startupRestorePending) return
-
-    if (!autosaveHydratedRef.current) {
-      autosaveHydratedRef.current = true
-      autosaveKeysRef.current.set(autosaveInput.project.id, projectAutosaveKey(autosaveInput))
-      return
-    }
-    if (dragState) return
-
-    const timer = window.setTimeout(() => {
-      void runAutosaveProject(autosaveInput)
-    }, 900)
-    return () => window.clearTimeout(timer)
-  }, [autosaveInput, dragState, runAutosaveProject, startupRestorePending])
+  const saveProjectPackage = useCallback(() => {
+    void savingRef.current?.save(activeProjectIdRef.current)
+  }, [])
+  const saveProjectAs = useCallback(() => {
+    void savingRef.current?.save(activeProjectIdRef.current, { saveAs: true })
+  }, [])
 
   useEffect(() => subscribeProjectPackageRuntimeMenus({
     desktopApi: window.rxncanvasDesktop,
     openProjectPackage,
     saveProjectPackage,
+    saveProjectAs,
     restoreProjectPackage,
-  }), [openProjectPackage, restoreProjectPackage, saveProjectPackage])
+  }), [openProjectPackage, restoreProjectPackage, saveProjectPackage, saveProjectAs])
+
+  useEffect(() => {
+    const handleSaveKey = (event: globalThis.KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return
+      event.preventDefault()
+      if (document.querySelector('[aria-modal="true"]')) return
+      if (event.shiftKey) saveProjectAs()
+      else saveProjectPackage()
+    }
+    window.addEventListener("keydown", handleSaveKey)
+    return () => window.removeEventListener("keydown", handleSaveKey)
+  }, [saveProjectAs, saveProjectPackage])
 
   useEffect(() => restoreStartupProjectFromRuntime({
     desktopApi: window.rxncanvasDesktop,
@@ -3356,11 +3260,14 @@ export function App() {
     { id: "auto-layout", label: "Auto Layout", group: "View", shortcut: "A", run: applyAutoLayout, enabled: nodes.length > 0 },
     { id: "toggle-projects", label: leftSidebarOpen ? "Hide Project Sidebar" : "Show Project Sidebar", group: "View", run: () => setLeftSidebarOpen((current) => !current) },
     { id: "toggle-inspector", label: rightSidebarOpen ? "Hide Inspector" : "Show Inspector", group: "View", run: () => setRightSidebarOpen((current) => !current) },
-    { id: "import", label: "Import Calculation Files", group: "Project", shortcut: "⌘O", run: () => importInputRef.current?.click() },
+    { id: "save", label: "Save Project", group: "Project", shortcut: "⌘S", run: saveProjectPackage },
+    { id: "save-as", label: "Save Project As…", group: "Project", shortcut: "⇧⌘S", run: saveProjectAs },
+    { id: "open-project", label: "Open Project…", group: "Project", shortcut: "⌘O", run: () => void openProjectPackage() },
+    { id: "import", label: "Import Calculation Files", group: "Project", shortcut: "⇧⌘I", run: () => openImportPicker() },
     { id: "settings", label: "Open Settings", group: "Project", run: () => openSettings() },
     { id: "undo", label: "Undo Canvas Edit", group: "Edit", shortcut: "⌘Z", run: undoEdit, enabled: historyPast.length > 0 },
     { id: "redo", label: "Redo Canvas Edit", group: "Edit", shortcut: "⇧⌘Z", run: redoEdit, enabled: historyFuture.length > 0 },
-  ] satisfies WorkbenchCommand[]).filter((command) => activeProject || command.id === "settings"), [activeProject, applyAutoLayout, fitCanvasViewport, historyFuture.length, historyPast.length, leftSidebarOpen, nodes.length, openImagePicker, openSettings, redoEdit, rightSidebarOpen, tableDrawerOpen, undoEdit])
+  ] satisfies WorkbenchCommand[]).filter((command) => activeProject || command.id === "settings"), [activeProject, applyAutoLayout, fitCanvasViewport, historyFuture.length, historyPast.length, leftSidebarOpen, nodes.length, openImagePicker, openSettings, redoEdit, rightSidebarOpen, tableDrawerOpen, undoEdit, saveProjectPackage, saveProjectAs, openProjectPackage, openImportPicker])
 
   useEffect(() => {
     if (appModalOpen) setCommandPaletteOpen(false)
@@ -3439,7 +3346,7 @@ export function App() {
         ref={projectInputRef}
         className="visually-hidden"
         type="file"
-        accept=".rxncanvas,.json,.rxncanvas.json,application/json"
+        accept=".rxncanvas,application/zip"
         onChange={handleProjectInputChange}
         aria-label="Open project package"
       />
@@ -3471,6 +3378,11 @@ export function App() {
           onCloseTab={closeCanvasTab}
         /> : <span className="welcome-window-title">RxnCanvas</span>}
         <div className="window-toolbar-actions" aria-label="Window actions">
+          <button type="button" className={`window-toolbar-button${saving.isDirty(activeProjectId) ? " is-unsaved" : ""}`}
+            aria-label="Save project" title={saving.savingIds.includes(activeProjectId) ? "Saving…" : saving.isDirty(activeProjectId) ? "Save project — unsaved changes (⌘/Ctrl+S)" : "Save project (⌘/Ctrl+S)"}
+            disabled={!activeProject || saving.savingIds.includes(activeProjectId)} onClick={saveProjectPackage}>
+            <Save size={16} />
+          </button>
           <button
             type="button"
             className="window-toolbar-button"
@@ -3506,10 +3418,21 @@ export function App() {
         </div>
       </header>
 
+      {saving.confirmation ? <UnsavedChangesDialog label={saving.confirmation.label} onChoose={saving.choose} /> : null}
       {settingsOpen ? (
         <SettingsPanel
           preferences={desktopPreferences}
           desktopAvailable={Boolean(window.rxncanvasDesktop?.getPreferences)}
+          onAutosaveChange={(enabled) => {
+            setDesktopPreferences((current) => ({ ...current, autosaveEnabled: enabled }))
+            void window.rxncanvasDesktop?.setPreferences?.({ autosaveEnabled: enabled }).catch((error: unknown) => {
+              setDesktopPreferences((current) => ({ ...current, autosaveEnabled: !enabled }))
+              setProjectValidation({ valid: false, summary: {}, issues: [{
+                severity: "error", code: "preference_save_failed",
+                message: `Could not update autosave: ${error instanceof Error ? error.message : String(error)}`,
+              }] })
+            })
+          }}
           onAppearanceChange={setAppearancePreference}
           onEnergyUnitChange={setEnergyOutputUnit}
           onChooseOpener={chooseSourceOpener}
@@ -3843,105 +3766,11 @@ function ImportIssueDialog({ issue, onClose }: { issue: ImportIssueDialogState; 
   )
 }
 
-function projectAutosaveKey(input: ProjectAutosaveInput): string {
-  return JSON.stringify({
-    project: input.project,
-    files: input.files.map(sourceFileAutosaveSignature),
-    canvases: input.canvases.map(canvasAutosaveSignature),
-    activeCanvasId: input.activeCanvasId,
-  })
-}
-
-function sourceFileAutosaveSignature(file: SourceFile) {
-  const parse = file.parse
+function projectSaveInput(project: ProjectSummary, snapshot: ProjectWorkspaceSnapshot, lifecycleGeneration: number): ProjectSaveInput {
   return {
-    id: file.id,
-    name: file.name,
-    kind: file.kind,
-    size: file.size,
-    status: file.status,
-    previewLength: file.preview.length,
-    previewHead: file.preview.slice(0, 96),
-    previewTail: file.preview.slice(-96),
-    sourcePath: file.sourcePath,
-    storedPath: file.storedPath,
-    checksum: file.checksum,
-    parseChecksum: file.parseChecksum,
-    parse: parse ? {
-      parserId: parse.parserId,
-      parserVersion: parse.parserVersion,
-      parsed: parse.parsed,
-      objectCount: parse.objectCount,
-      parseScope: parse.parseScope,
-      confidence: parse.confidence,
-      sourceKind: parse.sourceKind,
-      terminationStatus: parse.terminationStatus,
-      primaryModeDisplacements: parse.coordinatePreview?.vibrationModes?.[0]?.displacements.length ?? 0,
-      warnings: parse.warnings.map((warning) => `${warning.code}:${warning.target ?? ""}`),
-      candidates: parse.candidates.map((candidate) => ({
-        candidateId: candidate.candidateId,
-        objectIndex: candidate.objectIndex,
-        label: candidate.label,
-        formula: candidate.formula,
-        roleHint: candidate.roleHint,
-        atoms: candidate.coordinatePreview?.atomCount ?? 0,
-        modes: candidate.coordinatePreview?.vibrationModes?.length ?? 0,
-        primaryModeDisplacements: candidate.coordinatePreview?.vibrationModes?.[0]?.displacements.length ?? 0,
-      })),
-    } : null,
-  }
-}
-
-function canvasAutosaveSignature(canvas: ProjectAutosaveInput["canvases"][number]) {
-  return {
-    id: canvas.id,
-    label: canvas.label,
-    nodes: canvas.nodes.map((node) => ({
-      id: node.id,
-      label: node.label,
-      formula: node.formula,
-      kind: node.kind,
-      coefficient: node.coefficient,
-      method: node.method,
-      solvent: node.solvent,
-      energyGas: node.energyGas,
-      energySolution: node.energySolution,
-      energyUnit: node.energyUnit,
-      sourceStatus: node.sourceStatus,
-      sourceFileId: node.sourceFileId,
-      sourceCandidateId: node.sourceCandidateId,
-      sourceObjectIndex: node.sourceObjectIndex,
-      parserId: node.parserId,
-      parserVersion: node.parserVersion,
-      roleHint: node.roleHint,
-      charge: node.charge,
-      spinMultiplicity: node.spinMultiplicity,
-      energyTable: node.energyTable,
-      corrections: node.corrections,
-      manualStructureKet: node.manualStructureKet,
-      manualStructureMolfile: node.manualStructureMolfile,
-      manualStructureCdxml: node.manualStructureCdxml,
-      position: node.position,
-      size: node.size,
-    })),
-    edges: canvas.edges,
-    barriers: canvas.barriers,
-    annotations: (canvas.annotations ?? []).map((annotation) => annotation.type === "image"
-      ? {
-          id: annotation.id,
-          type: annotation.type,
-          position: annotation.position,
-          width: annotation.width,
-          height: annotation.height,
-          name: annotation.name,
-          dataUrlLength: annotation.dataUrl.length,
-        }
-      : annotation,
-    ),
-    viewport: canvas.viewport,
-    selectedNodeIds: canvas.selectedNodeIds,
-    selectedEdgeIds: canvas.selectedEdgeIds,
-    selectedBarrierIds: canvas.selectedBarrierIds,
+    project, files: snapshot.files, canvases: snapshot.canvases, activeCanvasId: snapshot.activeCanvasId,
+    energySettings: { baselineNodeId: snapshot.energyDisplayOptions.baselineNodeId, energySource: snapshot.energyDisplayOptions.energySource },
+    lifecycleGeneration,
   }
 }
 
@@ -4010,99 +3839,14 @@ function desktopImportParseRejectionWarning(file: ImportSourceFile): { code: str
   return undefined
 }
 
-function sourceFilesWithAutosavedMetadata(files: SourceFile[], savedContent: string, submittedFiles: SourceFile[]): SourceFile[] {
-  const savedPackage = parseProjectPackage(savedContent)
-  if (!savedPackage) return files
-  const savedFiles = new Map(savedPackage.files.map((file) => [file.id, file]))
-  const submittedById = new Map(submittedFiles.map((file) => [file.id, file]))
-  let changed = false
-  const nextFiles = files.map((file) => {
-    const savedFile = savedFiles.get(file.id)
-    const submittedFile = submittedById.get(file.id)
-    if (!savedFile || !submittedFile || !sourceFileMetadataMatches(file, submittedFile)) return file
-    const nextFile: SourceFile = {
-      ...file,
-      size: savedFile.size,
-      preview: savedFile.preview,
-      storedPath: savedFile.storedPath,
-      checksum: savedFile.checksum,
-      parseChecksum: file.parseChecksum ?? savedFile.parseChecksum,
-      sourcePath: savedFile.sourcePath,
-    }
-    if (!sourceFileMetadataMatches(file, nextFile)) changed = true
-    return nextFile
-  })
-  return changed ? nextFiles : files
-}
-
-function sourceFileMetadataMatches(left: SourceFile, right: SourceFile): boolean {
-  return left.size === right.size
-    && left.status === right.status
-    && left.preview === right.preview
-    && left.storedPath === right.storedPath
-    && left.checksum === right.checksum
-    && left.parseChecksum === right.parseChecksum
-    && left.sourcePath === right.sourcePath
-    && sourceParseAutosaveSignatureMatches(left.parse, right.parse)
-}
-
-function sourceParseAutosaveSignatureMatches(left: SourceParseResult | undefined, right: SourceParseResult | undefined): boolean {
-  if (!left || !right) return left === right
-  if (left.parserId !== right.parserId
-    || left.parserVersion !== right.parserVersion
-    || left.parsed !== right.parsed
-    || left.objectCount !== right.objectCount
-    || left.parseScope !== right.parseScope
-    || left.confidence !== right.confidence
-    || left.sourceKind !== right.sourceKind
-    || left.terminationStatus !== right.terminationStatus
-    || (left.coordinatePreview?.vibrationModes?.[0]?.displacements.length ?? 0) !== (right.coordinatePreview?.vibrationModes?.[0]?.displacements.length ?? 0)
-    || left.warnings.length !== right.warnings.length
-    || left.candidates.length !== right.candidates.length) {
-    return false
-  }
-  for (let index = 0; index < left.warnings.length; index += 1) {
-    const leftWarning = left.warnings[index]
-    const rightWarning = right.warnings[index]
-    if (leftWarning.code !== rightWarning.code || leftWarning.target !== rightWarning.target) return false
-  }
-  for (let index = 0; index < left.candidates.length; index += 1) {
-    const leftCandidate = left.candidates[index]
-    const rightCandidate = right.candidates[index]
-    if (leftCandidate.candidateId !== rightCandidate.candidateId
-      || leftCandidate.objectIndex !== rightCandidate.objectIndex
-      || leftCandidate.label !== rightCandidate.label
-      || leftCandidate.formula !== rightCandidate.formula
-      || leftCandidate.roleHint !== rightCandidate.roleHint
-      || (leftCandidate.coordinatePreview?.atomCount ?? 0) !== (rightCandidate.coordinatePreview?.atomCount ?? 0)
-      || (leftCandidate.coordinatePreview?.vibrationModes?.length ?? 0) !== (rightCandidate.coordinatePreview?.vibrationModes?.length ?? 0)
-      || (leftCandidate.coordinatePreview?.vibrationModes?.[0]?.displacements.length ?? 0) !== (rightCandidate.coordinatePreview?.vibrationModes?.[0]?.displacements.length ?? 0)) {
-      return false
-    }
-  }
-  return true
-}
-
-function projectAutosaveFailureValidation(error: unknown): ProjectValidationPayload {
+function projectCreationFailureValidation(error: unknown): ProjectValidationPayload {
   return {
     valid: false,
     summary: {},
     issues: [{
       severity: "error",
-      code: "project_autosave_failed",
-      message: `Project autosave failed: ${error instanceof Error ? error.message : String(error)}`,
-    }],
-  }
-}
-
-function projectFolderCreationFailureValidation(error: unknown): ProjectValidationPayload {
-  return {
-    valid: false,
-    summary: {},
-    issues: [{
-      severity: "error",
-      code: "project_folder_create_failed",
-      message: `Project folder creation failed: ${error instanceof Error ? error.message : String(error)}`,
+      code: "project_create_failed",
+      message: `Could not create project: ${error instanceof Error ? error.message : String(error)}`,
     }],
   }
 }

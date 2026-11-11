@@ -1,6 +1,7 @@
 const { spawn } = require("node:child_process")
 const { setTimeout: delay } = require("node:timers/promises")
 const { chromium } = require("playwright")
+const { strToU8, zipSync } = require("fflate")
 
 const port = Number(process.env.RXNCANVAS_PERF_E2E_PORT || 5175)
 const baseUrl = `http://127.0.0.1:${port}/`
@@ -75,8 +76,13 @@ async function main() {
           }],
           activeCanvasId: "canvas-1", savedAt: "2026-11-09T00:00:00.000Z",
         }
+        const projectContent = JSON.stringify(fixture)
+        const projectArchive = zipSync({
+          ".rxncanvas/project.json": strToU8(projectContent),
+          ".rxncanvas/manifest.json": strToU8(JSON.stringify({ schemaVersion: 1, projectId: "perf", files: [] })),
+        })
         await page.getByLabel("Open project package", { exact: true }).setInputFiles({
-          name: "perf.rxncanvas.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(fixture)),
+          name: "perf.rxncanvas", mimeType: "application/zip", buffer: Buffer.from(projectArchive),
         })
         await page.getByRole("button", { name: "Node Drag target", exact: true }).waitFor()
         if (await page.locator(".reaction-node").count() !== 56) throw new Error("Dense fixture did not load.")

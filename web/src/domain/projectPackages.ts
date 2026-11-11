@@ -170,12 +170,18 @@ export type RxnCanvasProjectPackage = {
   files: SourceFile[]
   canvases?: RxnCanvasProjectCanvas[]
   activeCanvasId?: string
+  energySettings?: ProjectEnergySettings
   nodes?: FlowNode[]
   edges?: FlowEdge[]
   barriers?: FlowBarrier[]
   viewport?: CanvasViewport
   importLedger: ImportLedger
   savedAt: string
+}
+
+export type ProjectEnergySettings = {
+  baselineNodeId: string | null
+  energySource: "solution" | "gas"
 }
 
 type BuildProjectPackageLegacyOptions = {
@@ -185,6 +191,7 @@ type BuildProjectPackageLegacyOptions = {
 
 type BuildProjectPackageCanvasOptions = {
   activeCanvasId: string
+  energySettings?: ProjectEnergySettings
   savedAt?: string
 }
 
@@ -251,6 +258,7 @@ export function buildProjectPackage(
     files: persistedFiles,
     canvases: normalizedCanvases,
     activeCanvasId: resolveActiveCanvasId(activeCanvasId, normalizedCanvases),
+    energySettings: normalizeProjectEnergySettings(typeof resolvedOptions === "object" && "energySettings" in resolvedOptions ? resolvedOptions.energySettings : undefined),
     nodes: activeCanvas.nodes,
     edges: activeCanvas.edges,
     barriers: activeCanvas.barriers,
@@ -291,6 +299,7 @@ export function parseProjectPackage(content: string): RxnCanvasProjectPackage | 
       files,
       canvases,
       activeCanvasId,
+      energySettings: normalizeProjectEnergySettings(value.energySettings),
       nodes: activeCanvas.nodes,
       edges: activeCanvas.edges,
       barriers: activeCanvas.barriers,
@@ -300,6 +309,14 @@ export function parseProjectPackage(content: string): RxnCanvasProjectPackage | 
     }
   } catch {
     return null
+  }
+}
+
+function normalizeProjectEnergySettings(value: unknown): ProjectEnergySettings {
+  const settings = isObject(value) ? value : {}
+  return {
+    baselineNodeId: typeof settings.baselineNodeId === "string" ? settings.baselineNodeId : null,
+    energySource: settings.energySource === "gas" ? "gas" : "solution",
   }
 }
 

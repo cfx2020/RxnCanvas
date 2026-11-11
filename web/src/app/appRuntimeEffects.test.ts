@@ -19,7 +19,6 @@ function desktopApi(overrides: Partial<RxnCanvasDesktopApi> = {}): RxnCanvasDesk
     platform: "darwin",
     chooseFiles: vi.fn(),
     getEngineStatus: vi.fn(async () => ({ ok: true, data: { status: "ready", engineVersion: "test", capabilities: [] } }) as DesktopEngineStatus),
-    saveJsonSnapshot: vi.fn(),
     saveReportArtifact: vi.fn(),
     openProjectPackage: vi.fn(async () => ({ canceled: false, content: "{}", validation: null })),
     saveProjectPackage: vi.fn(async () => ({ canceled: false, validation: null })),
@@ -63,6 +62,8 @@ describe("appRuntimeEffects", () => {
     expect(api.openProjectPackage).toHaveBeenCalledTimes(1)
     expect(restoreProjectPackage).toHaveBeenCalledWith("{}", null, {
       projectDirectory: undefined,
+      filePath: undefined,
+      alreadyOpen: undefined,
     })
   })
 
@@ -79,6 +80,8 @@ describe("appRuntimeEffects", () => {
     await openProjectPackageFromRuntime({ desktopApi: api, projectInput: null, restoreProjectPackage })
     expect(restoreProjectPackage).toHaveBeenCalledWith("{}", null, {
       projectDirectory: "/tmp/ir.rxncanvas",
+      filePath: undefined,
+      alreadyOpen: undefined,
     })
   })
 
@@ -94,7 +97,7 @@ describe("appRuntimeEffects", () => {
       setProjectValidation,
     })
     expect(api.saveProjectPackage).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(api.saveProjectPackage).mock.calls[0]?.[0].defaultName).toBe("project.rxncanvas.zip")
+    expect(vi.mocked(api.saveProjectPackage).mock.calls[0]?.[0].defaultName).toBe("project.rxncanvas")
     expect(setProjectValidation).toHaveBeenCalledWith(null)
   })
 
@@ -168,6 +171,8 @@ describe("appRuntimeEffects", () => {
 
     expect(restoreProjectPackage).toHaveBeenCalledWith("{\"packageKind\":\"rxncanvas-project\"}", null, {
       projectDirectory: "/tmp/recent.rxncanvas",
+      filePath: undefined,
+      alreadyOpen: undefined,
     })
   })
 

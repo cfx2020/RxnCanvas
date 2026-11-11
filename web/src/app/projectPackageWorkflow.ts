@@ -1,9 +1,9 @@
 import {
   buildProjectPackage,
-  normalizeProjectFilesForPersistence,
   parseProjectPackage,
   safeProjectFileStem,
   type ProjectSummary,
+  type ProjectEnergySettings,
   type RxnCanvasProjectCanvas,
   type SourceFile,
 } from "../domain/projectPackages"
@@ -33,6 +33,7 @@ export type ProjectPackageSerializationInput = {
   files: SourceFile[]
   canvases: RxnCanvasProjectCanvas[]
   activeCanvasId: string
+  energySettings?: ProjectEnergySettings
 }
 
 export type SerializedProjectPackage = {
@@ -43,12 +44,6 @@ export type SerializedProjectPackage = {
 export type ProjectPackageOpenRuntimeTransition = {
   shouldOpenDesktop: boolean
   shouldOpenBrowserPicker: boolean
-}
-
-export type ProjectPackageSaveRuntimeTransition = {
-  runtime: ProjectPackageRuntime
-  shouldSaveDesktop: boolean
-  shouldDownloadBrowser: boolean
 }
 
 export type ProjectPackageRestoreResult =
@@ -82,7 +77,7 @@ export function serializeProjectPackage(
     input.project,
     input.files,
     input.canvases,
-    { activeCanvasId: input.activeCanvasId },
+    { activeCanvasId: input.activeCanvasId, energySettings: input.energySettings },
   )
   return {
     defaultName: projectPackageDefaultName(input.project.label, runtime),
@@ -90,30 +85,14 @@ export function serializeProjectPackage(
   }
 }
 
-export function projectPackageFilesForPersistence(files: SourceFile[]): SourceFile[] {
-  return normalizeProjectFilesForPersistence(files)
-}
-
-export function projectPackageDefaultName(projectLabel: string, runtime: ProjectPackageRuntime): string {
-  return `${safeProjectFileStem(projectLabel)}${runtime === "desktop" ? ".rxncanvas" : ".rxncanvas.json"}`
-}
-
-export function projectPackageArchiveDefaultName(projectLabel: string): string {
-  return `${safeProjectFileStem(projectLabel)}.rxncanvas.zip`
+export function projectPackageDefaultName(projectLabel: string, _runtime: ProjectPackageRuntime): string {
+  return `${safeProjectFileStem(projectLabel)}.rxncanvas`
 }
 
 export function projectPackageOpenRuntimeTransition(hasDesktopOpen: boolean): ProjectPackageOpenRuntimeTransition {
   return {
     shouldOpenDesktop: hasDesktopOpen,
     shouldOpenBrowserPicker: !hasDesktopOpen,
-  }
-}
-
-export function projectPackageSaveRuntimeTransition(hasDesktopSave: boolean): ProjectPackageSaveRuntimeTransition {
-  return {
-    runtime: hasDesktopSave ? "desktop" : "browser",
-    shouldSaveDesktop: hasDesktopSave,
-    shouldDownloadBrowser: !hasDesktopSave,
   }
 }
 

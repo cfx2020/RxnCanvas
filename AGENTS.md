@@ -62,7 +62,7 @@
 ## 当前实现与文档入口
 
 - 工作台：React + TypeScript + Vite + npm；macOS/Windows：Electron；解析：Python+cclib。浏览器开发服务与桌面端使用同一 Python 引擎。
-- 项目主格式：工作区文件夹内 `.rxncanvas/project.json`、`.rxncanvas/manifest.json`、`sources/`、`exports/`；支持 `.rxncanvas.zip` 导入导出。
+- 项目主格式：`.rxncanvas` 单文件 ZIP 文档，包含可读的 `.rxncanvas/project.json`、manifest 与原始 `sources/` 文件；桌面编辑使用临时工作区，浏览器手动保存下载完整文档。
 - 导出：renderer 生成 PNG/CDXML/XLSX，CDXML 包含 Ketcher 结构片段和项目组合逻辑。
 - 支持格式与可信边界：`docs/user/supported-import-formats.md`。
 - 架构：`.codestable/architecture/ARCHITECTURE.md`；发布验证：`docs/dev/desktop-rebuild-verification.md`。

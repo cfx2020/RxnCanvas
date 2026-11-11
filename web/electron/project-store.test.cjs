@@ -310,7 +310,7 @@ test("archive destination requests commit in order across different projects", a
     saveProjectContent(projectB, JSON.stringify(packageB)),
   ])
   const archiveBasePath = path.join(tempDirectory, "shared-export")
-  const archivePath = `${archiveBasePath}.rxncanvas.zip`
+  const archivePath = archiveBasePath
   const releaseDestination = deferred()
   const blocker = withArchiveDestinationLock(archivePath, async () => {
     await releaseDestination.promise

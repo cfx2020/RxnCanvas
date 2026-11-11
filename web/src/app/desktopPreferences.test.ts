@@ -12,6 +12,7 @@ describe("desktopPreferences", () => {
       },
     })).toEqual({
       schemaVersion: 1,
+      autosaveEnabled: false,
       appearance: "system",
       energyOutputUnit: "kcal/mol",
       sourceOpeners: {

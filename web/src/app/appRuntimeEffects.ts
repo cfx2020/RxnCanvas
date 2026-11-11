@@ -4,7 +4,7 @@ import type {
   SourceFile,
 } from "../domain/projectPackages"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
-import { downloadText } from "./browserDownloads"
+import { saveBrowserProject } from "./browserProjectDocuments"
 import {
   engineStatusFailure,
   type DesktopEngineStatus,
@@ -23,8 +23,6 @@ import type {
 } from "./importRegistration"
 import {
   projectPackageOpenRuntimeTransition,
-  projectPackageArchiveDefaultName,
-  projectPackageSaveRuntimeTransition,
   serializeProjectPackage,
   type ProjectValidationPayload,
 } from "./projectPackageWorkflow"
@@ -78,21 +76,20 @@ export type RxnCanvasDesktopApi = {
     }
     error?: { code: string; message: string }
   }>
-  saveJsonSnapshot: (payload: { defaultName: string; content: string }) => Promise<{ canceled: boolean; filePath?: string }>
   saveReportArtifact: (payload: {
     defaultName: string
     mimeType: string
     encoding: "utf8" | "base64"
     content: string
   }) => Promise<{ canceled: boolean; filePath?: string }>
-  createProjectFolder?: (payload: {
+  createProject?: (payload: {
     projectLabel: string
     defaultName: string
     content: string
   }) => Promise<ProjectPackageSaveResult>
   openProjectPackage: () => Promise<ProjectPackageOpenResult>
   getStartupProjectContent?: () => Promise<ProjectPackageOpenResult>
-  saveProjectPackage: (payload: { defaultName: string; content: string }) => Promise<ProjectPackageSaveResult>
+  saveProjectPackage: (payload: { defaultName: string; content: string; saveAs?: boolean }) => Promise<ProjectPackageSaveResult>
   autosaveProjectPackage?: (payload: { defaultName: string; content: string }) => Promise<ProjectPackageSaveResult>
   setActiveProject?: (payload: {
     projectId: string
@@ -137,6 +134,10 @@ export type RxnCanvasDesktopApi = {
     formats: string[]
     error?: string
   }>
+  setDocumentEdited?: (edited: boolean) => void
+  confirmClose?: (approved: boolean) => Promise<void>
+  onRequestClose?: (callback: () => void) => () => void
+  onMenuSaveProjectAs?: (callback: () => void) => () => void
   getWindowState?: () => Promise<{ isFullScreen: boolean; isMaximized: boolean }>
   onWindowStateChanged?: (callback: (state: { isFullScreen: boolean; isMaximized: boolean }) => void) => () => void
   onPreferencesChanged?: (callback: (preferences: DesktopPreferences) => void) => () => void
@@ -154,31 +155,35 @@ declare global {
 
 export type ProjectPackageSaveResult = {
   canceled: boolean
-  filePath?: string
+  filePath?: string | null
   projectDirectory?: string | null
   content?: string
   validation?: ProjectValidationPayload | null
 }
 
 export type ProjectPackageOpenPayload = {
+  alreadyOpen?: boolean
   content: string
-  filePath?: string
+  filePath?: string | null
   projectDirectory?: string | null
   validation?: ProjectValidationPayload | null
   source?: string
 }
 
 export type ProjectPackageOpenResult = {
+  alreadyOpen?: boolean
   canceled: boolean
   content?: string
   projectContents?: ProjectPackageOpenPayload[]
-  filePath?: string
+  filePath?: string | null
   projectDirectory?: string | null
   validation?: ProjectValidationPayload | null
   source?: string
 }
 
 export type RestoreProjectPackageOptions = {
+  filePath?: string | null
+  alreadyOpen?: boolean
   projectDirectory?: string | null
 }
 
@@ -232,6 +237,8 @@ export async function openProjectPackageFromRuntime({
   if (!result || result.canceled || !result.content) return
   restoreProjectPackage(result.content, result.validation, {
     projectDirectory: result.projectDirectory,
+    filePath: result.filePath,
+    alreadyOpen: result.alreadyOpen,
   })
 }
 
@@ -242,32 +249,38 @@ export async function saveProjectPackageToRuntime({
   canvases,
   activeCanvasId,
   setProjectValidation,
+  energySettings,
+  saveAs = false,
 }: {
   desktopApi: RxnCanvasDesktopApi | undefined
   project: ProjectSummary
   files: SourceFile[]
   canvases: RxnCanvasProjectCanvas[]
   activeCanvasId: string
+  energySettings?: import("../domain/projectPackages").ProjectEnergySettings
+  saveAs?: boolean
   setProjectValidation: (validation: ProjectValidationPayload | null) => void
 }): Promise<ProjectPackageSaveResult | null> {
-  const transition = projectPackageSaveRuntimeTransition(Boolean(desktopApi))
+  const desktopSaveAvailable = Boolean(desktopApi?.saveProjectPackage)
   const { content, defaultName } = serializeProjectPackage({
     project,
     files,
     canvases,
     activeCanvasId,
-  }, transition.runtime)
-  if (transition.shouldSaveDesktop) {
+    energySettings,
+  }, desktopSaveAvailable ? "desktop" : "browser")
+  if (desktopSaveAvailable) {
     const result = await desktopApi?.saveProjectPackage({
-      defaultName: projectPackageArchiveDefaultName(project.label),
+      defaultName,
       content,
+      saveAs,
     })
     if (result && !result.canceled) setProjectValidation(result.validation ?? null)
     return result ?? null
   }
-  if (transition.shouldDownloadBrowser) downloadText(defaultName, content, "application/json")
+  const result = await saveBrowserProject(content, defaultName)
   setProjectValidation(null)
-  return null
+  return result
 }
 
 export async function autosaveProjectPackageToRuntime({
@@ -276,6 +289,7 @@ export async function autosaveProjectPackageToRuntime({
   files,
   canvases,
   activeCanvasId,
+  energySettings,
   setProjectValidation,
 }: {
   desktopApi: RxnCanvasDesktopApi | undefined
@@ -283,6 +297,7 @@ export async function autosaveProjectPackageToRuntime({
   files: SourceFile[]
   canvases: RxnCanvasProjectCanvas[]
   activeCanvasId: string
+  energySettings?: import("../domain/projectPackages").ProjectEnergySettings
   setProjectValidation: (validation: ProjectValidationPayload | null) => void
 }): Promise<ProjectPackageSaveResult | null> {
   if (!desktopApi?.autosaveProjectPackage) return null
@@ -291,6 +306,7 @@ export async function autosaveProjectPackageToRuntime({
     files,
     canvases,
     activeCanvasId,
+    energySettings,
   }, "desktop")
   const result = await desktopApi.autosaveProjectPackage({ defaultName, content })
   if (!result.canceled) setProjectValidation(result.validation ?? null)
@@ -301,19 +317,24 @@ export function subscribeProjectPackageRuntimeMenus({
   desktopApi,
   openProjectPackage,
   saveProjectPackage,
+  saveProjectAs,
   restoreProjectPackage,
 }: {
   desktopApi: RxnCanvasDesktopApi | undefined
   openProjectPackage: () => void
   saveProjectPackage: () => void
+  saveProjectAs?: () => void
   restoreProjectPackage: RestoreProjectPackageHandler
 }): () => void {
   const disposers = [
     desktopApi?.onMenuOpenProject?.(openProjectPackage),
     desktopApi?.onMenuSaveProject?.(saveProjectPackage),
+    saveProjectAs ? desktopApi?.onMenuSaveProjectAs?.(saveProjectAs) : undefined,
     desktopApi?.onOpenProjectContent?.((payload) => {
       restoreProjectPackage(payload.content, payload.validation, {
         projectDirectory: payload.projectDirectory,
+        filePath: payload.filePath,
+        alreadyOpen: payload.alreadyOpen,
       })
     }),
   ].filter((dispose): dispose is () => void => typeof dispose === "function")
@@ -348,7 +369,7 @@ export function restoreStartupProjectFromRuntime({
         : []
     restoreProjectPackages(payloads.filter((payload) => payload?.content))
   }).catch(() => {
-    // Startup restore is best-effort. Invalid recent workspaces are pruned by the main process.
+    // The main process prunes unavailable recent files.
   }).finally(() => {
     settle()
   })
@@ -369,7 +390,7 @@ export function setActiveProjectInRuntime({
 }): void {
   if (!desktopApi?.setActiveProject || !projectId) return
   void desktopApi.setActiveProject({ projectId, projectDirectory }).catch(() => {
-    // Active workspace persistence is best-effort; autosave still protects the project data.
+    // Recent-list persistence does not change the open document.
   })
 }
 

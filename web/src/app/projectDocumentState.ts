@@ -1,0 +1,66 @@
+import { normalizeSourceFileForPersistence, type SourceFile } from "../domain/projectPackages"
+import type { ProjectPackageSerializationInput } from "./projectPackageWorkflow"
+
+const sourceKeys = new WeakMap<SourceFile, string>()
+const arrayKeys = new WeakMap<object, string>()
+
+export function projectDocumentKey(input: ProjectPackageSerializationInput): string {
+  return JSON.stringify({
+    project: { id: input.project.id, label: input.project.label },
+    files: input.files.map(sourceDocumentKey),
+    canvases: input.canvases.map((canvas) => ({
+      id: canvas.id,
+      label: canvas.label,
+      nodes: arrayKey(canvas.nodes),
+      edges: arrayKey(canvas.edges),
+      barriers: arrayKey(canvas.barriers),
+      annotations: arrayKey(canvas.annotations ?? emptyAnnotations),
+    })),
+    energySettings: input.energySettings ?? { baselineNodeId: null, energySource: "solution" },
+  })
+}
+
+const emptyAnnotations: never[] = []
+
+function arrayKey(value: object): string {
+  let key = arrayKeys.get(value)
+  if (key === undefined) {
+    key = JSON.stringify(value)
+    arrayKeys.set(value, key)
+  }
+  return key
+}
+
+function sourceDocumentKey(file: SourceFile): string {
+  let key = sourceKeys.get(file)
+  if (key === undefined) {
+    const { sourcePath: _sourcePath, storedPath: _storedPath, ...content } = normalizeSourceFileForPersistence(file)
+    key = JSON.stringify(content)
+    sourceKeys.set(file, key)
+  }
+  return key
+}
+
+export function sourceFilesWithSavedMetadata(files: SourceFile[], savedFiles: SourceFile[], submittedFiles: SourceFile[]): SourceFile[] {
+  const saved = new Map(savedFiles.map((file) => [file.id, file]))
+  const submitted = new Map(submittedFiles.map((file) => [file.id, file]))
+  let changed = false
+  const result = files.map((file) => {
+    const next = saved.get(file.id)
+    const previous = submitted.get(file.id)
+    if (!next || !previous || sourceDocumentKey(file) !== sourceDocumentKey(previous)) return file
+    if (file.storedPath === next.storedPath && file.sourcePath === next.sourcePath
+      && sourceDocumentKey(file) === sourceDocumentKey(next)) return file
+    changed = true
+    return {
+      ...file,
+      size: next.size,
+      preview: next.preview,
+      sourcePath: next.sourcePath,
+      storedPath: next.storedPath,
+      checksum: next.checksum,
+      parseChecksum: file.parseChecksum ?? next.parseChecksum,
+    }
+  })
+  return changed ? result : files
+}

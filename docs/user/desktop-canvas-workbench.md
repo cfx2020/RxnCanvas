@@ -13,7 +13,7 @@ RxnCanvas 用于把已有计算输出整理成反应图谱和报告。
 
 ## 项目与文件
 
-从工作区动作入口创建新项目文件夹或选择 `Use existing folder`。桌面项目保存在用户选择的目录，编辑自动保存；最近项目和启动恢复可重新打开已有工作区。`Remove from sidebar` 只移除列表引用，保留磁盘文件夹。
+新建项目先在当前窗口创建未保存文档。使用 Open Project 打开 `.rxncanvas` 文件即可继续编辑；最近项目和启动恢复会重新打开这些文档。移除项目只关闭当前编辑文档，不会删除已保存的 `.rxncanvas` 文件。
 
 通过导入入口、项目菜单或文件拖放导入 Gaussian、ORCA、XYZ/extxyz、MAPLE 文本。桌面端复制完整文件到项目 sources，再交给 Python 解析；导入中显示进度，多个候选结构需要选择后登记。解析失败会显示问题，不会用不完整预览替代原文件。格式边界见[支持格式](supported-import-formats.md)。
 
@@ -41,12 +41,12 @@ Settings 可指定 Gaussian 文件与其他文本 source 的外部打开应用�
 
 ## 保存、分享与报告
 
-桌面工作区包含 `.rxncanvas/project.json`、`.rxncanvas/manifest.json`、`sources/` 和 `exports/`。项目状态、来源和导出物随工作区保存。
+`.rxncanvas` 是包含 ZIP 数据的单个项目文件，里面有可直接读取的 `.rxncanvas/project.json`、manifest、原始计算文件和画布图片。将此文件复制到另一台电脑并用 RxnCanvas 打开，即可继续编辑。
 
-导出项目 ZIP 可用于分享或换机；打开 `.rxncanvas.zip` 会在压缩包旁创建新的工作区并恢复内容。导入前后可核对文件、画布和能量；遇到缺失文件或校验警告时先检查来源。
+`Cmd/Ctrl+S` 保存当前文档；新文档首次保存时选择 `.rxncanvas` 路径。`Cmd/Ctrl+Shift+S` 执行 Save As，写出完整项目并将后续编辑切换到新文件。Settings → Saving 中的自动保存默认关闭；开启后仅在文档首次保存到文件后生效。关闭窗口或从侧栏移除有未保存改动的项目时，可选择 Save、Don’t Save 或 Cancel。
 
-报告支持 PNG、CDXML 和 XLSX。PNG/CDXML 表达反应能量图；XLSX 包含绝对/相对能量表、导入文件和元数据。桌面项目导出会记录保存位置和 exports 清单，CDXML 可在 ChemDraw 中继续编辑。
+报告仍通过 PNG、CDXML 和 XLSX 导出。PNG/CDXML 表达反应能量图；XLSX 包含绝对/相对能量表、导入文件和元数据。CDXML 可在 ChemDraw 中继续编辑。
 
 ## 浏览器开发预览
 
-在仓库 `web/` 运行 `npm run dev`，打开 `http://127.0.0.1:5173/`。浏览器将完整 File bytes 交给本机 Python 服务解析，保留结构化项目结果，但不创建桌面 sources 目录，也不能按本地绝对路径重新打开原文件。首次准备 Python 依赖需要网络，详见[开发指南](../dev/python-parser.md)。
+在仓库 `web/` 运行 `npm run dev`，打开 `http://127.0.0.1:5173/`。浏览器将完整 File bytes 交给本机 Python 服务解析；手动 Save 会下载完整 `.rxncanvas` 文档，重新打开时选择该文件。浏览器模式不提供自动保存，也不能按本地绝对路径重新打开原文件。首次准备 Python 依赖需要网络，详见[开发指南](../dev/python-parser.md)。

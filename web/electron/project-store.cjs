@@ -231,6 +231,20 @@ async function exportProjectWorkspaceArchive(projectDirectory, targetArchivePath
         previousProjectDirectory: options.previousProjectDirectory,
       })
     }
+    if (options.requireSources) {
+      const project = parseProjectPackageContent(await readUtf8FileWithLimit(
+        path.join(workspaceDirectory, projectStateFile), maxProjectStateBytes, "RxnCanvas project state",
+      ))
+      for (const file of project.files) {
+        if (!isSafeStoredSourcePath(file.storedPath)) throw new Error(`The original file ${file.name} is unavailable. Reimport it before saving.`)
+        try {
+          const stats = await fs.stat(path.join(workspaceDirectory, file.storedPath))
+          if (!stats.isFile()) throw new Error("Not a file")
+        } catch {
+          throw new Error(`The original file ${file.name} is unavailable. Reimport it before saving.`)
+        }
+      }
+    }
 
     const archivePath = normalizeProjectArchivePath(targetArchivePath)
     await writeProjectWorkspaceArchiveAtomically(workspaceDirectory, archivePath)
@@ -348,8 +362,7 @@ function normalizeProjectDirectoryPath(projectPath) {
 }
 
 function normalizeProjectArchivePath(archivePath) {
-  const resolved = path.resolve(archivePath)
-  return resolved.toLowerCase().endsWith(".zip") ? resolved : `${resolved}.rxncanvas.zip`
+  return path.resolve(archivePath)
 }
 
 function parseProjectPackageContent(content) {
@@ -884,8 +897,10 @@ async function writeProjectWorkspaceArchiveAtomicallyUnlocked(projectDirectory, 
   }
 }
 
-function writeProjectWorkspaceArchive(projectDirectory, archivePath, additionalExcludedPaths = []) {
+async function writeProjectWorkspaceArchive(projectDirectory, archivePath, additionalExcludedPaths = []) {
   const excludedPathKeys = new Set([archivePath, ...additionalExcludedPaths].map((filePath) => path.resolve(filePath)))
+  const project = parseProjectPackageContent(await fs.readFile(await resolveProjectStatePath(projectDirectory), "utf8"))
+  const sourcePaths = new Set(project.files.map((file) => file.storedPath).filter(Boolean))
   return new Promise((resolve, reject) => {
     const output = fsSync.createWriteStream(archivePath)
     const archive = archiver("zip", { zlib: { level: 6 } })
@@ -914,7 +929,9 @@ function writeProjectWorkspaceArchive(projectDirectory, archivePath, additionalE
     archive.pipe(output)
     archive.directory(projectDirectory, false, (entry) => {
       const absolutePath = path.resolve(projectDirectory, entry.name)
-      return excludedPathKeys.has(absolutePath) ? false : entry
+      if (excludedPathKeys.has(absolutePath)) return false
+      if (entry.name.startsWith("sources/") && entry.type !== "directory" && !sourcePaths.has(entry.name)) return false
+      return entry
     })
     archive.finalize().catch(fail)
   })

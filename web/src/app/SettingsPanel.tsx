@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Check, ChevronRight, FileText, FlaskConical, Monitor, Moon, Ruler, Sun } from "lucide-react"
+import { Check, ChevronRight, FileText, FlaskConical, Monitor, Moon, Ruler, Sun, Save } from "lucide-react"
 import type { AppearancePreference, DesktopPreferences, EnergyOutputUnitPreference, SourceOpenerProfile } from "./desktopPreferences"
 import "./settings.css"
 
@@ -16,14 +16,16 @@ const units = [
 const categories = [
   { id: "theme", label: "Theme", icon: Sun },
   { id: "energy", label: "Energy unit", icon: Ruler },
+  { id: "saving", label: "Saving", icon: Save },
   { id: "gaussian", label: "Gaussian logs", icon: FlaskConical },
   { id: "text", label: "Text outputs", icon: FileText },
 ] as const
 type Category = typeof categories[number]["id"]
 
-export function SettingsPanel({ preferences, desktopAvailable, onAppearanceChange, onEnergyUnitChange, onChooseOpener, onClearOpener, onClose, returnFocusTo }: {
+export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange, onAppearanceChange, onEnergyUnitChange, onChooseOpener, onClearOpener, onClose, returnFocusTo }: {
   preferences: DesktopPreferences
   desktopAvailable: boolean
+  onAutosaveChange: (enabled: boolean) => void
   onAppearanceChange: (appearance: AppearancePreference) => void
   onEnergyUnitChange: (unit: EnergyOutputUnitPreference) => void
   onChooseOpener: (profile: SourceOpenerProfile) => void
@@ -117,6 +119,13 @@ export function SettingsPanel({ preferences, desktopAvailable, onAppearanceChang
               <span>{label}</span>{preferences.energyOutputUnit === value && <Check size={14} />}
             </button>
           ))}</div>}
+          {active === "saving" && <div className="settings-menu-opener">
+            <button className="settings-menu-option" role="switch" aria-checked={preferences.autosaveEnabled}
+              disabled={!desktopAvailable} onClick={() => onAutosaveChange(!preferences.autosaveEnabled)}>
+              <span>Autosave</span>{preferences.autosaveEnabled && <Check size={14} />}
+            </button>
+            <p>{desktopAvailable ? "Automatically save changes after the first Save. Off by default." : "Autosave is available in the desktop app. Use Save to download a complete project."}</p>
+          </div>}
           {profile && <div className="settings-menu-opener">
             <p>Open {profile === "gaussian" ? "Gaussian log files" : "text output files"} with</p>
             <strong title={opener?.appPath ?? undefined}>{opener?.label ?? opener?.appPath ?? "Automatic"}</strong>

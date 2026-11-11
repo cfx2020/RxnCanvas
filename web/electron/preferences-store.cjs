@@ -1,12 +1,15 @@
 const fs = require("node:fs/promises")
 const path = require("node:path")
+const crypto = require("node:crypto")
 
 const preferencesFileName = "rxncanvas-preferences.json"
+const pendingPatches = new Map()
 
 const defaultPreferences = {
   schemaVersion: 1,
   appearance: "system",
   energyOutputUnit: "kcal/mol",
+  autosaveEnabled: false,
   sourceOpeners: {},
 }
 
@@ -26,13 +29,25 @@ async function loadPreferences(userDataDirectory) {
 async function savePreferences(userDataDirectory, preferences) {
   const normalized = normalizePreferences(preferences)
   await fs.mkdir(userDataDirectory, { recursive: true })
-  await fs.writeFile(preferencesStorePath(userDataDirectory), `${JSON.stringify(normalized, null, 2)}\n`, "utf8")
+  const target = preferencesStorePath(userDataDirectory)
+  const temporary = `${target}.${crypto.randomUUID()}.tmp`
+  try {
+    await fs.writeFile(temporary, `${JSON.stringify(normalized, null, 2)}\n`, "utf8")
+    await fs.rename(temporary, target)
+  } finally { await fs.rm(temporary, { force: true }) }
   return normalized
 }
 
 async function patchPreferences(userDataDirectory, patch) {
-  const current = await loadPreferences(userDataDirectory)
-  return savePreferences(userDataDirectory, mergePreferences(current, patch))
+  const key = path.resolve(userDataDirectory)
+  const previous = pendingPatches.get(key) ?? Promise.resolve()
+  const operation = previous.catch(() => {}).then(async () => {
+    const current = await loadPreferences(key)
+    return savePreferences(key, mergePreferences(current, patch))
+  })
+  pendingPatches.set(key, operation)
+  try { return await operation }
+  finally { if (pendingPatches.get(key) === operation) pendingPatches.delete(key) }
 }
 
 function mergePreferences(current, patch) {
@@ -51,6 +66,7 @@ function normalizePreferences(value) {
   const source = value && typeof value === "object" ? value : {}
   return {
     schemaVersion: 1,
+    autosaveEnabled: source.autosaveEnabled === true,
     appearance: ["system", "dark", "light"].includes(source.appearance) ? source.appearance : defaultPreferences.appearance,
     energyOutputUnit: ["hartree", "kcal/mol", "kj/mol"].includes(source.energyOutputUnit) ? source.energyOutputUnit : defaultPreferences.energyOutputUnit,
     sourceOpeners: {
@@ -75,5 +91,4 @@ module.exports = {
   normalizePreferences,
   patchPreferences,
   preferencesStorePath,
-  savePreferences,
 }

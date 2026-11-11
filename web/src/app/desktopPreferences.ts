@@ -11,6 +11,7 @@ export type SourceOpenerPreference = {
 
 export type DesktopPreferences = {
   schemaVersion: 1
+  autosaveEnabled: boolean
   appearance: AppearancePreference
   energyOutputUnit: EnergyOutputUnitPreference
   sourceOpeners: {
@@ -23,6 +24,7 @@ export const defaultDesktopPreferences: DesktopPreferences = {
   schemaVersion: 1,
   appearance: "system",
   energyOutputUnit: "kcal/mol",
+  autosaveEnabled: false,
   sourceOpeners: {},
 }
 
@@ -30,6 +32,7 @@ export function normalizeDesktopPreferences(value: unknown): DesktopPreferences 
   if (!isObject(value)) return { ...defaultDesktopPreferences, sourceOpeners: {} }
   return {
     schemaVersion: 1,
+    autosaveEnabled: value.autosaveEnabled === true,
     appearance: isAppearancePreference(value.appearance) ? value.appearance : defaultDesktopPreferences.appearance,
     energyOutputUnit: isEnergyOutputUnitPreference(value.energyOutputUnit) ? value.energyOutputUnit : defaultDesktopPreferences.energyOutputUnit,
     sourceOpeners: {
