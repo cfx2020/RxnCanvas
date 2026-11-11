@@ -8,6 +8,8 @@ const engineDir = path.join(webRoot, "engine")
 const buildRoot = path.join(webRoot, ".engine-build")
 const entryPath = path.join(webRoot, "scripts", "engine-entry.py")
 const requirementsLockPath = path.join(webRoot, "engine-requirements.lock")
+const parserImportsDirectory = path.join(buildRoot, "parser-imports")
+const prepareImportsPath = path.join(webRoot, "scripts", "prepare-engine-imports.py")
 const executableBaseName = "rxncanvas-engine"
 const executableName = process.platform === "win32" ? `${executableBaseName}.exe` : executableBaseName
 const executablePath = path.join(engineDir, executableBaseName, executableName)
@@ -23,7 +25,12 @@ function main() {
   const args = pyinstallerArgs()
   if (commandAvailable("uv", ["--version"])) {
     run("uv", [
+      "run", "--isolated", "--with-requirements", requirementsLockPath,
+      "python", prepareImportsPath, parserImportsDirectory,
+    ])
+    run("uv", [
       "run",
+      "--isolated",
       "--with-requirements",
       requirementsLockPath,
       "python",
@@ -40,6 +47,7 @@ function main() {
     fs.rmSync(venvDir, { recursive: true, force: true })
     run(python, ["-m", "venv", venvDir])
     run(venvPython, ["-m", "pip", "install", "--require-hashes", "-r", requirementsLockPath])
+    run(venvPython, [prepareImportsPath, parserImportsDirectory])
     run(venvPython, ["-m", "PyInstaller", ...args])
   }
 
@@ -60,6 +68,8 @@ function pyinstallerArgs() {
     executableBaseName,
     "--paths",
     repoRoot,
+    "--paths",
+    parserImportsDirectory,
     "--collect-all",
     "cclib",
     "--distpath",

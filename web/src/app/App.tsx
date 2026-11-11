@@ -685,6 +685,7 @@ export function App() {
   })
   const pointerMoveFrameRef = useRef<number | null>(null)
   const pendingPointerMoveRef = useRef<{ pointerId: number; clientX: number; clientY: number } | null>(null)
+  const pointerSurfaceRef = useRef<{ pointerId: number; origin: Point | null } | null>(null)
   const liveViewportRef = useRef<CanvasViewport>(viewport)
   const livePanActiveRef = useRef(false)
   const resizePreviewGeometryRef = useRef<NodeResizePreviewCache | null>(null)
@@ -1481,11 +1482,45 @@ export function App() {
 
   const screenToWorld = useCallback(
     (point: Point) => {
-      const rect = canvasRef.current?.getBoundingClientRect()
-      return worldPointFromClientPoint(point, { x: rect?.left ?? 0, y: rect?.top ?? 0 }, liveViewportRef.current)
+      let origin = pointerSurfaceRef.current?.origin
+      if (!origin) {
+        const rect = canvasRef.current?.getBoundingClientRect()
+        origin = { x: rect?.left ?? 0, y: rect?.top ?? 0 }
+        if (pointerSurfaceRef.current) pointerSurfaceRef.current.origin = origin
+      }
+      return worldPointFromClientPoint(point, origin, liveViewportRef.current)
     },
     [],
   )
+
+  useEffect(() => {
+    const canvas = viewMode === "canvas" ? canvasRef.current : null
+    if (!canvas) return
+    const start = (event: globalThis.PointerEvent) => {
+      const rect = canvas.getBoundingClientRect()
+      // Preview writes must not be followed by a layout read on every frame.
+      pointerSurfaceRef.current = { pointerId: event.pointerId, origin: { x: rect.left, y: rect.top } }
+    }
+    const finish = (event: globalThis.PointerEvent) => {
+      if (pointerSurfaceRef.current?.pointerId === event.pointerId) pointerSurfaceRef.current = null
+    }
+    const invalidate = () => {
+      if (pointerSurfaceRef.current) pointerSurfaceRef.current.origin = null
+    }
+    canvas.addEventListener("pointerdown", start, true)
+    window.addEventListener("pointerup", finish, true)
+    window.addEventListener("pointercancel", finish, true)
+    window.addEventListener("resize", invalidate)
+    window.addEventListener("scroll", invalidate, true)
+    return () => {
+      canvas.removeEventListener("pointerdown", start, true)
+      window.removeEventListener("pointerup", finish, true)
+      window.removeEventListener("pointercancel", finish, true)
+      window.removeEventListener("resize", invalidate)
+      window.removeEventListener("scroll", invalidate, true)
+      pointerSurfaceRef.current = null
+    }
+  }, [activeProjectId, activeCanvasTabId, viewMode])
 
   useEffect(() => subscribeCanvasWheel({
     canvas: viewMode === "canvas" ? canvasRef.current : null,
@@ -1678,6 +1713,7 @@ export function App() {
 
   const handlePointerMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
+      if (!dragState && !connectionDraft && !barrierDraft) return
       pendingPointerMoveRef.current = {
         pointerId: event.pointerId,
         clientX: event.clientX,
@@ -1686,7 +1722,7 @@ export function App() {
       if (pointerMoveFrameRef.current !== null) return
       pointerMoveFrameRef.current = window.requestAnimationFrame(flushPointerMove)
     },
-    [flushPointerMove],
+    [barrierDraft, connectionDraft, dragState, flushPointerMove],
   )
 
   const finishConnectionDraftAtClientPoint = useCallback((pointerId: number, clientX: number, clientY: number) => {

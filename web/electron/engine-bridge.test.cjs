@@ -22,12 +22,20 @@ test("materialized packaged engine remains stable when its source is replaced", 
 
   const executablePath = materializeEngineRuntime(sourceDirectory, runtimeDirectory)
   const originalInode = fs.statSync(executablePath).ino
+  const originalDependencyInode = fs.statSync(path.join(path.dirname(executablePath), "_internal", "dependency")).ino
   assert.equal(materializeEngineRuntime(sourceDirectory, runtimeDirectory), executablePath)
   assert.equal(fs.statSync(executablePath).ino, originalInode)
+  // A previously published runtime can seed reuse before an object store exists.
+  fs.rmSync(path.join(runtimeDirectory, "objects"), { recursive: true })
   fs.writeFileSync(sourcePath, "engine-after-rebuild", "utf8")
   const updatedExecutablePath = materializeEngineRuntime(sourceDirectory, runtimeDirectory)
   assert.notEqual(updatedExecutablePath, executablePath)
   assert.equal(fs.readFileSync(updatedExecutablePath, "utf8"), "engine-after-rebuild")
+  assert.equal(
+    fs.statSync(path.join(path.dirname(updatedExecutablePath), "_internal", "dependency")).ino,
+    originalDependencyInode,
+    "unchanged dependencies should retain their assessed file identity across engine updates",
+  )
   fs.writeFileSync(path.join(sourceDirectory, "_internal", "dependency"), "updated-dependency")
   const newDependencyExecutablePath = materializeEngineRuntime(sourceDirectory, runtimeDirectory)
   assert.notEqual(newDependencyExecutablePath, updatedExecutablePath)
@@ -43,6 +51,26 @@ test("materialized packaged engine remains stable when its source is replaced", 
     assert.notEqual(fs.statSync(executablePath).mode & 0o111, 0)
     assert.equal(fs.readFileSync(path.join(path.dirname(executablePath), "_internal", "library"), "utf8"), "dependency-before-rebuild")
   }
+})
+
+test("runtime cache replaces corrupt shared files without writing through published links", (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-runtime-repair-"))
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }))
+  const source = path.join(tempDir, "source")
+  const cache = path.join(tempDir, "cache")
+  const executableName = process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
+  fs.mkdirSync(source)
+  fs.writeFileSync(path.join(source, executableName), "engine")
+  fs.writeFileSync(path.join(source, "dependency"), "valid")
+  const published = path.dirname(materializeEngineRuntime(source, cache))
+  const previousDependency = path.join(published, "dependency")
+  fs.writeFileSync(previousDependency, "corrupt")
+  const repaired = path.dirname(materializeEngineRuntime(source, cache))
+  assert.notEqual(repaired, published)
+  assert.equal(fs.readFileSync(path.join(repaired, "dependency"), "utf8"), "valid")
+  assert.equal(fs.readFileSync(previousDependency, "utf8"), "corrupt")
+  assert.notEqual(fs.statSync(path.join(repaired, "dependency")).ino, fs.statSync(previousDependency).ino)
+  assert.equal(path.dirname(materializeEngineRuntime(source, cache)), repaired)
 })
 
 test("concurrent apps publish complete runtime copies and ignore interrupted preparation", async (t) => {

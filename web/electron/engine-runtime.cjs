@@ -4,26 +4,73 @@ const path = require("node:path")
 
 function runtimeFingerprint(directory) {
   const digest = crypto.createHash("sha256")
-  function visit(relativeDirectory) {
-    for (const name of fs.readdirSync(path.join(directory, relativeDirectory)).sort()) {
-      const relativePath = path.join(relativeDirectory, name)
-      const fullPath = path.join(directory, relativePath)
-      const stats = fs.lstatSync(fullPath)
-      if (stats.isSymbolicLink()) {
-        digest.update(JSON.stringify([relativePath, "link", fs.readlinkSync(fullPath)]))
-      } else if (stats.isDirectory()) {
-        digest.update(JSON.stringify([relativePath, "directory"]))
-        visit(relativePath)
-      } else if (stats.isFile()) {
-        digest.update(JSON.stringify([relativePath, "file", stats.size]))
-        digest.update(fs.readFileSync(fullPath))
-      } else {
-        throw new Error(`Unsupported file in the bundled runtime: ${relativePath}`)
-      }
+  for (const { relativePath, fullPath, stats } of runtimeEntries(directory)) {
+    if (stats.isSymbolicLink()) {
+      digest.update(JSON.stringify([relativePath, "link", fs.readlinkSync(fullPath)]))
+    } else if (stats.isDirectory()) {
+      digest.update(JSON.stringify([relativePath, "directory"]))
+    } else {
+      digest.update(JSON.stringify([relativePath, "file", stats.size]))
+      digest.update(fs.readFileSync(fullPath))
     }
   }
-  visit("")
   return digest.digest("hex")
+}
+
+function* runtimeEntries(directory, relativeDirectory = "") {
+  for (const name of fs.readdirSync(path.join(directory, relativeDirectory)).sort()) {
+    const relativePath = path.join(relativeDirectory, name)
+    const fullPath = path.join(directory, relativePath)
+    const stats = fs.lstatSync(fullPath)
+    if (!stats.isSymbolicLink() && !stats.isDirectory() && !stats.isFile()) {
+      throw new Error(`Unsupported file in the bundled runtime: ${relativePath}`)
+    }
+    yield { relativePath, fullPath, stats }
+    if (stats.isDirectory()) yield* runtimeEntries(directory, relativePath)
+  }
+}
+
+function fileFingerprint(filePath) {
+  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex")
+}
+
+function matchesFile(filePath, fingerprint, mode) {
+  try {
+    const stats = fs.lstatSync(filePath)
+    return stats.isFile()
+      && (process.platform === "win32" || (stats.mode & 0o777) === mode)
+      && fileFingerprint(filePath) === fingerprint
+  } catch {
+    return false
+  }
+}
+
+function materializeRuntimeFile(sourcePath, targetPath, objectsDirectory, previousPath, mode) {
+  const fingerprint = fileFingerprint(sourcePath)
+  const objectPath = path.join(objectsDirectory, `${fingerprint}-${mode.toString(8)}`)
+  if (!matchesFile(objectPath, fingerprint, mode)) {
+    if (previousPath && matchesFile(previousPath, fingerprint, mode)) {
+      fs.linkSync(previousPath, targetPath)
+    } else {
+      fs.copyFileSync(sourcePath, targetPath, fs.constants.COPYFILE_FICLONE)
+      fs.chmodSync(targetPath, mode)
+      if (!matchesFile(targetPath, fingerprint, mode)) {
+        throw new Error("The bundled parser changed during startup. Please reopen RxnCanvas.")
+      }
+    }
+    try {
+      // Publish a complete file without replacing another app's concurrent publication.
+      fs.linkSync(targetPath, objectPath)
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error
+      if (!matchesFile(objectPath, fingerprint, mode)) {
+        // Repair by replacing the directory entry, never by writing through shared links.
+        fs.renameSync(targetPath, objectPath)
+      }
+    }
+    if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath)
+  }
+  fs.linkSync(objectPath, targetPath)
 }
 
 function matchesRuntime(directory, fingerprint) {
@@ -38,7 +85,8 @@ function materializeEngineRuntime(sourceDirectory, cacheDirectory) {
   const fingerprint = runtimeFingerprint(sourceDirectory)
   const executableName = process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
   fs.mkdirSync(cacheDirectory, { recursive: true, mode: 0o700 })
-  for (const name of fs.readdirSync(cacheDirectory).sort()) {
+  const existingNames = fs.readdirSync(cacheDirectory).sort()
+  for (const name of existingNames) {
     if (!name.startsWith(`${fingerprint}-`)) continue
     const directory = path.join(cacheDirectory, name)
     if (matchesRuntime(directory, fingerprint)) {
@@ -47,14 +95,32 @@ function materializeEngineRuntime(sourceDirectory, cacheDirectory) {
       return executablePath
     }
   }
+  const previousName = existingNames.find((name) => {
+    const match = /^([a-f0-9]{64})-/.exec(name)
+    return match && matchesRuntime(path.join(cacheDirectory, name), match[1])
+  })
+  const previousDirectory = previousName ? path.join(cacheDirectory, previousName) : null
+  const objectsDirectory = path.join(cacheDirectory, "objects")
+  fs.mkdirSync(objectsDirectory, { recursive: true, mode: 0o700 })
   const stagingDirectory = fs.mkdtempSync(path.join(cacheDirectory, ".preparing-"))
   const runtimeDirectory = path.join(cacheDirectory, `${fingerprint}-${path.basename(stagingDirectory).slice(".preparing-".length)}`)
   try {
-    fs.cpSync(sourceDirectory, stagingDirectory, {
-      recursive: true,
-      verbatimSymlinks: true,
-      mode: fs.constants.COPYFILE_FICLONE,
-    })
+    for (const { relativePath, fullPath, stats } of runtimeEntries(sourceDirectory)) {
+      const targetPath = path.join(stagingDirectory, relativePath)
+      if (stats.isSymbolicLink()) {
+        fs.symlinkSync(fs.readlinkSync(fullPath), targetPath)
+      } else if (stats.isDirectory()) {
+        fs.mkdirSync(targetPath)
+      } else {
+        materializeRuntimeFile(
+          fullPath,
+          targetPath,
+          objectsDirectory,
+          previousDirectory ? path.join(previousDirectory, relativePath) : null,
+          relativePath === executableName && process.platform !== "win32" ? 0o755 : stats.mode & 0o777,
+        )
+      }
+    }
     if (runtimeFingerprint(stagingDirectory) !== fingerprint) {
       throw new Error("The bundled parser changed during startup. Please reopen RxnCanvas.")
     }

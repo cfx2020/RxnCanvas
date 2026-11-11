@@ -680,6 +680,8 @@ describe("App", () => {
   it("keeps node drag previews continuous and snaps the persisted position on release", async () => {
     await renderWorkbench()
 
+    const surface = screen.getByLabelText("Graph canvas surface")
+    const layoutRead = vi.spyOn(surface, "getBoundingClientRect")
     const node = screen.getByRole("button", { name: "Node 1,3-Butadiene" })
     const start = transformTranslate(node.style.transform)
     const connectedEdge = screen.getByRole("button", { name: "Edge 1,3-Butadiene to TS1 (Endo): path" })
@@ -689,6 +691,7 @@ describe("App", () => {
     const connectedPathBefore = connectedPath.getAttribute("d")
 
     dispatchPointer(node, "pointerDown", { button: 0, clientX: 320, clientY: 240, pointerId: 73 })
+    const readsOnStart = layoutRead.mock.calls.length
     dispatchPointer(node, "pointerMove", { button: 0, clientX: 333, clientY: 247, pointerId: 73 })
 
     let preview = start
@@ -703,6 +706,7 @@ describe("App", () => {
     })
     expect(connectedPath.getAttribute("d")).not.toBe(connectedPathBefore)
     expect(additionPath.getAttribute("d")).not.toBe(additionBefore)
+    expect(layoutRead.mock.calls.length).toBe(readsOnStart)
 
     dispatchPointer(node, "pointerUp", { button: 0, clientX: 333, clientY: 247, pointerId: 73 })
 
@@ -2091,10 +2095,17 @@ describe("App", () => {
     expect(container.querySelector(".barrier-arrow")).not.toBeInTheDocument()
   })
 
-  it("adds canvas image annotations from the toolbar picker and pasted image files", async () => {
+  it("centers picked and pasted images after an image gesture and sidebar layout change", async () => {
     const restoreImage = mockImageNaturalSize()
     try {
       await renderWorkbench()
+      const surface = screen.getByLabelText("Graph canvas surface")
+      let surfaceLeft = 212
+      vi.spyOn(surface, "getBoundingClientRect").mockImplementation(() => ({
+        x: surfaceLeft, y: 0, left: surfaceLeft, top: 0,
+        width: 1000, height: 800, right: surfaceLeft + 1000, bottom: 800,
+        toJSON: () => ({}),
+      } as DOMRect))
 
       const imageInput = screen.getByLabelText("Insert image file") as HTMLInputElement
       const picked = new File(["picked"], "scheme.png", { type: "image/png" })
@@ -2104,7 +2115,17 @@ describe("App", () => {
         await Promise.resolve()
       })
 
-      expect(await screen.findByAltText("scheme.png")).toBeInTheDocument()
+      const pickedImage = await screen.findByAltText("scheme.png")
+      const annotation = pickedImage.closest(".canvas-image-annotation")!
+      dispatchPointer(annotation, "pointerDown", { clientX: 450, clientY: 300, pointerId: 81 })
+      dispatchPointer(annotation, "pointerUp", { clientX: 450, clientY: 300, pointerId: 81 })
+      fireEvent.keyDown(window, { key: "k", metaKey: true })
+      const palette = screen.getByRole("dialog", { name: "Command palette" })
+      fireEvent.change(within(palette).getByRole("searchbox", { name: "Search commands" }), {
+        target: { value: "Hide Project Sidebar" },
+      })
+      fireEvent.click(within(palette).getByRole("button", { name: /Hide Project Sidebar/ }))
+      surfaceLeft = 0
 
       const pasted = new File(["pasted"], "clipboard.png", { type: "image/png" })
       const pasteEvent = createEvent.paste(window)
@@ -2121,7 +2142,14 @@ describe("App", () => {
         await Promise.resolve()
       })
 
-      expect(await screen.findByAltText("clipboard.png")).toBeInTheDocument()
+      const pastedImage = await screen.findByAltText("clipboard.png")
+      const pastedAnnotation = pastedImage.closest(".canvas-image-annotation") as HTMLElement
+      const position = transformTranslate(pastedAnnotation.style.transform)
+      const world = surface.querySelector(".canvas-world") as HTMLElement
+      const viewport = transformTranslate(world.style.transform)
+      const zoom = transformScale(world.style.transform)
+      expect(position.x + Number.parseFloat(pastedAnnotation.style.width) / 2).toBeCloseTo((500 - viewport.x) / zoom, 0)
+      expect(position.y + Number.parseFloat(pastedAnnotation.style.height) / 2).toBeCloseTo((400 - viewport.y) / zoom, 0)
     } finally {
       restoreImage()
     }

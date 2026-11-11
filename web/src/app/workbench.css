@@ -11733,11 +11733,16 @@ body.is-resizing-project-rail-sections * {
   }
 }
 
-.canvas-surface.is-live-pan .reaction-node,
-.canvas-surface.is-live-pan .reaction-node .node-structure-fullscreen,
-.canvas-surface.is-live-pan .reaction-node .node-connector,
-.canvas-surface.is-live-pan .reaction-node .node-barrier-handle,
-.canvas-surface.is-live-pan .reaction-node .node-title-input {
+.canvas-surface:is(.is-live-pan, .is-live-node-drag) :is(
+  .reaction-node,
+  .node-structure-fullscreen,
+  .node-connector,
+  .node-barrier-handle,
+  .node-title-input,
+  .barrier-label-button,
+  .barrier-label-editor input
+),
+.canvas-surface:is(.is-live-pan, .is-live-node-drag) .node-barrier-handle::before {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   transition: none !important;

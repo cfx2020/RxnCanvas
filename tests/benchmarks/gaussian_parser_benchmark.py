@@ -19,10 +19,14 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=7)
     parser.add_argument("--parses-per-sample", type=int, default=10)
     parser.add_argument("--max-p95-ms", type=float, default=250.0)
+    parser.add_argument("--filler-lines", type=int, default=0)
     args = parser.parse_args()
-    source = large_gaussian_characterization_text(args.sections)
+    source = (
+        "  1  6  0.000000  0.000000  0.000000  0.000000  0.000000  0.000000\n" * args.filler_lines
+        + large_gaussian_characterization_text(args.sections)
+    )
 
-    for _ in range(5):
+    for _ in range(1 if args.filler_lines else 5):
         parse_source_preview("gaussian-large-characterization.log", source)
 
     samples_ms: list[float] = []
@@ -45,6 +49,7 @@ def main() -> None:
         )
     print(json.dumps({
         "sections": args.sections,
+        "fillerLines": args.filler_lines,
         "sourceCharacters": len(source),
         "samples": args.samples,
         "parsesPerSample": args.parses_per_sample,

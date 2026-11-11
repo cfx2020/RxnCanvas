@@ -102,12 +102,13 @@ export function subscribeCanvasWheel({
 
   const handleCanvasWheel = (event: WheelEvent) => {
     event.preventDefault()
-    const rect = canvas.getBoundingClientRect()
+    const zoomGesture = event.ctrlKey || event.metaKey
+    const rect = zoomGesture ? canvas.getBoundingClientRect() : null
     queueWheel({
-      canvasOffset: { x: rect.left, y: rect.top },
+      canvasOffset: { x: rect?.left ?? 0, y: rect?.top ?? 0 },
       clientPoint: { x: event.clientX, y: event.clientY },
       delta: { x: event.deltaX, y: event.deltaY },
-      zoomGesture: event.ctrlKey || event.metaKey,
+      zoomGesture,
     })
   }
 

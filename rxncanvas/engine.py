@@ -2653,6 +2653,12 @@ def gaussian_text_snapshot(preview: str) -> GaussianTextSnapshot:
     has_water = False
     has_acetonitrile = False
     has_implicit_solvent = False
+    runtime_pattern = re.compile(r"^\s*(Job cpu time|Elapsed time|TOTAL RUN TIME):\s*(.+)$", re.IGNORECASE)
+    normal_pattern = re.compile(r"normal termination of gaussian[^\n]*", re.IGNORECASE)
+    error_pattern = re.compile(
+        r"error termination via lnk1e in .*?\bl\d+\.exe\b|error termination request processed by link\s+\d+|segmentation fault|ORCA finished by error|aborting the run|error termination|killed|signal",
+        re.IGNORECASE,
+    )
 
     raw_lines = preview.splitlines(keepends=True)
     lines = [raw_line.rstrip("\r\n") for raw_line in raw_lines]
@@ -2660,58 +2666,60 @@ def gaussian_text_snapshot(preview: str) -> GaussianTextSnapshot:
     for index, (raw_line, line) in enumerate(zip(raw_lines, lines)):
         lower = line.lower()
 
-        for match in GAUSSIAN_SCF_PATTERN.finditer(line):
-            parsed_energy = parse_number(match.group(2))
-            if parsed_energy is not None:
-                scf_energy = parsed_energy
-                scf_method_label = match.group(1)
-        for match in GAUSSIAN_FREE_ENERGY_PATTERN.finditer(line):
-            parsed_energy = parse_number(match.group(1))
-            if parsed_energy is not None:
-                free_energy = parsed_energy
-        for match in GAUSSIAN_GIBBS_CORRECTION_PATTERN.finditer(line):
-            parsed_correction = parse_number(match.group(1))
-            if parsed_correction is not None:
-                gibbs_correction = parsed_correction
-        if basis_functions is None:
+        if "scf done:" in lower:
+            for match in GAUSSIAN_SCF_PATTERN.finditer(line):
+                parsed_energy = parse_number(match.group(2))
+                if parsed_energy is not None:
+                    scf_energy = parsed_energy
+                    scf_method_label = match.group(1)
+        if "sum of electronic and thermal free energies=" in lower:
+            for match in GAUSSIAN_FREE_ENERGY_PATTERN.finditer(line):
+                parsed_energy = parse_number(match.group(1))
+                if parsed_energy is not None:
+                    free_energy = parsed_energy
+        if "thermal correction to gibbs free energy" in lower:
+            for match in GAUSSIAN_GIBBS_CORRECTION_PATTERN.finditer(line):
+                parsed_correction = parse_number(match.group(1))
+                if parsed_correction is not None:
+                    gibbs_correction = parsed_correction
+        if basis_functions is None and "nbasis=" in lower:
             match = GAUSSIAN_BASIS_FUNCTION_PATTERN.search(line)
             if match is not None:
                 basis_functions = optional_int_from_text(match.group(1))
-        if route is None:
+        if route is None and "#" in line:
             match = GAUSSIAN_ROUTE_PATTERN.match(line)
             if match is not None:
                 route = match.group(1).strip()
-        if formula is None:
+        if formula is None and ("formula" in lower or "stoichiometry" in lower):
             match = FORMULA_PATTERN.search(line)
             if match is not None:
                 formula = match.group(1)
-        for match in GAUSSIAN_CHARGE_MULTIPLICITY_PATTERN.finditer(line):
-            charge = int(match.group(1))
-            spin_multiplicity = int(match.group(2))
+        if "Charge" in line and "Multiplicity" in line:
+            for match in GAUSSIAN_CHARGE_MULTIPLICITY_PATTERN.finditer(line):
+                charge = int(match.group(1))
+                spin_multiplicity = int(match.group(2))
         if "Standard orientation:" in line or "Input orientation:" in line:
             atoms = gaussian_orientation_block(lines, index + 1)
             if atoms:
                 best_atoms = atoms
 
-        runtime_match = re.match(r"^\s*Job cpu time:\s*(.+)$", line, re.IGNORECASE)
+        runtime_match = runtime_pattern.match(line) if "time:" in lower else None
         if runtime_match is not None:
-            job_cpu_time = normalized_runtime_from_line(runtime_match.group(1))
-        runtime_match = re.match(r"^\s*Elapsed time:\s*(.+)$", line, re.IGNORECASE)
-        if runtime_match is not None:
-            elapsed_time = normalized_runtime_from_line(runtime_match.group(1))
-        runtime_match = re.match(r"^\s*TOTAL RUN TIME:\s*(.+)$", line, re.IGNORECASE)
-        if runtime_match is not None:
-            total_run_time = normalized_runtime_from_line(runtime_match.group(1))
+            runtime = normalized_runtime_from_line(runtime_match.group(2))
+            if runtime_match.group(1).lower() == "job cpu time":
+                job_cpu_time = runtime
+            elif runtime_match.group(1).lower() == "elapsed time":
+                elapsed_time = runtime
+            else:
+                total_run_time = runtime
 
-        normal_match = re.search(r"normal termination of gaussian[^\n]*", line, re.IGNORECASE)
+        normal_match = normal_pattern.search(line) if "normal termination of gaussian" in lower else None
         if normal_match is not None:
             last_normal_end = line_start + normal_match.end()
             continuation_after_normal = False
-        error_matches = re.finditer(
-            r"error termination via lnk1e in .*?\bl\d+\.exe\b|error termination request processed by link\s+\d+|segmentation fault|ORCA finished by error|aborting the run|error termination|killed|signal",
-            line,
-            re.IGNORECASE,
-        )
+        error_matches = error_pattern.finditer(line) if any(
+            marker in lower for marker in ("termination", "segmentation fault", "orca finished by error", "aborting the run", "killed", "signal")
+        ) else ()
         for error_match in error_matches:
             last_error_index = line_start + error_match.start()
         if last_normal_end >= 0 and line_start + len(line) > last_normal_end and re.search(

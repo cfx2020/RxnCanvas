@@ -62,6 +62,7 @@ describe("appCanvasEffects", () => {
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
     expect(preview).toEqual({ x: -12, y: -21, zoom: 1 })
     expect(setViewport).not.toHaveBeenCalled()
+    expect(canvas.getBoundingClientRect).not.toHaveBeenCalled()
 
     await new Promise((resolve) => window.setTimeout(resolve, 80))
     expect(setViewport).toHaveBeenCalledTimes(1)

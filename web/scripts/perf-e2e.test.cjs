@@ -75,3 +75,20 @@ test("rejects an empty measurement and cancels its pending frame", () => {
   assert.throws(() => assertBudgets(metrics(raf)), /captured no frames/)
   assert.equal(browser.pending(), 0)
 })
+
+test("rejects delayed first movement and per-frame canvas layout reads", () => {
+  const browser = browserFrames()
+  browser.start()
+  for (let frame = 0; frame <= 80; frame++) browser.tick(frame * 16)
+  const measured = metrics(browser.stop())
+  assert.throws(() => assertBudgets({
+    ...measured, dragInput: { firstUpdateMs: null, layoutReads: 1 },
+  }), /drag first update missing/)
+  assert.throws(() => assertBudgets({
+    ...measured, dragInput: { firstUpdateMs: 5, layoutReads: 80 },
+  }), /drag canvas layout reads 80/)
+  assert.throws(() => assertBudgets({
+    ...measured,
+    pan: [{ direction: 1, raf: measured.raf, input: { firstUpdateMs: 150, layoutReads: 0 } }],
+  }), /pan 1 first update 150/)
+})
