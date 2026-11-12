@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { buildProjectPackage } from "../domain/projectPackages"
 import { useProjectSaving, type ProjectSaveInput } from "./useProjectSaving"
-import { projectDocumentKey } from "./projectDocumentState"
+import { projectDocumentState, sameProjectDocumentState } from "./projectDocumentState"
 import type { RxnCanvasDesktopApi } from "./appRuntimeEffects"
 
 function input(id = "study", label = "Study"): ProjectSaveInput {
@@ -77,6 +77,39 @@ describe("project saving", () => {
     await act(async () => { job.resolve({ canceled: false, filePath: "/Study.rxncanvas" }); await saving })
     expect(hook.result.current.isDirty("study")).toBe(true)
     hook.rerender({ items: [original], automatic: false })
+    expect(hook.result.current.isDirty("study")).toBe(false)
+  })
+
+  it("detects content edits across the document and recognizes an equivalent reopened baseline", () => {
+    const original = input()
+    original.files = [{ id: "source", name: "source.log", kind: "Gaussian", size: 20, status: "staged", preview: "original" }]
+    original.canvases[0].nodes = [{
+      id: "a", label: "A", formula: "H2", kind: "intermediate", method: "test", solvent: "none",
+      energyGas: -1, energySolution: -1, energyUnit: "hartree", position: { x: 0, y: 0 },
+    }]
+    const hook = harness([original])
+    act(() => hook.result.current.markOpened(original, "/Study.rxncanvas"))
+    const edits: Array<(value: ProjectSaveInput) => void> = [
+      (value) => { value.files[0].preview = "changed" },
+      (value) => { value.canvases[0].nodes[0].position.x = 20 },
+      (value) => { value.canvases[0].nodes[0].energyGas = -2 },
+      (value) => { value.canvases[0].edges.push({ id: "edge", sourceId: "a", targetId: "b", label: "" }) },
+      (value) => { value.canvases[0].barriers.push({ id: "barrier", sourceId: "a", targetId: "b", label: "" }) },
+      (value) => { value.canvases[0].label = "Renamed path" },
+      (value) => { value.canvases.push({ ...value.canvases[0], id: "another" }) },
+    ]
+    for (const edit of edits) {
+      const changed = structuredClone(original)
+      edit(changed)
+      hook.rerender({ items: [changed], automatic: false })
+      expect(hook.result.current.isDirty("study")).toBe(true)
+      hook.rerender({ items: [structuredClone(original)], automatic: false })
+      expect(hook.result.current.isDirty("study")).toBe(false)
+    }
+    const relocated = structuredClone(original)
+    relocated.files[0].sourcePath = "/another-computer/source.log"
+    relocated.files[0].storedPath = "sources/source.log"
+    hook.rerender({ items: [relocated], automatic: false })
     expect(hook.result.current.isDirty("study")).toBe(false)
   })
 
@@ -176,18 +209,18 @@ describe("project saving", () => {
 
 it("ignores view changes but detects exact image, energy, edge and node edits", () => {
   const original = input()
-  const base = projectDocumentKey(original)
+  const base = projectDocumentState(original)
   const changed = structuredClone(original)
   changed.activeCanvasId = "another-view"
   changed.project.meta = "selected"
   changed.canvases[0].viewport = { x: 150, y: -20, zoom: 0.4 }
   changed.canvases[0].selectedNodeIds = ["node"]
-  expect(projectDocumentKey(changed)).toBe(base)
+  expect(sameProjectDocumentState(projectDocumentState(changed), base)).toBe(true)
   changed.energySettings = { baselineNodeId: "node", energySource: "gas" }
-  expect(projectDocumentKey(changed)).not.toBe(base)
+  expect(sameProjectDocumentState(projectDocumentState(changed), base)).toBe(false)
   const image = { id: "image", type: "image" as const, position: { x: 1, y: 2 }, width: 20, height: 20, dataUrl: "data:image/png;base64,AAAA" }
   const withImage = { ...original, canvases: [{ ...original.canvases[0], annotations: [image] }] }
   const differentImage = { ...original, canvases: [{ ...original.canvases[0], annotations: [{ ...image, dataUrl: "data:image/png;base64,BBBB" }] }] }
-  expect(projectDocumentKey(withImage)).not.toBe(projectDocumentKey(differentImage))
+  expect(sameProjectDocumentState(projectDocumentState(withImage), projectDocumentState(differentImage))).toBe(false)
   expect(buildProjectPackage(changed.project, [], changed.canvases, { activeCanvasId: changed.activeCanvasId, energySettings: changed.energySettings }).energySettings).toEqual(changed.energySettings)
 })

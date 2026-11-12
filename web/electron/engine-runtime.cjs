@@ -83,14 +83,16 @@ function matchesRuntime(directory, fingerprint) {
 
 function materializeEngineRuntime(sourceDirectory, cacheDirectory) {
   const fingerprint = runtimeFingerprint(sourceDirectory)
-  const executableName = process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
+  const executableRelativePath = process.platform === "darwin"
+    ? path.join("Contents", "MacOS", "rxncanvas-engine")
+    : process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
   fs.mkdirSync(cacheDirectory, { recursive: true, mode: 0o700 })
   const existingNames = fs.readdirSync(cacheDirectory).sort()
   for (const name of existingNames) {
     if (!name.startsWith(`${fingerprint}-`)) continue
     const directory = path.join(cacheDirectory, name)
     if (matchesRuntime(directory, fingerprint)) {
-      const executablePath = path.join(directory, executableName)
+      const executablePath = path.join(directory, executableRelativePath)
       if (process.platform !== "win32") fs.chmodSync(executablePath, 0o755)
       return executablePath
     }
@@ -103,7 +105,7 @@ function materializeEngineRuntime(sourceDirectory, cacheDirectory) {
   const objectsDirectory = path.join(cacheDirectory, "objects")
   fs.mkdirSync(objectsDirectory, { recursive: true, mode: 0o700 })
   const stagingDirectory = fs.mkdtempSync(path.join(cacheDirectory, ".preparing-"))
-  const runtimeDirectory = path.join(cacheDirectory, `${fingerprint}-${path.basename(stagingDirectory).slice(".preparing-".length)}`)
+  const runtimeDirectory = path.join(cacheDirectory, `${fingerprint}-${path.basename(stagingDirectory).slice(".preparing-".length)}${process.platform === "darwin" ? ".app" : ""}`)
   try {
     for (const { relativePath, fullPath, stats } of runtimeEntries(sourceDirectory)) {
       const targetPath = path.join(stagingDirectory, relativePath)
@@ -117,17 +119,17 @@ function materializeEngineRuntime(sourceDirectory, cacheDirectory) {
           targetPath,
           objectsDirectory,
           previousDirectory ? path.join(previousDirectory, relativePath) : null,
-          relativePath === executableName && process.platform !== "win32" ? 0o755 : stats.mode & 0o777,
+          relativePath === executableRelativePath && process.platform !== "win32" ? 0o755 : stats.mode & 0o777,
         )
       }
     }
     if (runtimeFingerprint(stagingDirectory) !== fingerprint) {
       throw new Error("The bundled parser changed during startup. Please reopen RxnCanvas.")
     }
-    if (process.platform !== "win32") fs.chmodSync(path.join(stagingDirectory, executableName), 0o755)
+    if (process.platform !== "win32") fs.chmodSync(path.join(stagingDirectory, executableRelativePath), 0o755)
     // Never replace a published directory: another app may still load modules from it.
     fs.renameSync(stagingDirectory, runtimeDirectory)
-    return path.join(runtimeDirectory, executableName)
+    return path.join(runtimeDirectory, executableRelativePath)
   } finally {
     fs.rmSync(stagingDirectory, { recursive: true, force: true })
   }

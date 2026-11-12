@@ -12,13 +12,15 @@ const parserImportsDirectory = path.join(buildRoot, "parser-imports")
 const prepareImportsPath = path.join(webRoot, "scripts", "prepare-engine-imports.py")
 const executableBaseName = "rxncanvas-engine"
 const executableName = process.platform === "win32" ? `${executableBaseName}.exe` : executableBaseName
-const executablePath = path.join(engineDir, executableBaseName, executableName)
+const executablePath = process.platform === "darwin"
+  ? path.join(engineDir, `${executableBaseName}.app`, "Contents", "MacOS", executableName)
+  : path.join(engineDir, executableBaseName, executableName)
 
 function main() {
   fs.mkdirSync(engineDir, { recursive: true })
   fs.mkdirSync(buildRoot, { recursive: true })
   assert(fs.existsSync(requirementsLockPath), `Missing locked engine dependencies: ${requirementsLockPath}`)
-  for (const staleName of ["rxncanvas-engine", "rxncanvas-engine.exe"]) {
+  for (const staleName of ["rxncanvas-engine", "rxncanvas-engine.exe", "rxncanvas-engine.app"]) {
     fs.rmSync(path.join(engineDir, staleName), { recursive: true, force: true })
   }
 
@@ -56,6 +58,9 @@ function main() {
     fs.chmodSync(executablePath, 0o755)
   }
   verifyEngineExecutable()
+  if (process.platform === "darwin") {
+    fs.rmSync(path.join(engineDir, executableBaseName), { recursive: true, force: true })
+  }
   console.log(`RxnCanvas bundled Python engine ready: ${path.relative(webRoot, executablePath)}`)
 }
 
@@ -64,6 +69,7 @@ function pyinstallerArgs() {
     "--clean",
     "--noconfirm",
     "--onedir",
+    ...(process.platform === "darwin" ? ["--windowed"] : []),
     "--name",
     executableBaseName,
     "--paths",

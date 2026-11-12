@@ -4,8 +4,8 @@ import type { ProjectPackageSerializationInput } from "./projectPackageWorkflow"
 const sourceKeys = new WeakMap<SourceFile, string>()
 const arrayKeys = new WeakMap<object, string>()
 
-export function projectDocumentKey(input: ProjectPackageSerializationInput): string {
-  return JSON.stringify({
+export function projectDocumentState(input: ProjectPackageSerializationInput) {
+  return {
     project: { id: input.project.id, label: input.project.label },
     files: input.files.map(sourceDocumentKey),
     canvases: input.canvases.map((canvas) => ({
@@ -16,8 +16,26 @@ export function projectDocumentKey(input: ProjectPackageSerializationInput): str
       barriers: arrayKey(canvas.barriers),
       annotations: arrayKey(canvas.annotations ?? emptyAnnotations),
     })),
-    energySettings: input.energySettings ?? { baselineNodeId: null, energySource: "solution" },
-  })
+    energySettings: JSON.stringify(input.energySettings ?? { baselineNodeId: null, energySource: "solution" }),
+  }
+}
+
+export type ProjectDocumentState = ReturnType<typeof projectDocumentState>
+
+export function sameProjectDocumentState(current: ProjectDocumentState, saved: ProjectDocumentState | undefined): boolean {
+  return saved !== undefined
+    && current.project.id === saved.project.id
+    && current.project.label === saved.project.label
+    && current.energySettings === saved.energySettings
+    && current.files.length === saved.files.length
+    && current.files.every((file, index) => file === saved.files[index])
+    && current.canvases.length === saved.canvases.length
+    && current.canvases.every((canvas, index) => {
+      const previous = saved.canvases[index]
+      return canvas.id === previous.id && canvas.label === previous.label
+        && canvas.nodes === previous.nodes && canvas.edges === previous.edges
+        && canvas.barriers === previous.barriers && canvas.annotations === previous.annotations
+    })
 }
 
 const emptyAnnotations: never[] = []

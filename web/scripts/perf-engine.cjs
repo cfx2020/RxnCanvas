@@ -8,7 +8,7 @@ const { performance } = require("node:perf_hooks")
 const { materializeEngineRuntime } = require("../electron/engine-runtime.cjs")
 
 const repoRoot = path.resolve(__dirname, "../..")
-const budgets = { freshReadyMs: 20000, warmReadyMs: 3000, firstParseMs: 1000 }
+const budgets = { freshReadyMs: 5000, warmReadyMs: 2000, firstParseMs: 1000 }
 
 async function measureRuntime(sourceDirectory, cacheDirectory, label) {
   const started = performance.now()
@@ -78,7 +78,8 @@ async function main() {
     console.log("Measure packaged parser fresh-cache and warm startup, plus first Gaussian/ORCA full-file parsing.\nUsage: node scripts/perf-engine.cjs [engine-directory]")
     return
   }
-  const sourceDirectory = path.resolve(process.argv[2] || path.join(__dirname, "../engine/rxncanvas-engine"))
+  const directoryName = process.platform === "darwin" ? "rxncanvas-engine.app" : "rxncanvas-engine"
+  const sourceDirectory = path.resolve(process.argv[2] || path.join(__dirname, "../engine", directoryName))
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-perf-engine-"))
   try {
     const cacheDirectory = path.join(temporaryDirectory, "cache")

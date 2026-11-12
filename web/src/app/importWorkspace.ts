@@ -471,33 +471,8 @@ export function reconcileProjectWorkspaceSourceNodes(
   refreshedSourceFileIds: ReadonlySet<string> = new Set(),
   refreshPairedGroups = false,
 ): ProjectWorkspaceSnapshot {
-  const reconciledCanvases = snapshot.canvases.map((canvas) => ({
-    ...canvas,
-    nodes: reconcileNodesWithPairedSourceFiles(canvas.nodes, snapshot.files, refreshedSourceFileIds, refreshPairedGroups),
-  }))
-  const activeCanvas = reconciledCanvases.find((canvas) => canvas.id === snapshot.activeCanvasId)
-    ?? reconciledCanvases[0]
-  if (!activeCanvas) return projectWorkspaceSnapshot(snapshot)
-  return projectWorkspaceSnapshot({
-    ...snapshot,
-    canvases: reconciledCanvases,
-    nodes: activeCanvas.nodes,
-    edges: activeCanvas.edges,
-    barriers: activeCanvas.barriers,
-    annotations: activeCanvas.annotations ?? [],
-    viewport: activeCanvas.viewport,
-    selectedNodeIds: activeCanvas.selectedNodeIds,
-    selectedEdgeIds: activeCanvas.selectedEdgeIds,
-    selectedBarrierIds: activeCanvas.selectedBarrierIds,
-  })
-}
-
-function reconcileNodesWithPairedSourceFiles(
-  nodes: FlowNode[],
-  files: SourceFile[],
-  refreshedSourceFileIds: ReadonlySet<string>,
-  refreshPairedGroups: boolean,
-): FlowNode[] {
+  if (snapshot.canvases.length === 0) return projectWorkspaceSnapshot(snapshot)
+  const files = snapshot.files
   const parsedImports = files.flatMap((file, index) => (
     file.parse && (!file.checksum || !file.parseChecksum || file.parseChecksum === file.checksum)
       ? [{ file, index, parsed: file.parse }]
@@ -523,7 +498,7 @@ function reconcileNodesWithPairedSourceFiles(
   const refreshedGroupKeys = new Set(files
     .filter((file) => refreshedSourceFileIds.has(file.id))
     .map(sourceFileDisplayGroupKey))
-  return nodes.map((node) => {
+  const reconcileNode = (node: FlowNode): FlowNode => {
     if (!node.sourceFileId) return node
     const sourceFile = fileById.get(node.sourceFileId)
     if (!sourceFile) return node
@@ -542,6 +517,24 @@ function reconcileNodesWithPairedSourceFiles(
       solvent: pairedNode.solvent,
       sourceStatus: pairedNode.sourceStatus,
     }
+  }
+  const reconciledCanvases = snapshot.canvases.map((canvas) => ({
+    ...canvas,
+    nodes: canvas.nodes.map(reconcileNode),
+  }))
+  const activeCanvas = reconciledCanvases.find((canvas) => canvas.id === snapshot.activeCanvasId)
+    ?? reconciledCanvases[0]
+  return projectWorkspaceSnapshot({
+    ...snapshot,
+    canvases: reconciledCanvases,
+    nodes: activeCanvas.nodes,
+    edges: activeCanvas.edges,
+    barriers: activeCanvas.barriers,
+    annotations: activeCanvas.annotations ?? [],
+    viewport: activeCanvas.viewport,
+    selectedNodeIds: activeCanvas.selectedNodeIds,
+    selectedEdgeIds: activeCanvas.selectedEdgeIds,
+    selectedBarrierIds: activeCanvas.selectedBarrierIds,
   })
 }
 

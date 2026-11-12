@@ -331,7 +331,8 @@ function resolveEngineCommand() {
     return [parts[0], parts.slice(1)]
   }
   if (isPackagedAppRuntime() && process.resourcesPath) {
-    return [resolveMaterializedPackagedEngine(path.join(process.resourcesPath, "engine", "rxncanvas-engine")), []]
+    const directoryName = process.platform === "darwin" ? "rxncanvas-engine.app" : "rxncanvas-engine"
+    return [resolveMaterializedPackagedEngine(path.join(process.resourcesPath, "engine", directoryName)), []]
   }
   const venv = path.join(defaultRepoRoot, "web", ".engine-build", "dev-venv")
   const venvPython = process.platform === "win32" ? path.join(venv, "Scripts", "python.exe") : path.join(venv, "bin", "python")

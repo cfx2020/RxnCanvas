@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { parseProjectPackage } from "../domain/projectPackages"
 import { autosaveProjectPackageToRuntime, saveProjectPackageToRuntime, type ProjectPackageSaveResult } from "./appRuntimeEffects"
 import { forgetBrowserProject } from "./browserProjectDocuments"
-import { projectDocumentKey, sourceFilesWithSavedMetadata } from "./projectDocumentState"
+import { projectDocumentState, sameProjectDocumentState, sourceFilesWithSavedMetadata, type ProjectDocumentState } from "./projectDocumentState"
 import type { ProjectPackageSerializationInput, ProjectValidationPayload } from "./projectPackageWorkflow"
 
 export type ProjectSaveInput = ProjectPackageSerializationInput & { lifecycleGeneration: number }
@@ -18,7 +18,7 @@ export function useProjectSaving(options: {
 }) {
   const latest = useRef(options)
   latest.current = options
-  const savedKeys = useRef(new Map<string, string>())
+  const savedStates = useRef(new Map<string, ProjectDocumentState>())
   const destinations = useRef(new Map<string, string | null>())
   const pending = useRef(new Map<string, Promise<boolean>>())
   const closingIds = useRef(new Set<string>())
@@ -31,17 +31,17 @@ export function useProjectSaving(options: {
   const inputFor = useCallback((id: string) => latest.current.inputs.find((input) => input.project.id === id), [])
   const isDirty = useCallback((id: string) => {
     const input = inputFor(id)
-    return Boolean(input && projectDocumentKey(input) !== savedKeys.current.get(id))
+    return Boolean(input && !sameProjectDocumentState(projectDocumentState(input), savedStates.current.get(id)))
   }, [inputFor])
   const markOpened = useCallback((input: ProjectSaveInput, filePath?: string | null) => {
     closingIds.current.delete(input.project.id)
-    savedKeys.current.set(input.project.id, projectDocumentKey(input))
+    savedStates.current.set(input.project.id, projectDocumentState(input))
     destinations.current.set(input.project.id, filePath ?? null)
     setRevision((value) => value + 1)
   }, [])
   const forget = useCallback((id: string) => {
     closingIds.current.delete(id)
-    savedKeys.current.delete(id)
+    savedStates.current.delete(id)
     destinations.current.delete(id)
     forgetBrowserProject(id)
     setRevision((value) => value + 1)
@@ -79,7 +79,7 @@ export function useProjectSaving(options: {
         if (!current || current.lifecycleGeneration !== input.lifecycleGeneration) return false
         const saved = result.content ? parseProjectPackage(result.content) : null
         const persistedInput = saved ? { ...input, files: sourceFilesWithSavedMetadata(input.files, saved.files, input.files) } : input
-        savedKeys.current.set(id, projectDocumentKey(persistedInput))
+        savedStates.current.set(id, projectDocumentState(persistedInput))
         destinations.current.set(id, result.filePath ?? destinations.current.get(id) ?? null)
         latest.current.onSaved(input, result)
         setRevision((value) => value + 1)

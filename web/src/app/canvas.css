@@ -329,7 +329,6 @@
   transform-origin: 0 0;
 }
 
-.canvas-surface.is-live-pan .canvas-world,
 .canvas-surface.is-live-node-drag .reaction-node.is-live-dragging {
   will-change: transform;
 }

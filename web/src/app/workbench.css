@@ -808,7 +808,6 @@ select,
   font-size: var(--rxn-font-caption);
   font-weight: 800;
   box-shadow: 0 8px 20px rgba(48, 79, 96, 0.1);
-  backdrop-filter: blur(10px);
 }
 
 .node-footer {
@@ -11639,6 +11638,20 @@ body.is-resizing-project-rail-sections * {
   }
 }
 
+.canvas-surface :is(
+  .reaction-node,
+  .node-structure-fullscreen,
+  .node-connector,
+  .node-barrier-handle,
+  .node-title-input,
+  .barrier-label-button,
+  .barrier-label-editor input
+),
+.canvas-surface .node-barrier-handle::before {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 .canvas-surface:is(.is-live-pan, .is-live-node-drag) :is(
   .reaction-node,
   .node-structure-fullscreen,
@@ -11649,8 +11662,6 @@ body.is-resizing-project-rail-sections * {
   .barrier-label-editor input
 ),
 .canvas-surface:is(.is-live-pan, .is-live-node-drag) .node-barrier-handle::before {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
   transition: none !important;
 }
 

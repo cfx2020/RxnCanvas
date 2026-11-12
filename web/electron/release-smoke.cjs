@@ -383,7 +383,8 @@ function verifyCurrentPlatformUnpackedApp() {
   const executablePath = path.join(appPath, "Contents", "MacOS", "RxnCanvas")
   const asarPath = path.join(appPath, "Contents", "Resources", "app.asar")
   const resourcesIconPath = path.join(appPath, "Contents", "Resources", "icon.icns")
-  const enginePath = path.join(appPath, "Contents", "Resources", "engine", "rxncanvas-engine", "rxncanvas-engine")
+  const engineBundlePath = path.join(appPath, "Contents", "Resources", "engine", "rxncanvas-engine.app")
+  const enginePath = path.join(engineBundlePath, "Contents", "MacOS", "rxncanvas-engine")
 
   assert(fs.existsSync(infoPlistPath), "mac unpacked app missing Info.plist")
   assert(fs.existsSync(executablePath), "mac unpacked app missing executable")
@@ -415,7 +416,15 @@ function verifyCurrentPlatformUnpackedApp() {
   assert(infoPlist.includes("icon.icns"), "Info.plist missing app icon reference")
   assert(fs.existsSync(enginePath), "mac unpacked app missing bundled rxncanvas-engine")
   assert(fs.statSync(enginePath).mode & 0o111, "bundled rxncanvas-engine is not executable")
-  assert(fs.statSync(path.join(path.dirname(enginePath), "_internal")).isDirectory(), "bundled engine dependencies are missing")
+  assert(fs.existsSync(path.join(engineBundlePath, "Contents", "Info.plist")), "mac parser bundle missing Info.plist")
+  assert(fs.existsSync(path.join(engineBundlePath, "Contents", "_CodeSignature", "CodeResources")), "mac parser bundle missing its resource seal")
+  const engineResourcesPath = path.join(engineBundlePath, "Contents", "Resources")
+  const engineFrameworksPath = path.join(engineBundlePath, "Contents", "Frameworks")
+  assert(fs.existsSync(path.join(engineResourcesPath, "cclib", "parser", "gaussianparser.py")), "bundled engine cclib parsers are missing")
+  const hasPythonRuntime = [engineResourcesPath, engineFrameworksPath]
+    .flatMap((directory) => fs.readdirSync(directory))
+    .some((name) => /^libpython.*\.dylib$/.test(name))
+  assert(hasPythonRuntime, "bundled engine Python runtime libraries are missing")
   verifyCurrentMacElectronLocales(appPath, asarPath)
   verifyCurrentAsarBuildResources(asarPath)
 }

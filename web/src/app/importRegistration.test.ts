@@ -840,7 +840,7 @@ describe("importRegistration", () => {
     expect(next.nodes[0]).toEqual(existingNode)
   })
 
-  it("repairs stale paired node energy when an existing project snapshot is reopened", () => {
+  it("repairs paired energies across reopened canvases while preserving each node's edits", () => {
     const gas = {
       ...sourceFile("saved-pair-gas", parseResult([candidate({
         candidateId: "gas",
@@ -879,19 +879,34 @@ describe("importRegistration", () => {
       position: { x: 12, y: 34 },
     }
     const savedSnapshot = workspaceSnapshot({ files: [gas, sol], nodes: [staleNode] })
+    const otherNode = { ...staleNode, id: "other-node", label: "Another path", position: { x: 90, y: 80 }, coefficient: 2 }
+    savedSnapshot.canvases.push({
+      ...savedSnapshot.canvases[0],
+      id: "other-canvas",
+      nodes: [otherNode],
+    })
 
     const reopened = reconcileProjectWorkspaceSourceNodes(savedSnapshot)
 
-    expect(reopened.nodes[0]).toMatchObject({
-      id: staleNode.id,
-      position: staleNode.position,
+    const expectedEnergy = {
+      solvent: "SMD",
       energySolution: -60.25,
       energyTable: {
         egasHartree: -60,
         esolHartree: -60.25,
         gsolHartree: -60.05,
       },
+    }
+    expect(reopened.nodes[0]).toMatchObject({
+      ...staleNode,
+      ...expectedEnergy,
     })
+    expect(reopened.canvases[1].nodes[0]).toMatchObject({
+      ...otherNode,
+      ...expectedEnergy,
+    })
+    expect(savedSnapshot.nodes[0].energySolution).toBe(-59.8)
+    expect(savedSnapshot.canvases[1].nodes[0].energySolution).toBe(-59.8)
   })
 
   it("replaces a failed same-name staged placeholder when a source is reimported", () => {

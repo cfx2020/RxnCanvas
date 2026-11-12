@@ -8,19 +8,24 @@ const { promisify } = require("node:util")
 
 const { materializeEngineRuntime } = require("./engine-runtime.cjs")
 const { runEngineRequest, shutdownEngineWorkers } = require("./engine-bridge.cjs")
+const executableRelativePath = process.platform === "darwin"
+  ? path.join("Contents", "MacOS", "rxncanvas-engine")
+  : process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
 
 test("materialized packaged engine remains stable when its source is replaced", (t) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-engine-materialized-"))
   const sourceDirectory = path.join(tempDir, "source")
-  const sourcePath = path.join(sourceDirectory, process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine")
+  const sourcePath = path.join(sourceDirectory, executableRelativePath)
+  const executableDirectory = path.dirname(sourcePath)
   const runtimeDirectory = path.join(tempDir, "runtime")
-  fs.mkdirSync(path.join(sourceDirectory, "_internal"), { recursive: true })
+  fs.mkdirSync(path.join(executableDirectory, "_internal"), { recursive: true })
   fs.writeFileSync(sourcePath, "engine-before-rebuild", "utf8")
-  fs.writeFileSync(path.join(sourceDirectory, "_internal", "dependency"), "dependency-before-rebuild")
-  if (process.platform !== "win32") fs.symlinkSync("dependency", path.join(sourceDirectory, "_internal", "library"))
+  fs.writeFileSync(path.join(executableDirectory, "_internal", "dependency"), "dependency-before-rebuild")
+  if (process.platform !== "win32") fs.symlinkSync("dependency", path.join(executableDirectory, "_internal", "library"))
   t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }))
 
   const executablePath = materializeEngineRuntime(sourceDirectory, runtimeDirectory)
+  if (process.platform === "darwin") assert.match(executablePath, /\.app\/Contents\/MacOS\/rxncanvas-engine$/)
   const originalInode = fs.statSync(executablePath).ino
   const originalDependencyInode = fs.statSync(path.join(path.dirname(executablePath), "_internal", "dependency")).ino
   assert.equal(materializeEngineRuntime(sourceDirectory, runtimeDirectory), executablePath)
@@ -36,7 +41,7 @@ test("materialized packaged engine remains stable when its source is replaced", 
     originalDependencyInode,
     "unchanged dependencies should retain their assessed file identity across engine updates",
   )
-  fs.writeFileSync(path.join(sourceDirectory, "_internal", "dependency"), "updated-dependency")
+  fs.writeFileSync(path.join(executableDirectory, "_internal", "dependency"), "updated-dependency")
   const newDependencyExecutablePath = materializeEngineRuntime(sourceDirectory, runtimeDirectory)
   assert.notEqual(newDependencyExecutablePath, updatedExecutablePath)
   fs.unlinkSync(path.join(path.dirname(newDependencyExecutablePath), "_internal", "dependency"))
@@ -58,10 +63,10 @@ test("runtime cache replaces corrupt shared files without writing through publis
   t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }))
   const source = path.join(tempDir, "source")
   const cache = path.join(tempDir, "cache")
-  const executableName = process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
-  fs.mkdirSync(source)
-  fs.writeFileSync(path.join(source, executableName), "engine")
-  fs.writeFileSync(path.join(source, "dependency"), "valid")
+  const sourcePath = path.join(source, executableRelativePath)
+  fs.mkdirSync(path.dirname(sourcePath), { recursive: true })
+  fs.writeFileSync(sourcePath, "engine")
+  fs.writeFileSync(path.join(path.dirname(sourcePath), "dependency"), "valid")
   const published = path.dirname(materializeEngineRuntime(source, cache))
   const previousDependency = path.join(published, "dependency")
   fs.writeFileSync(previousDependency, "corrupt")
@@ -78,12 +83,12 @@ test("concurrent apps publish complete runtime copies and ignore interrupted pre
   t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }))
   const sourceDirectory = path.join(tempDir, "source")
   const cacheDirectory = path.join(tempDir, "cache")
-  const executableName = process.platform === "win32" ? "rxncanvas-engine.exe" : "rxncanvas-engine"
-  fs.mkdirSync(path.join(sourceDirectory, "_internal"), { recursive: true })
-  fs.writeFileSync(path.join(sourceDirectory, executableName), "complete-executable")
-  fs.writeFileSync(path.join(sourceDirectory, "_internal", "dependency"), Buffer.alloc(1024 * 1024, 7))
+  const sourcePath = path.join(sourceDirectory, executableRelativePath)
+  fs.mkdirSync(path.join(path.dirname(sourcePath), "_internal"), { recursive: true })
+  fs.writeFileSync(sourcePath, "complete-executable")
+  fs.writeFileSync(path.join(path.dirname(sourcePath), "_internal", "dependency"), Buffer.alloc(1024 * 1024, 7))
   fs.mkdirSync(path.join(cacheDirectory, ".preparing-interrupted"), { recursive: true })
-  fs.writeFileSync(path.join(cacheDirectory, ".preparing-interrupted", executableName), "incomplete")
+  fs.writeFileSync(path.join(cacheDirectory, ".preparing-interrupted", "incomplete"), "incomplete")
   const script = `const { materializeEngineRuntime } = require(process.argv[1]); console.log(materializeEngineRuntime(process.argv[2], process.argv[3]))`
   const published = await Promise.all(Array.from({ length: 3 }, () => promisify(execFile)(
     process.execPath, ["-e", script, require.resolve("./engine-runtime.cjs"), sourceDirectory, cacheDirectory],

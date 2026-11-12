@@ -8,6 +8,7 @@ web/release-fixed-*/
 web/.engine-build/
 web/engine/*-engine
 web/engine/*-engine.exe
+web/engine/*-engine.app/
 web/.vite/
 web/playwright-report/
 web/test-results/

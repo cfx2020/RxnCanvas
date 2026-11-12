@@ -1,7 +1,8 @@
 const assert = require("node:assert/strict")
 const test = require("node:test")
 const vm = require("node:vm")
-const { startFrameMeasurement, stopFrameMeasurement, assertBudgets } = require("./perf-e2e.cjs")
+const { strFromU8, unzipSync } = require("fflate")
+const { createProjectArchive, startFrameMeasurement, stopFrameMeasurement, assertBudgets } = require("./perf-e2e.cjs")
 
 function browserFrames() {
   let nextId = 0
@@ -31,6 +32,26 @@ function browserFrames() {
 function metrics(raf) {
   return { raf, sidebar: { layoutCount: 1, recalcStyleCount: 1 }, consoleErrors: [] }
 }
+
+test("real-workspace archive fixture preserves project state and creates source placeholders", () => {
+  const content = JSON.stringify({
+    schemaVersion: 2,
+    packageKind: "rxncanvas-project",
+    project: { id: "fixture", label: "Fixture" },
+    files: [{
+      id: "source-1", name: "input.log", storedPath: "sources/input.log", size: 42, checksum: "sha256:fixture",
+    }],
+    canvases: [{ id: "canvas-1", nodes: [], edges: [], barriers: [] }],
+    activeCanvasId: "canvas-1",
+  })
+
+  const archive = createProjectArchive(content, new Uint8Array())
+  const entries = unzipSync(archive.bytes)
+  assert.equal(strFromU8(entries[".rxncanvas/project.json"]), content)
+  assert.equal(strFromU8(entries[".rxncanvas/manifest.json"]).includes("sha256:fixture"), true)
+  assert.equal(strFromU8(entries["sources/input.log"]), "")
+  assert.equal(archive.sourcePayloadBytes, 0)
+})
 
 test("measures browser frames independently of sparse or multiple application callbacks", () => {
   const browser = browserFrames()
@@ -91,4 +112,12 @@ test("rejects delayed first movement and per-frame canvas layout reads", () => {
     ...measured,
     pan: [{ direction: 1, raf: measured.raf, input: { firstUpdateMs: 150, layoutReads: 0 } }],
   }), /pan 1 first update 150/)
+  assert.throws(() => assertBudgets({
+    ...measured,
+    workspaceOpen: { readyAfterTwoFramesMs: 2500 },
+  }), /renderer open 2500/)
+  assert.throws(() => assertBudgets({
+    ...measured,
+    zoom: { wheelEvents: 40, raf: measured.raf, input: { firstUpdateMs: 150, layoutReads: 40 } },
+  }), /zoom first update 150/)
 })
