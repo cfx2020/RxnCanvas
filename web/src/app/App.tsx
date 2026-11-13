@@ -3,7 +3,7 @@ import { sourceFilesWithSavedMetadata } from "./projectDocumentState"
 import { openBrowserProjectArchive, rememberBrowserProjectSource } from "./browserProjectDocuments"
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog"
 import { ProjectWelcome } from "./ProjectWelcome"
-import { isPathEdge } from "../domain/reactionGraphRoles"
+import { useCanvasPreview } from "./useCanvasPreview"
 import {
   useCallback,
   useEffect,
@@ -50,7 +50,7 @@ import {
   resizedNodeSize,
   worldPointFromClientPoint,
 } from "./canvasGeometry"
-import { createBarrierSegment, createFlowEdgeSegment, type BarrierRelativeEnergyLookup } from "./canvasDrawing"
+import type { BarrierRelativeEnergyLookup } from "./canvasDrawing"
 import {
   applyNodeSize,
   canvasBarrierSelectionTransition,
@@ -257,57 +257,6 @@ function fitViewportToNodes(nodes: FlowNode[], canvas: HTMLDivElement | null): C
   return fitViewportToNodesForSize(nodes, canvasSizeFromElement(canvas, fallbackCanvasSize))
 }
 
-function inlineElementWidth(element: HTMLElement, fallback: number): number {
-  const styleWidth = Number.parseFloat(element.style.width)
-  if (Number.isFinite(styleWidth) && styleWidth > 0) return styleWidth
-  if (element.offsetWidth > 0) return element.offsetWidth
-  return fallback
-}
-
-function findElementByData<T extends Element>(
-  root: ParentNode | null,
-  selector: string,
-  dataKey: string,
-  value: string,
-): T | null {
-  const elements = root?.querySelectorAll<T>(selector) ?? []
-  return Array.from(elements).find((element) => {
-    const dataset = (element as unknown as { dataset?: DOMStringMap }).dataset
-    return dataset?.[dataKey] === value
-  }) ?? null
-}
-
-type CachedEdgeDragPreview = {
-  edge: FlowEdge
-  midpoint: SVGCircleElement | null
-  hitPath: SVGPathElement | null
-  visiblePath: SVGPathElement | null
-  labelElement: HTMLElement | null
-  labelWidth: number
-}
-
-type CachedBarrierDragPreview = {
-  barrier: FlowBarrier
-  hitPath: SVGPathElement | null
-  guidePath: SVGPathElement | null
-  arrowPath: SVGPathElement | null
-  labelElement: HTMLElement | null
-  labelWidth: number
-}
-
-type NodeDragPreviewCache = {
-  nodeId: string
-  node: FlowNode
-  nodeMap: Map<string, FlowNode>
-  element: HTMLElement | null
-  edges: CachedEdgeDragPreview[]
-  barriers: CachedBarrierDragPreview[]
-}
-
-type NodeResizePreviewCache = NodeDragPreviewCache & {
-  originSize: SurfaceSize
-}
-
 const energyUnitStorageKey = "rxncanvas-energy-output-unit"
 const projectRailWidthStorageKey = "rxncanvas-project-rail-width"
 const inspectorWidthStorageKey = "rxncanvas-inspector-width"
@@ -447,8 +396,7 @@ export function App() {
   const exportTriggerRef = useRef<HTMLButtonElement | null>(null)
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null)
   const contextMenuRef = useRef<HTMLDivElement | null>(null)
-  const dragPreviewNodeRef = useRef<{ nodeId: string; element: HTMLElement | null } | null>(null)
-  const dragPreviewGeometryRef = useRef<NodeDragPreviewCache | null>(null)
+  const nodeResizeCleanupRef = useRef<(() => void) | null>(null)
   const lastImagePasteAtRef = useRef(0)
   const canvasClipboardRef = useRef<CanvasClipboardPayload | null>(null)
   const canvasClipboardPasteIndexRef = useRef(0)
@@ -696,13 +644,12 @@ export function App() {
   const pointerMoveFrameRef = useRef<number | null>(null)
   const pendingPointerMoveRef = useRef<{ pointerId: number; clientX: number; clientY: number } | null>(null)
   const pointerSurfaceRef = useRef<{ pointerId: number; origin: Point | null } | null>(null)
-  const liveViewportRef = useRef<CanvasViewport>(viewport)
-  const livePanActiveRef = useRef(false)
-  const resizePreviewGeometryRef = useRef<NodeResizePreviewCache | null>(null)
-
-  useLayoutEffect(() => {
-    liveViewportRef.current = viewport
-  }, [viewport])
+  const {
+    getViewport, previewCanvasViewport, finishCanvasViewportPreview,
+    startNodeDragPreview, previewNodePosition, startNodeResizePreview, previewNodeSize, clearDragPreview,
+  } = useCanvasPreview({
+    canvasRef, canvasWorldRef, viewport, nodeMap, edges, barriers, energyDisplayOptions, relativeEnergyByNodeId,
+  })
 
   useLayoutEffect(() => {
     activeProjectIdRef.current = activeProjectId
@@ -712,188 +659,10 @@ export function App() {
     activeCanvasTabIdRef.current = activeCanvasTabId
   }, [activeCanvasTabId])
 
-  const setCanvasLivePanActive = useCallback((active: boolean) => {
-    if (livePanActiveRef.current === active) return
-    livePanActiveRef.current = active
-    canvasRef.current?.classList.toggle("is-live-pan", active)
-  }, [])
-
-  const previewCanvasViewport = useCallback((nextViewport: CanvasViewport) => {
-    liveViewportRef.current = nextViewport
-    const world = canvasWorldRef.current
-    if (!world) return
-    setCanvasLivePanActive(true)
-    world.style.transform = `translate(${nextViewport.x}px, ${nextViewport.y}px) scale(${nextViewport.zoom})`
-  }, [setCanvasLivePanActive])
-
-  const finishCanvasViewportPreview = useCallback(() => {
-    setCanvasLivePanActive(false)
-  }, [setCanvasLivePanActive])
-
   const commitMinimapViewport = useCallback((nextViewport: CanvasViewport) => {
     finishCanvasViewportPreview()
     setViewport(nextViewport)
   }, [finishCanvasViewportPreview])
-
-  const buildNodeDragPreviewCache = useCallback((nodeId: string, preferredElement?: HTMLElement | null): NodeDragPreviewCache | null => {
-    const canvas = canvasRef.current
-    const node = nodeMap.get(nodeId)
-    if (!canvas || !node) return null
-    const element = preferredElement?.dataset.flowNodeId === nodeId
-      ? preferredElement
-      : Array.from(canvas.querySelectorAll<HTMLElement>("[data-flow-node-id]"))
-        .find((item) => item.dataset.flowNodeId === nodeId) ?? null
-
-    const edgePreviews = edges.flatMap<CachedEdgeDragPreview>((edge) => {
-      const path = edges.find((item) => item.id === edge.pathEdgeId)
-      if (![edge.sourceId, edge.targetId, path?.sourceId, path?.targetId].includes(nodeId)) return []
-      const source = nodeMap.get(edge.sourceId)
-      const target = nodeMap.get(edge.targetId)
-      if (!source || !target) return []
-      const edgeElement = findElementByData<SVGGElement>(canvas, "[data-flow-edge-id]", "flowEdgeId", edge.id)
-      const labelElement = findElementByData<HTMLElement>(canvas, "[data-flow-edge-label-id]", "flowEdgeLabelId", edge.id)
-      return [{
-        edge,
-        midpoint: findElementByData<SVGCircleElement>(canvas, "[data-flow-midpoint-edge-id]", "flowMidpointEdgeId", edge.id),
-        hitPath: edgeElement?.querySelector<SVGPathElement>(".edge-hit-path") ?? null,
-        visiblePath: edgeElement?.querySelector<SVGPathElement>(".edge-visible-path") ?? null,
-        labelElement,
-        labelWidth: labelElement ? inlineElementWidth(labelElement, 80) : 80,
-      }]
-    })
-
-    const barrierPreviews = barriers.flatMap<CachedBarrierDragPreview>((barrier) => {
-      if (barrier.sourceId !== nodeId && barrier.targetId !== nodeId) return []
-      const barrierElement = findElementByData<SVGGElement>(canvas, "[data-flow-barrier-id]", "flowBarrierId", barrier.id)
-      const labelElement = findElementByData<HTMLElement>(canvas, "[data-flow-barrier-label-id]", "flowBarrierLabelId", barrier.id)
-      return [{
-        barrier,
-        hitPath: barrierElement?.querySelector<SVGPathElement>(".barrier-hit-path") ?? null,
-        guidePath: barrierElement?.querySelector<SVGPathElement>(".barrier-guide") ?? null,
-        arrowPath: barrierElement?.querySelector<SVGPathElement>(".barrier-arrow") ?? null,
-        labelElement,
-        labelWidth: labelElement ? inlineElementWidth(labelElement, 100) : 100,
-      }]
-    })
-
-    const cache = {
-      nodeId,
-      node,
-      nodeMap,
-      element,
-      edges: edgePreviews,
-      barriers: barrierPreviews,
-    }
-    dragPreviewGeometryRef.current = cache
-    dragPreviewNodeRef.current = { nodeId, element }
-    return cache
-  }, [barriers, edges, nodeMap])
-
-  const previewNodePosition = useCallback((nodeId: string, position: Point) => {
-    let cache = dragPreviewGeometryRef.current?.nodeId === nodeId
-      ? dragPreviewGeometryRef.current
-      : null
-    if (!cache || !cache.element?.isConnected) cache = buildNodeDragPreviewCache(nodeId)
-    const target = cache?.element ?? null
-    if (!cache || !target) return
-    canvasRef.current?.classList.add("is-live-node-drag")
-    target.classList.add("is-live-dragging")
-    target.style.transform = `translate(${position.x}px, ${position.y}px)`
-
-    const previewNode = { ...cache.node, position }
-    const previewNodeMap = new Map(cache.nodeMap)
-    previewNodeMap.set(nodeId, previewNode)
-    for (const edgePreview of cache.edges) {
-      const segment = createFlowEdgeSegment(edgePreview.edge, previewNodeMap, edges)
-      if (!segment) continue
-      edgePreview.midpoint?.setAttribute("cx", String(segment.labelPoint.x))
-      edgePreview.midpoint?.setAttribute("cy", String(segment.labelPoint.y))
-      edgePreview.hitPath?.setAttribute("d", segment.path)
-      edgePreview.visiblePath?.setAttribute("d", segment.path)
-      if (edgePreview.labelElement) {
-        edgePreview.labelElement.style.transform = `translate(${segment.labelPoint.x - edgePreview.labelWidth / 2}px, ${segment.labelPoint.y - (isPathEdge(edgePreview.edge) ? 48 : 16)}px)`
-      }
-    }
-
-    if (cache.barriers.length > 0) {
-      for (const barrierPreview of cache.barriers) {
-        const segment = createBarrierSegment(barrierPreview.barrier, previewNodeMap, energyDisplayOptions, relativeEnergyByNodeId)
-        if (!segment) continue
-        barrierPreview.hitPath?.setAttribute("d", segment.arrowPath)
-        barrierPreview.guidePath?.setAttribute("d", segment.guidePath)
-        barrierPreview.arrowPath?.setAttribute("d", segment.arrowPath)
-        if (barrierPreview.labelElement) {
-          barrierPreview.labelElement.style.transform = `translate(${segment.labelPoint.x - barrierPreview.labelWidth / 2}px, ${segment.labelPoint.y - 20}px)`
-        }
-      }
-    }
-  }, [buildNodeDragPreviewCache, edges, energyDisplayOptions, relativeEnergyByNodeId])
-
-  const clearDragPreview = useCallback(() => {
-    setCanvasLivePanActive(false)
-    canvasRef.current?.classList.remove("is-live-node-drag", "is-live-node-resize")
-    dragPreviewNodeRef.current?.element?.classList.remove("is-live-dragging", "is-live-resizing")
-    dragPreviewNodeRef.current = null
-    dragPreviewGeometryRef.current = null
-    resizePreviewGeometryRef.current = null
-  }, [setCanvasLivePanActive])
-
-  const startNodeResizePreview = useCallback((nodeId: string, originSize: SurfaceSize, element?: HTMLElement | null) => {
-    const dragCache = buildNodeDragPreviewCache(nodeId, element)
-    if (!dragCache) return null
-    const resizeCache: NodeResizePreviewCache = {
-      ...dragCache,
-      originSize,
-    }
-    resizePreviewGeometryRef.current = resizeCache
-    canvasRef.current?.classList.add("is-live-node-drag", "is-live-node-resize")
-    dragCache.element?.classList.add("is-live-dragging", "is-live-resizing")
-    return resizeCache
-  }, [buildNodeDragPreviewCache])
-
-  const previewNodeSize = useCallback((nodeId: string, size: SurfaceSize) => {
-    let cache = resizePreviewGeometryRef.current?.nodeId === nodeId
-      ? resizePreviewGeometryRef.current
-      : null
-    if (!cache || !cache.element?.isConnected) {
-      const node = nodeMap.get(nodeId)
-      cache = node ? startNodeResizePreview(nodeId, flowNodeSize(node)) : null
-    }
-    const element = cache?.element ?? null
-    if (!cache || !element) return
-    canvasRef.current?.classList.add("is-live-node-drag", "is-live-node-resize")
-    element.classList.add("is-live-dragging", "is-live-resizing")
-    element.style.width = `${size.width}px`
-    element.style.height = `${size.height}px`
-
-    const previewNode = { ...cache.node, size }
-    const previewNodeMap = new Map(cache.nodeMap)
-    previewNodeMap.set(nodeId, previewNode)
-    for (const edgePreview of cache.edges) {
-      const segment = createFlowEdgeSegment(edgePreview.edge, previewNodeMap, edges)
-      if (!segment) continue
-      edgePreview.midpoint?.setAttribute("cx", String(segment.labelPoint.x))
-      edgePreview.midpoint?.setAttribute("cy", String(segment.labelPoint.y))
-      edgePreview.hitPath?.setAttribute("d", segment.path)
-      edgePreview.visiblePath?.setAttribute("d", segment.path)
-      if (edgePreview.labelElement) {
-        edgePreview.labelElement.style.transform = `translate(${segment.labelPoint.x - edgePreview.labelWidth / 2}px, ${segment.labelPoint.y - (isPathEdge(edgePreview.edge) ? 48 : 16)}px)`
-      }
-    }
-
-    if (cache.barriers.length > 0) {
-      for (const barrierPreview of cache.barriers) {
-        const segment = createBarrierSegment(barrierPreview.barrier, previewNodeMap, energyDisplayOptions, relativeEnergyByNodeId)
-        if (!segment) continue
-        barrierPreview.hitPath?.setAttribute("d", segment.arrowPath)
-        barrierPreview.guidePath?.setAttribute("d", segment.guidePath)
-        barrierPreview.arrowPath?.setAttribute("d", segment.arrowPath)
-        if (barrierPreview.labelElement) {
-          barrierPreview.labelElement.style.transform = `translate(${segment.labelPoint.x - barrierPreview.labelWidth / 2}px, ${segment.labelPoint.y - 20}px)`
-        }
-      }
-    }
-  }, [edges, energyDisplayOptions, nodeMap, relativeEnergyByNodeId, startNodeResizePreview])
 
   useLayoutEffect(() => {
     const updateToolbarMetrics = () => {
@@ -1498,9 +1267,9 @@ export function App() {
         origin = { x: rect?.left ?? 0, y: rect?.top ?? 0 }
         if (pointerSurfaceRef.current) pointerSurfaceRef.current.origin = origin
       }
-      return worldPointFromClientPoint(point, origin, liveViewportRef.current)
+      return worldPointFromClientPoint(point, origin, getViewport())
     },
-    [],
+    [getViewport],
   )
 
   useEffect(() => {
@@ -1535,10 +1304,10 @@ export function App() {
   useEffect(() => subscribeCanvasWheel({
     canvas: viewMode === "canvas" ? canvasRef.current : null,
     setViewport,
-    getViewport: () => liveViewportRef.current,
+    getViewport,
     previewViewport: previewCanvasViewport,
     finishPreview: finishCanvasViewportPreview,
-  }), [activeProjectId, activeCanvasTabId, finishCanvasViewportPreview, previewCanvasViewport, viewMode])
+  }), [activeProjectId, activeCanvasTabId, finishCanvasViewportPreview, getViewport, previewCanvasViewport, viewMode])
 
   const handleCanvasPointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
@@ -1576,7 +1345,7 @@ export function App() {
 
   const handleNodePointerDown = useCallback(
     (event: PointerEvent<HTMLElement>, node: FlowNode) => {
-      buildNodeDragPreviewCache(node.id, event.currentTarget)
+      startNodeDragPreview(node.id, event.currentTarget)
       handleNodePointerDownAction({
         event,
         node,
@@ -1598,7 +1367,7 @@ export function App() {
     [
       appStateSetters,
       barriers,
-      buildNodeDragPreviewCache,
+      startNodeDragPreview,
       edges,
       isMacCopyDragPlatform,
       nodes,
@@ -1613,6 +1382,7 @@ export function App() {
 
   const handleNodeResizePointerDown = useCallback((event: PointerEvent<HTMLElement>, node: FlowNode) => {
     if (event.button !== 0) return
+    nodeResizeCleanupRef.current?.()
     event.preventDefault()
     event.stopPropagation()
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -1620,7 +1390,7 @@ export function App() {
     const pointerId = event.pointerId
     const startWorld = screenToWorld({ x: event.clientX, y: event.clientY })
     const originSize = flowNodeSize(node)
-    startNodeResizePreview(node.id, originSize, event.currentTarget.closest<HTMLElement>("[data-flow-node-id]"))
+    startNodeResizePreview(node.id, event.currentTarget.closest<HTMLElement>("[data-flow-node-id]"))
     const snapshot: CanvasEditSnapshot = {
       ...currentEditSnapshot(),
       selectedNodeIds: [node.id],
@@ -1646,6 +1416,7 @@ export function App() {
       window.removeEventListener("pointermove", handlePointerMove)
       window.removeEventListener("pointerup", handlePointerUp)
       window.removeEventListener("pointercancel", handlePointerCancel)
+      nodeResizeCleanupRef.current = null
       clearDragPreview()
     }
 
@@ -1671,6 +1442,7 @@ export function App() {
       setNodes((current) => applyNodeSize(current, node.id, originSize))
     }
 
+    nodeResizeCleanupRef.current = cleanup
     window.addEventListener("pointermove", handlePointerMove)
     window.addEventListener("pointerup", handlePointerUp)
     window.addEventListener("pointercancel", handlePointerCancel)
@@ -1719,7 +1491,11 @@ export function App() {
     if (payload) applyPointerMovePayload(payload)
   }, [applyPointerMovePayload])
 
-  useEffect(() => cancelScheduledPointerMove, [cancelScheduledPointerMove])
+  useEffect(() => () => {
+    cancelScheduledPointerMove()
+    nodeResizeCleanupRef.current?.()
+    clearDragPreview()
+  }, [activeProjectId, activeCanvasTabId, cancelScheduledPointerMove, clearDragPreview])
 
   const handlePointerMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {

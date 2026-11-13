@@ -1,3 +1,5 @@
+const { recordPerformanceEvent } = require("./performance-log.cjs")
+recordPerformanceEvent("main-entry")
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } = require("electron")
 const { execFile } = require("node:child_process")
 const fs = require("node:fs/promises")
@@ -1674,10 +1676,13 @@ ipcMain.handle("rxncanvas:open-source-file", async (_event, payload) => {
 ipcMain.handle("rxncanvas:engine-status", async () => getEngineStatus(runtimeSmokeExit ? { timeoutMs: runtimeSmokeTimeoutMs } : {}))
 
 async function readProjectPackageWithValidation(filePath, documents = projectDocuments) {
+  recordPerformanceEvent("document-open-start")
   const opened = await documents.open(filePath)
+  recordPerformanceEvent("document-extracted")
   const { projectDirectory } = opened
   const content = opened.content
   const validation = await validateProjectPackageContent(content, projectDirectory)
+  recordPerformanceEvent("document-validated")
   return { ...opened, content, projectDirectory, validation }
 }
 
@@ -1780,6 +1785,7 @@ function runtimeProjectComparisonKey(projectPath) {
 }
 
 app.whenReady().then(async () => {
+  recordPerformanceEvent("app-ready")
   app.setName("RxnCanvas")
   void getEngineStatus()
   recentProjectsStorePath = path.join(userDataDirectory(), "recent-projects.json")

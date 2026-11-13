@@ -219,13 +219,13 @@ describe("appCanvasPointerActions", () => {
     })
   })
 
-  it("finishes a barrier from its magnetic middle-side target", () => {
+  it.each(["pointerup", "pointercancel"])("handles a barrier's magnetic target on %s", (type) => {
     const setBarriers = vi.fn()
     const setBarrierDraft = vi.fn()
     const pushEditHistory = vi.fn()
 
     endCanvasPointerAction({
-      event: pointerEvent<HTMLDivElement>({ clientX: 288, clientY: 229 }),
+      event: pointerEvent<HTMLDivElement>({ type, clientX: 288, clientY: 229 }),
       dragState: null,
       connectionDraft: null,
       barrierDraft: {
@@ -247,11 +247,16 @@ describe("appCanvasPointerActions", () => {
       pushEditHistory,
     })
 
-    expect(pushEditHistory).toHaveBeenCalledTimes(1)
-    expect(setBarriers).toHaveBeenCalledWith([expect.objectContaining({
-      sourceId: "node-a",
-      targetId: "node-b",
-    })])
+    if (type === "pointercancel") {
+      expect(pushEditHistory).not.toHaveBeenCalled()
+      expect(setBarriers).not.toHaveBeenCalled()
+    } else {
+      expect(pushEditHistory).toHaveBeenCalledTimes(1)
+      expect(setBarriers).toHaveBeenCalledWith([expect.objectContaining({
+        sourceId: "node-a",
+        targetId: "node-b",
+      })])
+    }
     expect(setBarrierDraft).toHaveBeenCalledWith(null)
   })
 

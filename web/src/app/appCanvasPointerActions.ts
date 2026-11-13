@@ -425,6 +425,10 @@ export function endCanvasPointerAction({
     else finishConnectionDraftAtClientPoint(event.pointerId, event.clientX, event.clientY)
   }
   if (barrierDraft?.pointerId === event.pointerId) {
+    if (event.type === "pointercancel") {
+      appStateSetters.setBarrierDraft(null)
+      return
+    }
     const releasePoint = screenToWorld({ x: event.clientX, y: event.clientY })
     const magneticTarget = nearestConnectionMagnetTarget({
       nodes,

@@ -26,10 +26,12 @@ function browserEngine(): Plugin {
 
 export default defineConfig(({ mode }) => {
   const nodeEnv = mode === "production" ? "production" : "development"
+  const profiling = process.env.VITE_PROFILE_REACT === "1"
 
   return {
     base: "./",
     plugins: [react(), ...(mode === "test" ? [] : [browserEngine()])],
+    resolve: profiling ? { alias: { "react-dom/client": "react-dom/profiling" } } : undefined,
     define: {
       global: "globalThis",
       "process.env.NODE_ENV": JSON.stringify(nodeEnv),

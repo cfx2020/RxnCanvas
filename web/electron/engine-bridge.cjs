@@ -2,6 +2,7 @@ const { spawn } = require("node:child_process")
 const fs = require("node:fs")
 const path = require("node:path")
 const { materializeEngineRuntime } = require("./engine-runtime.cjs")
+const { recordPerformanceEvent } = require("./performance-log.cjs")
 
 const defaultRepoRoot = path.resolve(__dirname, "..", "..")
 const defaultTimeoutMs = 5000
@@ -142,6 +143,7 @@ function createWorker(config, startupTimeoutMs) {
   }, startupTimeoutMs)
 
   child.once("spawn", () => {
+    recordPerformanceEvent("engine-spawned", { workerPid: child.pid })
     worker.spawned = true
     if (worker.retiring) return
     child.stdin.write(`${JSON.stringify({ command: "engine.status" })}\n`)
@@ -223,6 +225,7 @@ function handleWorkerStdout(worker, chunk) {
         return
       }
       worker.ready = true
+      recordPerformanceEvent("engine-ready", { workerPid: worker.child.pid })
       worker.status = parsed
       if (worker.activeRequest.command === "engine.status") finishActiveRequest(worker, parsed)
       else writeActiveRequest(worker)
@@ -350,7 +353,9 @@ function resolveMaterializedPackagedEngine(sourcePath) {
     return materializedPackagedEngine.executablePath
   }
   const cacheDirectory = path.join(require("electron").app.getPath("userData"), "engine-runtimes")
+  recordPerformanceEvent("runtime-prepare-start")
   const executablePath = materializeEngineRuntime(sourcePath, cacheDirectory)
+  recordPerformanceEvent("runtime-prepared")
   materializedPackagedEngine = { executablePath, sourcePath }
   return executablePath
 }

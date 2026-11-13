@@ -772,6 +772,51 @@ describe("App", () => {
     })
   })
 
+  it("restores node and connection geometry when a resize is canceled", async () => {
+    await renderWorkbench()
+
+    const surface = screen.getByLabelText("Graph canvas surface")
+    const node = screen.getByRole("button", { name: "Node TS1 (Endo)" })
+    const handle = screen.getByRole("button", { name: "Resize node TS1 (Endo)" })
+    const path = screen.getByRole("button", { name: "Edge 1,3-Butadiene to TS1 (Endo): path" })
+      .querySelector(".edge-visible-path")!
+    const initial = { width: node.style.width, height: node.style.height, path: path.getAttribute("d") }
+
+    dispatchPointer(handle, "pointerDown", { clientX: 420, clientY: 350, pointerId: 99 })
+    dispatchPointer(window, "pointerMove", { clientX: 492, clientY: 414, pointerId: 99 })
+    expect(node.style.width).not.toBe(initial.width)
+    expect(path.getAttribute("d")).not.toBe(initial.path)
+    dispatchPointer(window, "pointerCancel", { clientX: 492, clientY: 414, pointerId: 99 })
+
+    expect(node.style.width).toBe(initial.width)
+    expect(node.style.height).toBe(initial.height)
+    expect(path.getAttribute("d")).toBe(initial.path)
+    expect(surface).not.toHaveClass("is-live-node-drag", "is-live-node-resize")
+    expect(node).not.toHaveClass("is-live-dragging", "is-live-resizing")
+  })
+
+  it("discards an unfinished resize when leaving its canvas", async () => {
+    await renderWorkbench()
+
+    const node = screen.getByRole("button", { name: "Node TS1 (Endo)" })
+    const initial = { width: node.style.width, height: node.style.height }
+    const handle = screen.getByRole("button", { name: "Resize node TS1 (Endo)" })
+    dispatchPointer(handle, "pointerDown", { clientX: 420, clientY: 350, pointerId: 99 })
+    dispatchPointer(window, "pointerMove", { clientX: 460, clientY: 390, pointerId: 99 })
+    expect(node.style.width).not.toBe(initial.width)
+    fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
+    const tabList = screen.getByRole("tablist", { name: "Project canvases" })
+    fireEvent.click(within(tabList).getByRole("tab", { name: "Diels-Alder Study" }))
+
+    dispatchPointer(window, "pointerMove", { clientX: 492, clientY: 414, pointerId: 99 })
+    dispatchPointer(window, "pointerUp", { clientX: 492, clientY: 414, pointerId: 99 })
+
+    const restored = screen.getByRole("button", { name: "Node TS1 (Endo)" })
+    expect(restored.style.width).toBe(initial.width)
+    expect(restored.style.height).toBe(initial.height)
+    expect(screen.getByLabelText("Graph canvas surface")).not.toHaveClass("is-live-node-resize")
+  })
+
   it("previews minimap navigation locally and commits the canvas viewport on release", async () => {
     const { container } = await renderWorkbench()
 
