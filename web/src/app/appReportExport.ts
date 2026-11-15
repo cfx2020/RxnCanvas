@@ -34,8 +34,8 @@ export async function exportSelectedReportFormats({
   setExportStatus: (status: string) => void
   setExportArtifacts: (artifacts: ExportedReportArtifact[]) => void
   onError?: (error: unknown) => void
-}): Promise<void> {
-  if (exportOptions.formats.length === 0) return
+}): Promise<boolean> {
+  if (exportOptions.formats.length === 0) return true
   setExportBusy(true)
   setExportStatus("Preparing export...")
   try {
@@ -49,10 +49,12 @@ export async function exportSelectedReportFormats({
     }, (artifact) => saveReportArtifactToDestination(artifact, desktopApi))
     setExportArtifacts(result.artifacts)
     setExportStatus(result.status)
+    return true
   } catch (error) {
     onError(error)
     const message = error instanceof Error && error.message ? error.message : "Unknown error."
     setExportStatus(`Export failed: ${message}`)
+    return false
   } finally {
     setExportBusy(false)
   }

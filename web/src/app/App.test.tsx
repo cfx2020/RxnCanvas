@@ -4175,6 +4175,60 @@ describe("App", () => {
     expect(saveReportArtifact.mock.calls[2][0].content).toContain("engine-preview")
   })
 
+  it("shows CDXML generation failures without opening the save dialog and allows retrying another format", async () => {
+    const saveReportArtifact = vi.fn().mockResolvedValue({ canceled: false, filePath: "/tmp/report.png" })
+    Object.defineProperty(window, "rxncanvasDesktop", {
+      configurable: true,
+      value: {
+        platform: "darwin",
+        saveReportArtifact,
+        getEngineStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          data: { status: "ready", engineVersion: "test", capabilities: [] },
+        }),
+      },
+    })
+    const content = JSON.stringify(buildProjectPackage(initialProjects[0], initialFiles, [{
+      id: "canvas-1",
+      label: initialProjects[0].label,
+      nodes: [{
+        ...initialNodes[0],
+        manualStructureCdxml: "-INDIGO-\n\n  0  0  0 V3000\nM  END\n",
+      }],
+      edges: [],
+      barriers: [],
+      annotations: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      selectedNodeIds: [],
+      selectedEdgeIds: [],
+      selectedBarrierIds: [],
+    }], { activeCanvasId: "canvas-1" }))
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      render(<App />)
+      const projectInput = await screen.findByLabelText("Open project package")
+      await act(async () => {
+        fireEvent.change(projectInput, { target: { files: [projectArchiveFile(content)] } })
+      })
+
+      fireEvent.click(screen.getByRole("button", { name: "Export" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "CDXML" }))
+
+      const failure = await screen.findByRole("alert")
+      expect(failure).toHaveTextContent("Export failed: CDXML preflight failed:")
+      expect(failure).not.toHaveClass("visually-hidden")
+      expect(failure).toBeVisible()
+      expect(screen.getByRole("region", { name: "Export panel" })).toBeVisible()
+      expect(saveReportArtifact).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole("menuitem", { name: "PNG" }))
+      await waitFor(() => expect(saveReportArtifact).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
   it("autosaves desktop imports as project-owned source copies", async () => {
     const chooseFiles = vi.fn().mockResolvedValue({
       canceled: false,

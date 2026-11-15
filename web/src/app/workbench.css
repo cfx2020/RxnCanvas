@@ -5762,6 +5762,31 @@ input:focus-visible,
   gap: 3px !important;
 }
 
+.export-menu-status {
+  margin: 5px 0 0;
+  padding: 8px;
+  max-height: min(220px, 40dvh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  border-top: 1px solid rgba(101, 121, 136, 0.18);
+  color: #4c6376;
+  font-size: var(--rxn-font-small);
+  line-height: 1.45;
+}
+
+.export-menu-status.is-error {
+  color: #b73531;
+}
+
+.theme-dark .export-menu-status {
+  border-color: rgba(145, 180, 199, 0.2);
+  color: #d7e5f1;
+}
+
+.theme-dark .export-menu-status.is-error {
+  color: #ffaaa6;
+}
+
 .export-menu-item {
   width: 100% !important;
   min-height: 42px !important;

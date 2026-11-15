@@ -274,17 +274,20 @@ describe("report exports", () => {
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
-  it("fails CDXML export before writing when an embedded structure fragment is malformed", () => {
+  it.each([
+    "<CDXML><page><fragment id=\"broken\"></page></CDXML>",
+    "-INDIGO-\n\n  0  0  0 V3000\nM  END\n",
+  ])("identifies the node when its saved CDXML structure is malformed", (manualStructureCdxml) => {
     const badStructureContext: ReportExportContext = {
       ...context,
       nodes: context.nodes.map((node) => (
         node.id === "node-a"
-          ? { ...node, manualStructureCdxml: "<CDXML><page><fragment id=\"broken\"></page></CDXML>" }
+          ? { ...node, manualStructureCdxml }
           : node
       )),
     }
 
-    expect(() => buildCdxmlReport(badStructureContext)).toThrow(/structure fragment is not well-formed/)
+    expect(() => buildCdxmlReport(badStructureContext)).toThrow(`structure fragment for "${context.nodes[0].label}" is not well-formed`)
   })
 
   it("preflights duplicate ids and missing bond endpoints", () => {

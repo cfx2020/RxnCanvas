@@ -438,7 +438,7 @@ export function App() {
   const [exportOptions] = useState<ReportExportOptions>({ ...defaultReportExportOptions })
   const [, setExportArtifacts] = useState<ExportedReportArtifact[]>([])
   const [exportBusy, setExportBusy] = useState(false)
-  const [exportStatus, setExportStatus] = useState("No files exported in this session.")
+  const [exportStatus, setExportStatus] = useState("")
   const [energyDisplayOptions, setEnergyDisplayOptions] = useState<EnergyDisplayOptions>(() => initialEnergyDisplayOptions())
   const [engineStatus, setEngineStatus] = useState<DesktopEngineStatus | null>(null)
   const [engineStartupAttempt, setEngineStartupAttempt] = useState(0)
@@ -2680,7 +2680,7 @@ export function App() {
   const exportReportFormat = useCallback(async (format: ReportExportFormat) => {
     if (!activeProject) return
     setInspectorMode("inspector")
-    await exportSelectedReportFormats({
+    const completed = await exportSelectedReportFormats({
       exportOptions: {
         ...exportOptions,
         formats: [format],
@@ -2697,6 +2697,7 @@ export function App() {
       setExportStatus,
       setExportArtifacts,
     })
+    if (!completed) setInspectorMode("export")
   }, [activeCanvasLabel, activeProject, edges, energyRows, exportOptions, files, nodes])
 
   const openSourceFileInSystemApp = useCallback(async (fileId: string) => {

@@ -31,6 +31,7 @@ export function ExportDock({
   onExportFormat: (format: ReportExportFormat) => void | Promise<void>
 }) {
   const formats: ReportExportFormat[] = ["png", "xlsx", "cdxml"]
+  const failed = status.startsWith("Export failed:")
   const formatMeta: Record<ReportExportFormat, { description: string; icon: ReactNode }> = {
     png: { description: "Energy diagram image", icon: <FileImage size={16} /> },
     xlsx: { description: "Energy table workbook", icon: <Table2 size={16} /> },
@@ -57,7 +58,11 @@ export function ExportDock({
           </button>
         ))}
       </div>
-      <span className="visually-hidden" role="status">{status}</span>
+      {status ? (
+        <p className={`export-menu-status${failed ? " is-error" : ""}`} role={failed ? "alert" : "status"}>
+          {status}
+        </p>
+      ) : null}
     </section>
   )
 }

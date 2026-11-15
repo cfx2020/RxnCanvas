@@ -6,13 +6,9 @@ import type { FlowNode } from "../domain/projectPackages"
 
 const ketcherMocks = vi.hoisted(() => ({
   fail: false,
-  setMolecule: vi.fn(),
   addFragment: vi.fn(),
   getKet: vi.fn(),
-  getMolfile: vi.fn(),
-  getCDXml: vi.fn(),
-  getCDX: vi.fn(),
-  convert: vi.fn(),
+  serviceConvert: vi.fn(),
 }))
 
 vi.mock("./KetcherEditorHost", () => ({
@@ -26,15 +22,10 @@ vi.mock("./KetcherEditorHost", () => ({
         initializedRef.current = true
         document.querySelector<HTMLTextAreaElement>('[data-testid="ketcher-cliparea"]')?.focus()
         onReady({
-          setMolecule: ketcherMocks.setMolecule,
           addFragment: ketcherMocks.addFragment,
           getKet: ketcherMocks.getKet,
-          getMolfile: ketcherMocks.getMolfile,
-          getCDXml: ketcherMocks.getCDXml,
-          getCDX: ketcherMocks.getCDX,
-          indigo: {
-            convert: ketcherMocks.convert,
-          },
+          structService: { convert: ketcherMocks.serviceConvert },
+          editor: { serverSettings: {} },
         })
       }, 0)
       return () => window.clearTimeout(timer)
@@ -78,6 +69,25 @@ const node: FlowNode = {
   position: { x: 0, y: 0 },
 }
 
+const molfile = `
+  -INDIGO-01000000002D
+
+  0  0  0  0  0  0  0  0  0  0  0 V3000
+M  V30 BEGIN CTAB
+M  V30 COUNTS 3 2 0 0 0
+M  V30 BEGIN ATOM
+M  V30 1 C 0.0 0.0 0.0 0
+M  V30 2 C 0.0 0.0 0.0 0
+M  V30 3 O 0.0 0.0 0.0 0
+M  V30 END ATOM
+M  V30 BEGIN BOND
+M  V30 1 1 1 2
+M  V30 2 1 2 3
+M  V30 END BOND
+M  V30 END CTAB
+M  END
+`
+
 describe("Molecule2DEditorDialog", () => {
   let consoleError: ReturnType<typeof vi.spyOn>
   let consoleInfo: ReturnType<typeof vi.spyOn>
@@ -90,21 +100,19 @@ describe("Molecule2DEditorDialog", () => {
     consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     originalDesktop = window.rxncanvasDesktop
     ketcherMocks.fail = false
-    ketcherMocks.setMolecule.mockReset()
     ketcherMocks.addFragment.mockReset()
     ketcherMocks.getKet.mockReset()
-    ketcherMocks.getMolfile.mockReset()
-    ketcherMocks.getCDXml.mockReset()
-    ketcherMocks.getCDX.mockReset()
-    ketcherMocks.convert.mockReset()
-    ketcherMocks.setMolecule.mockResolvedValue(undefined)
+    ketcherMocks.serviceConvert.mockReset()
     ketcherMocks.addFragment.mockResolvedValue(undefined)
     ketcherMocks.getKet.mockResolvedValue("{\"root\":{\"nodes\":[]}}")
-    ketcherMocks.getMolfile.mockResolvedValue("molfile V3000\nM  END")
-    ketcherMocks.getCDXml.mockResolvedValue("<CDXML><page><fragment id=\"1\"/></page></CDXML>")
-    ketcherMocks.getCDX.mockResolvedValue("Q0RYLWJhc2U2NC1zdHJ1Y3R1cmUtcGF5bG9hZC1zaW11bGF0ZWQ=")
-    ketcherMocks.convert.mockImplementation(async (text: string, options: { outputFormat: string }) => ({
-      struct: `${options.outputFormat}:${text}`,
+    ketcherMocks.serviceConvert.mockImplementation(async ({ struct, output_format }: { struct: string; output_format: string }) => ({
+      struct: output_format === "chemical/x-mdl-molfile"
+        ? molfile
+        : output_format === "chemical/x-cdxml"
+          ? "<CDXML><page><fragment id=\"1\"/></page></CDXML>"
+          : output_format === "chemical/x-cdx"
+            ? "Q0RYLWJhc2U2NC1zdHJ1Y3R1cmUtcGF5bG9hZC1zaW11bGF0ZWQ="
+            : struct,
     }))
   })
 
@@ -209,6 +217,74 @@ describe("Molecule2DEditorDialog", () => {
     expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled()
   })
 
+  it("saves the KET, Molfile and CDXML structure formats", async () => {
+    const onSave = vi.fn()
+    const onClose = vi.fn()
+    render(<Molecule2DEditorDialog node={node} atoms={[]} onClose={onClose} onSave={onSave} />)
+    const save = screen.getByRole("button", { name: /^Save$/ })
+    await waitFor(() => expect(save).toBeEnabled())
+
+    fireEvent.click(save)
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(node.id, {
+      ket: "{\"root\":{\"nodes\":[]}}",
+      molfile,
+      cdxml: "<CDXML><page><fragment id=\"1\"/></page></CDXML>",
+    }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("saves one structure snapshot even when the editor changes during conversion", async () => {
+    let currentStructure = "original KET"
+    ketcherMocks.getKet.mockImplementation(async () => currentStructure)
+    ketcherMocks.serviceConvert.mockImplementation(async ({ struct, output_format }: { struct: string; output_format: string }) => {
+      currentStructure = "edited KET"
+      return { struct: `${output_format === "chemical/x-mdl-molfile" ? "mol" : "cdxml"}:${struct}` }
+    })
+    const onSave = vi.fn()
+    render(<Molecule2DEditorDialog node={node} atoms={[]} onClose={vi.fn()} onSave={onSave} />)
+    const save = screen.getByRole("button", { name: /^Save$/ })
+    await waitFor(() => expect(save).toBeEnabled())
+
+    fireEvent.click(save)
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(node.id, {
+      ket: "original KET",
+      molfile: "mol:original KET",
+      cdxml: "cdxml:original KET",
+    }))
+  })
+
+  it("preserves the saved structure after conversion failure and allows retry", async () => {
+    ketcherMocks.serviceConvert
+      .mockResolvedValueOnce({ struct: molfile })
+      .mockRejectedValue(new Error("Cannot export CDXML"))
+    const onSave = vi.fn()
+    const onClose = vi.fn()
+    render(<Molecule2DEditorDialog node={node} atoms={[]} onClose={onClose} onSave={onSave} />)
+    const save = screen.getByRole("button", { name: /^Save$/ })
+    await waitFor(() => expect(save).toBeEnabled())
+
+    fireEvent.click(save)
+
+    expect(await screen.findByText("Ketcher could not export the current structure.")).toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(save).toBeEnabled()
+
+    ketcherMocks.serviceConvert.mockReset()
+      .mockResolvedValueOnce({ struct: molfile })
+      .mockResolvedValueOnce({ struct: "<CDXML><page><fragment id=\"1\"/></page></CDXML>" })
+    fireEvent.click(save)
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(node.id, {
+      ket: "{\"root\":{\"nodes\":[]}}",
+      molfile,
+      cdxml: "<CDXML><page><fragment id=\"1\"/></page></CDXML>",
+    }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it("routes the Ketcher paste button through the native chemical clipboard", async () => {
     window.rxncanvasDesktop = {
       readChemicalClipboard: vi.fn(async () => ({
@@ -260,29 +336,19 @@ describe("Molecule2DEditorDialog", () => {
     })
   })
 
-  it("accepts ChemDraw AppleScript SMILES bridge payloads when the pasteboard only exposes an image", async () => {
+  it.each(["chemical/x-mdl-molfile", "text/plain"])("preserves blank Molfile title lines when pasting %s", async (format) => {
     window.rxncanvasDesktop = {
       readChemicalClipboard: vi.fn(async () => ({
         ok: true,
-        formats: ["image/png", "chemical/x-daylight-smiles"],
-        payloads: [{ format: "chemical/x-daylight-smiles", text: "CCO" }],
+        formats: [format],
+        payloads: [{ format, text: molfile }],
       })),
     } as unknown as typeof window.rxncanvasDesktop
-
-    render(
-      <Molecule2DEditorDialog
-        node={node}
-        atoms={[]}
-        onClose={vi.fn()}
-        onSave={vi.fn()}
-      />,
-    )
+    render(<Molecule2DEditorDialog node={node} atoms={[]} onClose={vi.fn()} onSave={vi.fn()} />)
 
     fireEvent.click(await screen.findByTestId("paste-from-clipboard-button"))
 
-    await waitFor(() => {
-      expect(ketcherMocks.addFragment).toHaveBeenCalledWith("CCO", { needZoom: true })
-    })
+    await waitFor(() => expect(ketcherMocks.addFragment).toHaveBeenCalledWith(molfile, { needZoom: true }))
   })
 
   it("keeps Ketcher file-open conversion failures as a compact toast", async () => {
@@ -329,7 +395,7 @@ describe("Molecule2DEditorDialog", () => {
     await waitFor(() => {
       expect(writeChemicalClipboard).toHaveBeenCalledWith({
         ket: "{\"root\":{\"nodes\":[]}}",
-        molfile: "molfile V3000\nM  END",
+        molfile,
         cdxml: "<CDXML><page><fragment id=\"1\"/></page></CDXML>",
         cdx: "Q0RYLWJhc2U2NC1zdHJ1Y3R1cmUtcGF5bG9hZC1zaW11bGF0ZWQ=",
         text: "<CDXML><page><fragment id=\"1\"/></page></CDXML>",
@@ -411,11 +477,16 @@ describe("Molecule2DEditorDialog", () => {
     expect(writeChemicalClipboard).not.toHaveBeenCalled()
   })
 
-  it("enriches Ketcher's own copy event with ChemDraw-readable clipboard formats", async () => {
+  it("enriches the copied selection only after Ketcher's asynchronous clipboard write completes", async () => {
+    ketcherMocks.serviceConvert.mockImplementation(async ({ struct, output_format }: { struct: string; output_format: string }) => ({
+      struct: `${output_format}:${struct}`,
+    }))
+    const selectedKet = "{\"root\":{\"nodes\":[{\"$ref\":\"selected-molecule\"}]}}"
+    let clipboardText = "{\"root\":{\"nodes\":[{\"$ref\":\"previous-clipboard\"}]}}"
     const readChemicalClipboard = vi.fn(async () => ({
       ok: true,
       formats: ["text/plain"],
-      payloads: [{ format: "text/plain", text: "{\"root\":{\"nodes\":[]}}" }],
+      payloads: [{ format: "text/plain", text: clipboardText }],
     }))
     const writeChemicalClipboard = vi.fn(async () => ({
       ok: true,
@@ -435,16 +506,25 @@ describe("Molecule2DEditorDialog", () => {
       />,
     )
 
-    fireEvent.copy(await screen.findByTestId("ketcher-cliparea"))
+    const cliparea = await screen.findByTestId("ketcher-cliparea")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled())
+    fireEvent.copy(cliparea)
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 160))
+    expect(readChemicalClipboard).not.toHaveBeenCalled()
+
+    clipboardText = selectedKet
+    fireEvent(window, new Event("copyOrCutComplete"))
 
     await waitFor(() => {
       expect(writeChemicalClipboard).toHaveBeenCalledWith({
-        ket: "chemical/x-indigo-ket:{\"root\":{\"nodes\":[]}}",
-        molfile: "chemical/x-mdl-molfile:{\"root\":{\"nodes\":[]}}",
-        cdxml: "chemical/x-cdxml:{\"root\":{\"nodes\":[]}}",
-        cdx: "chemical/x-cdx:{\"root\":{\"nodes\":[]}}",
-        text: "chemical/x-cdxml:{\"root\":{\"nodes\":[]}}",
+        ket: `chemical/x-indigo-ket:${selectedKet}`,
+        molfile: `chemical/x-mdl-molfile:${selectedKet}`,
+        cdxml: `chemical/x-cdxml:${selectedKet}`,
+        cdx: `chemical/x-cdx:${selectedKet}`,
+        text: `chemical/x-cdxml:${selectedKet}`,
       })
     })
+    expect(writeChemicalClipboard).toHaveBeenCalledOnce()
+    expect(ketcherMocks.getKet).not.toHaveBeenCalled()
   })
 })

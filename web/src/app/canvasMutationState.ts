@@ -140,7 +140,7 @@ function normalizeManualStructurePayload(structure: ManualStructurePayload | nul
   if (!structure) return null
   const normalized = {
     ket: structure.ket?.trim() || undefined,
-    molfile: structure.molfile?.trim() || undefined,
+    molfile: structure.molfile?.trim() ? structure.molfile : undefined,
     cdxml: structure.cdxml?.trim() || undefined,
   }
   return normalized.ket || normalized.molfile || normalized.cdxml ? normalized : null

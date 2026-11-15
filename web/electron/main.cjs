@@ -327,7 +327,6 @@ async function chooseExternalApplication(profile) {
 
 const chemicalClipboardFormatPattern = /(cdif|stru|chms|cdxm|cdx|cdxml|chem|chemical|molfile|mdl|mol|rxn|skc|com\.cambridgesoft|public\.utf8|text|xml|html)/i
 const maxClipboardPayloadChars = 2 * 1024 * 1024
-const chemDrawAppleScriptTimeoutMs = 5000
 const chemicalClipboardWriteFormats = {
   cdxml: [
     "chemical/x-cdxml",
@@ -366,11 +365,50 @@ const chemicalClipboardWriteFormats = {
     "application/x-indigo-ket",
   ],
 }
+const macChemicalClipboardWriteFormats = {
+  cdxml: [
+    "com.revvity.cdxml",
+    "com.perkinelmer.cdxml",
+    "com.cambridgesoft.cdxml",
+    "public.xml",
+  ],
+  cdx: [
+    "com.revvity.chemdraw.cdx-clipboard",
+    "com.perkinelmer.chemdraw.cdx-clipboard",
+    "com.revvity.cdx",
+    "com.perkinelmer.cdx",
+    "com.cambridgesoft.cdx",
+  ],
+  molfile: [
+    "com.revvity.external.mdl3000",
+    "com.perkinelmer.external.mdl3000",
+    "com.mdli.molfile",
+  ],
+  ket: ["com.rxncanvas.ket"],
+}
+let pendingMacClipboardWrite = Promise.resolve()
+const macClipboardWriterScript = `
+ObjC.import("AppKit")
+var input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+var entries = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding)))
+var item = $.NSPasteboardItem.alloc.init
+entries.forEach(function(entry) {
+  var data = $.NSData.alloc.initWithBase64EncodedStringOptions(entry.data, 0)
+  if (!item.setDataForType(data, entry.format)) throw new Error("Could not prepare clipboard format " + entry.format)
+})
+var pasteboard = $.NSPasteboard.generalPasteboard
+pasteboard.clearContents
+if (!pasteboard.writeObjects($.NSArray.arrayWithObject(item))) throw new Error("Could not write chemical clipboard")
+`
 
 function chemicalClipboardPayloads(formats) {
   const payloads = []
   const seen = new Set()
-  for (const format of formats) {
+  // Electron omits custom macOS types from availableFormats; read the native aliases too.
+  const candidates = process.platform === "darwin"
+    ? new Set([...formats, ...Object.values(macChemicalClipboardWriteFormats).flat()])
+    : formats
+  for (const format of candidates) {
     if (!chemicalClipboardFormatPattern.test(format)) continue
     try {
       const buffer = clipboard.readBuffer(format)
@@ -379,56 +417,10 @@ function chemicalClipboardPayloads(formats) {
       seen.add(decoded)
       payloads.push({ format, text: clampClipboardText(decoded) })
     } catch (_error) {
-      // Some native pasteboard flavors advertise a format but cannot be read
-      // from the sandboxed renderer path. Ignore those and keep the readable
-      // formats; the renderer will try each candidate in priority order.
+      // A native format may be advertised but unreadable.
     }
   }
   return payloads
-}
-
-async function chemDrawSelectionClipboardPayload(formats) {
-  if (process.platform !== "darwin") return null
-  const hasImageOnlyChemDrawClipboard = formats.some((format) => /^image\/|png|tiff/i.test(format))
-    && !formats.some((format) => chemicalClipboardFormatPattern.test(format))
-  if (!hasImageOnlyChemDrawClipboard) return null
-  try {
-    const output = await runAppleScript([
-      "use framework \"AppKit\"",
-      "use scripting additions",
-      "set pasteboardSource to ((current application's NSPasteboard's generalPasteboard())'s stringForType:\"org.nspasteboard.source\")",
-      "if pasteboardSource is missing value then set pasteboardSource to \"\"",
-      "set pasteboardSource to pasteboardSource as text",
-      "if pasteboardSource does not contain \"ChemDraw\" and pasteboardSource is not \"com.revvity.ChemDraw\" and pasteboardSource is not \"com.perkinelmer.ChemDraw\" and pasteboardSource is not \"com.cambridgesoft.ChemDraw\" then return \"\"",
-      "tell application id \"com.revvity.ChemDraw\"",
-      "  if (count of documents) is 0 then return \"\"",
-      "  tell document 1",
-      "    set selectedSmiles to SMILES of selection",
-      "    if selectedSmiles is missing value then return \"\"",
-      "    return selectedSmiles as text",
-      "  end tell",
-      "end tell",
-    ], chemDrawAppleScriptTimeoutMs)
-    const smiles = output.trim()
-    if (!smiles) return null
-    return { format: "chemical/x-daylight-smiles", text: clampClipboardText(smiles) }
-  } catch (error) {
-    console.warn(`Could not read ChemDraw selection through AppleScript: ${error instanceof Error ? error.message : String(error)}`)
-    return null
-  }
-}
-
-function runAppleScript(lines, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const args = lines.flatMap((line) => ["-e", line])
-    execFile("osascript", args, { timeout: timeoutMs, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
-      if (error) {
-        reject(new Error(stderr?.trim() || error.message))
-        return
-      }
-      resolve(stdout)
-    })
-  })
 }
 
 function clampClipboardText(text) {
@@ -442,10 +434,9 @@ function decodeClipboardBuffer(buffer) {
     || (buffer[0] === 0xfe && buffer[1] === 0xff)
     || buffer.subarray(0, Math.min(buffer.length, 80)).filter((byte, index) => index % 2 === 1 && byte === 0).length > 12
   )
-  const utf8 = buffer.toString("utf8").replace(/\u0000/g, "").trim()
-  const utf16 = hasUtf16Pattern ? buffer.toString("utf16le").replace(/^\ufeff/, "").replace(/\u0000/g, "").trim() : ""
-  const decoded = utf16.length > utf8.length ? utf16 : utf8
-  if (!decoded) return ""
+  const bytes = buffer[0] === 0xfe && buffer[1] === 0xff ? Buffer.from(buffer).swap16() : buffer
+  const decoded = bytes.toString(hasUtf16Pattern ? "utf16le" : "utf8").replace(/^\ufeff/, "").replace(/\u0000/g, "")
+  if (!decoded.trim()) return ""
   const printableRatio = decoded.replace(/[^\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]/g, "").length / Math.max(decoded.length, 1)
   return printableRatio > 0.72 ? decoded : ""
 }
@@ -471,46 +462,60 @@ function isBase64CdxText(value) {
   }
 }
 
-function writeChemicalClipboardPayload(payload) {
+async function writeChemicalClipboardPayload(payload) {
   const cdxml = normalizedClipboardText(payload?.cdxml)
   const cdx = normalizedClipboardText(payload?.cdx)
   const molfile = normalizedClipboardText(payload?.molfile)
   const ket = normalizedClipboardText(payload?.ket)
   const text = normalizedClipboardText(payload?.text) || cdxml || molfile || ket || cdx
-  const writtenFormats = []
-
-  clipboard.clear("clipboard")
-  if (text) {
-    clipboard.writeText(text, "clipboard")
-    writtenFormats.push("text/plain")
-  }
-  if (cdxml) writeClipboardTextFormats(chemicalClipboardWriteFormats.cdxml, cdxml, writtenFormats)
-  if (molfile) writeClipboardTextFormats(chemicalClipboardWriteFormats.molfile, molfile, writtenFormats)
-  if (ket) writeClipboardTextFormats(chemicalClipboardWriteFormats.ket, ket, writtenFormats)
-
-  const cdxBuffer = cdxBufferFromClipboardText(cdx)
-  if (cdxBuffer) {
-    for (const format of chemicalClipboardWriteFormats.cdx) {
-      clipboard.writeBuffer(format, cdxBuffer, "clipboard")
-      writtenFormats.push(format)
+  const entries = text ? [{ format: "text/plain", buffer: Buffer.from(text, "utf8") }] : []
+  const formatsByKind = process.platform === "darwin" ? macChemicalClipboardWriteFormats : chemicalClipboardWriteFormats
+  for (const [kind, value] of Object.entries({ cdxml, molfile, ket, cdx })) {
+    if (!value) continue
+    const buffer = kind === "cdx"
+      ? cdxBufferFromClipboardText(value) || Buffer.from(value, "utf8")
+      : Buffer.from(value, "utf8")
+    for (const format of formatsByKind[kind]) {
+      entries.push({ format, buffer })
     }
-  } else if (cdx) {
-    writeClipboardTextFormats(chemicalClipboardWriteFormats.cdx, cdx, writtenFormats)
   }
+  if (entries.length === 0) throw new Error("There is no structure to copy.")
 
-  return writtenFormats
+  if (process.platform === "darwin") {
+    // Electron's separate writes replace the macOS pasteboard instead of adding formats.
+    const write = pendingMacClipboardWrite.then(() => writeMacChemicalClipboard(entries))
+    pendingMacClipboardWrite = write.catch(() => {})
+    await write
+  } else {
+    clipboard.clear("clipboard")
+    for (const { format, buffer } of entries) {
+      if (format === "text/plain") clipboard.writeText(text, "clipboard")
+      else clipboard.writeBuffer(format, buffer, "clipboard")
+    }
+  }
+  return entries.map(({ format }) => format)
+}
+
+function writeMacChemicalClipboard(entries) {
+  return new Promise((resolve, reject) => {
+    const child = execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", macClipboardWriterScript], {
+      timeout: 5000,
+      maxBuffer: 64 * 1024,
+    }, (error, _stdout, stderr) => {
+      if (error) reject(new Error(stderr?.trim() || error.message))
+      else resolve()
+    })
+    child.stdin.on("error", () => {})
+    child.stdin.end(JSON.stringify(entries.map(({ format, buffer }) => ({
+      format: format === "text/plain" ? "public.utf8-plain-text" : format,
+      data: buffer.toString("base64"),
+    }))))
+  })
 }
 
 function normalizedClipboardText(value) {
-  return typeof value === "string" && value.trim() ? clampClipboardText(value.trim()) : ""
-}
-
-function writeClipboardTextFormats(formats, text, writtenFormats) {
-  const buffer = Buffer.from(text, "utf8")
-  for (const format of formats) {
-    clipboard.writeBuffer(format, buffer, "clipboard")
-    writtenFormats.push(format)
-  }
+  // A Molfile's blank first line is its title, not whitespace to remove.
+  return typeof value === "string" && value.trim() ? clampClipboardText(value) : ""
 }
 
 function cdxBufferFromClipboardText(value) {
@@ -1593,19 +1598,13 @@ ipcMain.handle("rxncanvas:choose-external-app", async (_event, payload) => {
   return { canceled: false, ...selected, preferences }
 })
 
-ipcMain.handle("rxncanvas:read-chemical-clipboard", async () => {
+ipcMain.handle("rxncanvas:read-chemical-clipboard", () => {
   try {
     const formats = clipboard.availableFormats("clipboard")
     const text = clipboard.readText("clipboard")
     const html = clipboard.readHTML("clipboard")
     const payloads = chemicalClipboardPayloads(formats)
-    const chemDrawSelectionPayload = payloads.length === 0
-      ? await chemDrawSelectionClipboardPayload(formats)
-      : null
-    if (chemDrawSelectionPayload) payloads.push(chemDrawSelectionPayload)
-    const visibleFormats = chemDrawSelectionPayload
-      ? [...formats, chemDrawSelectionPayload.format]
-      : formats
+    const visibleFormats = [...new Set([...formats, ...payloads.map(({ format }) => format)])]
     return {
       ok: true,
       formats: visibleFormats,
@@ -1624,7 +1623,7 @@ ipcMain.handle("rxncanvas:read-chemical-clipboard", async () => {
 
 ipcMain.handle("rxncanvas:write-chemical-clipboard", async (_event, payload) => {
   try {
-    const formats = writeChemicalClipboardPayload(payload && typeof payload === "object" ? payload : {})
+    const formats = await writeChemicalClipboardPayload(payload && typeof payload === "object" ? payload : {})
     return {
       ok: true,
       formats,

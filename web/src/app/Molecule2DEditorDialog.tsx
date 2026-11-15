@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ClipboardEvent as ReactClipboardEvent, ErrorInfo, KeyboardEvent as ReactKeyboardEvent, LazyExoticComponent, MouseEvent as ReactMouseEvent, ReactNode } from "react"
-import type { Ketcher } from "ketcher-core"
+import type { ChemicalMimeType, Ketcher } from "ketcher-core"
 import type { FlowNode, ManualStructurePayload } from "../domain/projectPackages"
 import type { CoordinateAtom } from "../domain/sourceParseTypes"
 import { molfileFromAtoms } from "./Molecule2DDepiction"
@@ -137,12 +137,10 @@ export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFoc
     setStatus("ready")
     showClipboardToast("Copying structure to ChemDraw clipboard...", "info", 1400)
     try {
-      const [ket, molfile, cdxml, cdx] = await Promise.all([
-        ketcher.getKet().catch(() => ""),
-        ketcher.getMolfile("v3000").catch(() => ""),
-        ketcher.getCDXml().catch(() => ""),
-        ketcher.getCDX().catch(() => ""),
-      ])
+      const ket = await ketcher.getKet()
+      const molfile = await convertKetcherStructure(ketcher, ket, ketcherChemicalMimeTypes.mol).catch(() => "")
+      const cdxml = await convertKetcherStructure(ketcher, ket, ketcherChemicalMimeTypes.cdxml).catch(() => "")
+      const cdx = await convertKetcherStructure(ketcher, ket, ketcherChemicalMimeTypes.cdx).catch(() => "")
       const text = cdxml || molfile || ket || cdx
       if (!text.trim()) {
         showClipboardToast("There is no structure to copy.", "error", 3200)
@@ -178,12 +176,10 @@ export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFoc
     const candidate = structureCandidateFromDesktopClipboard(result)
     if (!candidate) return
     try {
-      const [ket, molfile, cdxml, cdx] = await Promise.all([
-        convertClipboardStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.ket),
-        convertClipboardStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.mol),
-        convertClipboardStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.cdxml),
-        convertClipboardStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.cdx),
-      ])
+      const ket = await convertKetcherStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.ket).catch(() => "")
+      const molfile = await convertKetcherStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.mol).catch(() => "")
+      const cdxml = await convertKetcherStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.cdxml).catch(() => "")
+      const cdx = await convertKetcherStructure(ketcher, candidate.text, ketcherChemicalMimeTypes.cdx).catch(() => "")
       const text = cdxml || molfile || ket || candidate.text
       if (!text.trim()) return
       await desktop.writeChemicalClipboard({ ket, molfile, cdxml, cdx, text })
@@ -245,16 +241,12 @@ export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFoc
   }, [handleClipboardShortcut])
 
   useEffect(() => {
-    const root = hostRef.current
-    if (!root) return undefined
-    const handleCopy = (event: ClipboardEvent) => {
-      if (isEditableTarget(event.target) && !isKetcherClipboardTarget(event.target)) return
-      window.setTimeout(() => {
-        void enrichKetcherClipboardForDesktop()
-      }, 120)
+    const handleCopy = () => {
+      void enrichKetcherClipboardForDesktop()
     }
-    root.addEventListener("copy", handleCopy)
-    return () => root.removeEventListener("copy", handleCopy)
+    // Ketcher emits this only after its asynchronous clipboard write finishes.
+    window.addEventListener("copyOrCutComplete", handleCopy)
+    return () => window.removeEventListener("copyOrCutComplete", handleCopy)
   }, [enrichKetcherClipboardForDesktop])
 
   useEffect(() => {
@@ -290,17 +282,15 @@ export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFoc
     setStatus("saving")
     setMessage("Saving KET, Molfile and ChemDraw CDXML…")
     try {
-      const [ket, molfile, cdxml] = await Promise.all([
-        ketcher.getKet().catch(() => ""),
-        ketcher.getMolfile("v3000").catch(() => ""),
-        ketcher.getCDXml().catch(() => ""),
-      ])
+      const ket = await ketcher.getKet()
+      const molfile = await convertKetcherStructure(ketcher, ket, ketcherChemicalMimeTypes.mol)
+      const cdxml = await convertKetcherStructure(ketcher, ket, ketcherChemicalMimeTypes.cdxml)
       onSave(node.id, { ket, molfile, cdxml })
       onClose()
     } catch (error) {
       console.error("RxnCanvas Ketcher save failed", error)
-      setStatus("error")
-      setMessage("Ketcher could not export the current structure.")
+      setStatus("ready")
+      showClipboardToast("Ketcher could not export the current structure.", "error", 4200)
     }
   }
 
@@ -480,12 +470,11 @@ type ClipboardShortcutEvent = Pick<KeyboardEvent | ReactKeyboardEvent<HTMLElemen
 
 const chemicalClipboardTypePattern = /(cdif|stru|chms|cdxm|cdx|cdxml|chem|chemical|molfile|mdl|mol|rxn|skc|com\.(cambridgesoft|perkinelmer|revvity)|xml|html|text\/plain)/i
 const ketcherChemicalMimeTypes = {
-  ket: "chemical/x-indigo-ket",
-  mol: "chemical/x-mdl-molfile",
-  cdxml: "chemical/x-cdxml",
-  cdx: "chemical/x-cdx",
+  ket: "chemical/x-indigo-ket" as ChemicalMimeType,
+  mol: "chemical/x-mdl-molfile" as ChemicalMimeType,
+  cdxml: "chemical/x-cdxml" as ChemicalMimeType,
+  cdx: "chemical/x-cdx" as ChemicalMimeType,
 } as const
-type KetcherChemicalMimeType = typeof ketcherChemicalMimeTypes[keyof typeof ketcherChemicalMimeTypes]
 
 function structureCandidateFromClipboardData(clipboardData: DataTransfer | null): ClipboardStructureCandidate | null {
   if (!clipboardData) return null
@@ -527,19 +516,17 @@ function structureCandidateFromText(text: string, label: string, trustChemicalFo
     const cdx = base64CdxPayload(trimmed)
     if (cdx) return { text: cdx, label }
   }
-  if (trustChemicalFormat) return { text: trimmed, label }
+  if (trustChemicalFormat) return { text, label }
   return null
 }
 
 function extractKnownStructurePayload(text: string): string | null {
-  const trimmed = text.trim()
-  if (!trimmed) return null
-  const decoded = decodeHtmlEntities(trimmed)
-  const candidates = [trimmed, decoded]
+  if (!text.trim()) return null
+  const candidates = [text, decodeHtmlEntities(text)]
   for (const candidate of candidates) {
     const cdxml = candidate.match(/(?:<\?xml[\s\S]*?\?>\s*)?<CDXML[\s\S]*?<\/CDXML>/i)?.[0]
     if (cdxml) return cdxml
-    const molBlock = candidate.match(/(?:^[^\n]*\n){0,3}[\s\S]*?(?:V2000|V3000)[\s\S]*?M\s+END/i)?.[0]
+    const molBlock = candidate.match(/(?:^[^\n]*\n){0,3}[\s\S]*?(?:V2000|V3000)[\s\S]*?M\s+END(?:\r?\n)?/i)?.[0]
     if (molBlock) return molBlock
     const rxnBlock = candidate.match(/\$RXN[\s\S]*?(?:M\s+END)?/i)?.[0]
     if (rxnBlock) return rxnBlock
@@ -585,10 +572,16 @@ function isTargetInsideElement(target: EventTarget | null, element: HTMLElement 
   return Boolean(element && target instanceof Node && element.contains(target))
 }
 
-async function convertClipboardStructure(ketcher: Ketcher, text: string, outputFormat: KetcherChemicalMimeType): Promise<string> {
+async function convertKetcherStructure(ketcher: Ketcher, text: string, outputFormat: ChemicalMimeType): Promise<string> {
   if (!text.trim()) return ""
-  const result = await ketcher.indigo.convert(text, { outputFormat } as NonNullable<Parameters<Ketcher["indigo"]["convert"]>[1]>).catch(() => null)
-  return typeof result?.struct === "string" ? result.struct.trim() : ""
+  const result = await ketcher.structService.convert({
+    struct: text,
+    output_format: outputFormat,
+  }, {
+    ...ketcher.editor.serverSettings,
+    ...(outputFormat === ketcherChemicalMimeTypes.mol ? { "molfile-saving-mode": "3000" } : {}),
+  })
+  return result.struct
 }
 
 function decorateKetcherTooltips(root: HTMLElement) {

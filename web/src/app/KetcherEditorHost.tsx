@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react"
-import type { Ketcher } from "ketcher-core"
+import { useEffect, useMemo, useRef, useState } from "react"
+import type { Ketcher, StructServiceOptions } from "ketcher-core"
 import { Editor } from "ketcher-react"
 import { StandaloneStructServiceProvider } from "ketcher-standalone"
 import ketcherStylesheetHref from "ketcher-react/dist/index.css?url"
@@ -31,7 +31,25 @@ type KetcherEditorHostProps = {
 }
 
 export function KetcherEditorHost({ initialStructure, onReady, onError }: KetcherEditorHostProps) {
-  const structServiceProvider = useMemo(() => new StandaloneStructServiceProvider(), [])
+  const initializedKetcher = useRef<Ketcher | null>(null)
+  const structServiceProvider = useMemo(() => {
+    const provider = new StandaloneStructServiceProvider()
+    return {
+      mode: provider.mode,
+      createStructService(options: StructServiceOptions) {
+        const service = provider.createStructService(options)
+        const convert = service.convert.bind(service)
+        let pendingConversion = Promise.resolve()
+        // Standalone 3.15 consumes one-shot Convert listeners without correlating output formats.
+        service.convert = (data, conversionOptions) => {
+          const result = pendingConversion.then(() => convert(data, conversionOptions))
+          pendingConversion = result.then(() => undefined, () => undefined)
+          return result
+        }
+        return service
+      },
+    }
+  }, [])
   const staticResourcesUrl = import.meta.env.BASE_URL || "/"
   const [stylesReady, setStylesReady] = useState(false)
 
@@ -62,6 +80,9 @@ export function KetcherEditorHost({ initialStructure, onReady, onError }: Ketche
       disableMacromoleculesEditor={true}
       errorHandler={onError}
       onInit={(ketcher) => {
+        // Ketcher repeats onInit when its lazy macromolecule editor finishes loading.
+        if (initializedKetcher.current === ketcher) return
+        initializedKetcher.current = ketcher
         const ready = initialStructure
           ? ketcher.setMolecule(initialStructure, { needZoom: true }).then(() => ketcher)
           : Promise.resolve(ketcher)

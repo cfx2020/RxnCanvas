@@ -103,14 +103,15 @@ const barriers: FlowBarrier[] = [
 describe("canvasEditState", () => {
 
   it("updates and resets manual 2D structures on nodes", () => {
+    const molfile = "\n  RxnCanvas\n\n  0  0  0  0  0  0            999 V2000\nM  END\n"
     const updated = updateNodeManualStructureTransition(nodes, "node-a", {
       ket: " manual ket ",
-      molfile: " manual molfile ",
+      molfile,
       cdxml: " manual cdxml ",
     })
 
     expect(updated?.items[0].manualStructureKet).toBe("manual ket")
-    expect(updated?.items[0].manualStructureMolfile).toBe("manual molfile")
+    expect(updated?.items[0].manualStructureMolfile).toBe(molfile)
     expect(updated?.items[0].manualStructureCdxml).toBe("manual cdxml")
     expect(updated?.selection.nodeIds).toEqual(["node-a"])
 

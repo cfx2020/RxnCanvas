@@ -301,7 +301,7 @@ function cdxmlEnergyLevel(ids: CdxmlIdAllocator, level: ChemDrawCdxmlEnergyLevel
 
 function cdxmlStructure(ids: CdxmlIdAllocator, level: ChemDrawCdxmlEnergyLevel): CdxmlElement[] {
   if (!level.structureCdxml) return []
-  return importCdxmlPageElements(ids, level.structureCdxml, {
+  return importCdxmlPageElements(ids, level.structureCdxml, level.label, {
     x: level.x - 50,
     y: level.structureY,
     width: 100,
@@ -335,7 +335,7 @@ function cdxmlSideSpecies(
   const sideX = sideCenterX
   const sideY = sideCenterY - 26
   const structure = species.structureCdxml
-    ? importCdxmlPageElements(ids, species.structureCdxml, {
+    ? importCdxmlPageElements(ids, species.structureCdxml, species.label, {
       x: sideX - 30,
       y: sideY,
       width: 60,
@@ -501,9 +501,10 @@ function normalizedVector(x = 1, y = 0): { x: number; y: number } {
 function importCdxmlPageElements(
   ids: CdxmlIdAllocator,
   cdxml: string,
+  label: string,
   target: { x: number; y: number; width: number; height: number },
 ): CdxmlElement[] {
-  const document = parseCdxml(cdxml, "structure fragment")
+  const document = parseCdxml(cdxml, `structure fragment for "${label}"`)
   const source = document.getElementsByTagName("page")[0] ?? document.documentElement
   const sourceElements = Array.from(source.childNodes).filter((child): child is Element => (
     child.nodeType === 1 && !["colortable", "fonttable"].includes((child as Element).tagName)
