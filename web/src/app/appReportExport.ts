@@ -1,8 +1,11 @@
-import type { ChemicalMimeType, StructService } from "ketcher-core"
+import type { ChemicalMimeType } from "ketcher-core"
 import type { FlowEdge, FlowNode, SourceFile } from "../domain/projectPackages"
 import type { ReportExportNode, ReportExportOptions } from "../domain/reportExports"
 import type { EnergyTableRow } from "./energyDisplay"
-import { molfileFromAtoms } from "./Molecule2DDepiction"
+import type { ReactionBond } from "../domain/structurePerception"
+import { automaticStructure } from "./automaticStructure"
+import { chemicalMimeTypes, withIndigo } from "./indigoService"
+import { preserveCdxmlValences } from "./structureCdxml"
 import type { ExportedReportArtifact } from "./ReportPanels"
 import {
   createAndSaveReportArtifacts,
@@ -12,6 +15,7 @@ import type { RxnCanvasDesktopApi } from "./appRuntimeEffects"
 
 export async function exportSelectedReportFormats({
   exportOptions,
+  abbreviateGroups = true,
   projectLabel,
   nodes,
   edges,
@@ -24,6 +28,7 @@ export async function exportSelectedReportFormats({
   onError = console.error,
 }: {
   exportOptions: ReportExportOptions
+  abbreviateGroups?: boolean
   projectLabel: string
   nodes: FlowNode[]
   edges: FlowEdge[]
@@ -39,7 +44,7 @@ export async function exportSelectedReportFormats({
   setExportBusy(true)
   setExportStatus("Preparing export...")
   try {
-    const exportNodes = await reportExportNodesWithStructures(nodes, files, exportOptions.formats)
+    const exportNodes = await reportExportNodesWithStructures(nodes, files, exportOptions.formats, abbreviateGroups)
     const result = await createAndSaveReportArtifacts(exportOptions, {
       projectLabel,
       nodes: exportNodes,
@@ -60,64 +65,46 @@ export async function exportSelectedReportFormats({
   }
 }
 
-type KetcherStructService = Pick<StructService, "convert">
-
 type StructureConversionInput = {
   struct: string
   inputFormat: ChemicalMimeType
+  reactionBonds?: ReactionBond[]
 }
-
-const chemicalMimeTypes = {
-  cdxml: "chemical/x-cdxml" as ChemicalMimeType,
-  ket: "chemical/x-indigo-ket" as ChemicalMimeType,
-  mol: "chemical/x-mdl-molfile" as ChemicalMimeType,
-} as const
 
 async function reportExportNodesWithStructures(
   nodes: FlowNode[],
   files: SourceFile[],
   formats: ReportExportOptions["formats"],
+  abbreviateGroups: boolean,
 ): Promise<ReportExportNode[]> {
   if (!formats.includes("cdxml")) return nodes
-  const inputs = nodes.map((node) => structureConversionInput(node, files))
-  if (inputs.every((input, index) => nodes[index].manualStructureCdxml || !input)) return nodes
-
-  const service = await createKetcherStructService()
   const exportNodes: ReportExportNode[] = []
-  for (let index = 0; index < nodes.length; index += 1) {
-    const node = nodes[index]
-    const input = inputs[index]
-    if (node.manualStructureCdxml || !input) {
+  for (const node of nodes) {
+    const input = await structureConversionInput(node, files, abbreviateGroups)
+    if (!input) {
       exportNodes.push(node)
       continue
     }
-    const cdxml = await convertStructureToKetcherCdxml(service, input)
+    const cdxml = await convertStructureToKetcherCdxml(input)
     exportNodes.push({ ...node, manualStructureCdxml: cdxml })
   }
   return exportNodes
 }
 
-async function createKetcherStructService(): Promise<KetcherStructService> {
-  const { StandaloneStructServiceProvider } = await import("ketcher-standalone/dist/jsNoRender")
-  const provider = new StandaloneStructServiceProvider()
-  return provider.createStructService({})
-}
-
 async function convertStructureToKetcherCdxml(
-  service: KetcherStructService,
   input: StructureConversionInput,
 ): Promise<string> {
-  const result = await service.convert({
+  const result = await withIndigo((service) => service.convert({
     struct: input.struct,
     input_format: input.inputFormat,
     output_format: chemicalMimeTypes.cdxml,
-  })
+  }))
   const cdxml = result.struct.trim()
   if (!cdxml) throw new Error("Ketcher returned an empty CDXML structure.")
-  return cdxml
+  return input.inputFormat === chemicalMimeTypes.mol ? preserveCdxmlValences(cdxml, input.struct, input.reactionBonds) : cdxml
 }
 
-function structureConversionInput(node: FlowNode, files: SourceFile[]): StructureConversionInput | null {
+async function structureConversionInput(node: FlowNode, files: SourceFile[], abbreviateGroups: boolean): Promise<StructureConversionInput | null> {
   if (node.manualStructureCdxml) return null
   if (node.manualStructureKet?.trim()) {
     return {
@@ -125,21 +112,28 @@ function structureConversionInput(node: FlowNode, files: SourceFile[]): Structur
       inputFormat: chemicalMimeTypes.ket,
     }
   }
-  const molfile = node.manualStructureMolfile ?? molfileFromCoordinatePreview(node, files)
-  if (!molfile?.trim()) return null
-  return {
-    struct: molfile,
-    inputFormat: chemicalMimeTypes.mol,
+  if (node.manualStructureMolfile?.trim()) {
+    return {
+      struct: node.manualStructureMolfile,
+      inputFormat: chemicalMimeTypes.mol,
+    }
   }
-}
-
-function molfileFromCoordinatePreview(node: FlowNode, files: SourceFile[]): string | undefined {
-  if (!node.sourceFileId) return undefined
+  if (!node.sourceFileId) return null
   const parse = files.find((file) => file.id === node.sourceFileId)?.parse
-  if (!parse) return undefined
+  if (!parse) return null
   const candidate = node.sourceCandidateId
     ? parse.candidates.find((item) => item.candidateId === node.sourceCandidateId)
     : undefined
-  const atoms = candidate?.coordinatePreview?.atoms ?? parse.coordinatePreview?.atoms ?? []
-  return atoms.length > 0 ? molfileFromAtoms(atoms) : undefined
+  const preview = candidate?.coordinatePreview ?? parse.coordinatePreview
+  const atoms = preview?.atoms ?? []
+  if (!atoms.length) return null
+  const imaginaryModes = node.kind === "transition"
+    ? (preview?.vibrationModes ?? []).filter((mode) => Number.isFinite(mode.frequencyCm1) && mode.frequencyCm1 < 0)
+    : []
+  const generated = await automaticStructure(
+    atoms, node.charge ?? candidate?.charge, node.spinMultiplicity ?? candidate?.spinMultiplicity,
+    imaginaryModes.length === 1 ? imaginaryModes[0] : undefined,
+    abbreviateGroups,
+  )
+  return { struct: generated.molfile, inputFormat: chemicalMimeTypes.mol, reactionBonds: generated.reactionBonds }
 }

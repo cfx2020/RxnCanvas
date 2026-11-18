@@ -258,6 +258,7 @@ function fitViewportToNodes(nodes: FlowNode[], canvas: HTMLDivElement | null): C
 }
 
 const energyUnitStorageKey = "rxncanvas-energy-output-unit"
+const abbreviateGroupsStorageKey = "rxncanvas-abbreviate-groups"
 const projectRailWidthStorageKey = "rxncanvas-project-rail-width"
 const inspectorWidthStorageKey = "rxncanvas-inspector-width"
 const projectRailMinWidth = 212
@@ -309,6 +310,7 @@ function initialDesktopPreferences(): DesktopPreferences {
     ...defaultDesktopPreferences,
     appearance: legacyTheme === "dark" || legacyTheme === "light" ? legacyTheme : "system",
     energyOutputUnit: isEnergyOutputUnitPreference(storedUnit) ? storedUnit : "kcal/mol",
+    abbreviateGroups: window.localStorage.getItem(abbreviateGroupsStorageKey) !== "false",
   })
 }
 
@@ -1236,6 +1238,12 @@ export function App() {
       window.localStorage.setItem(energyUnitStorageKey, energyDisplayOptions.outputUnit)
     }
   }, [energyDisplayOptions.outputUnit])
+
+  useEffect(() => {
+    if (typeof window.localStorage?.setItem === "function") {
+      window.localStorage.setItem(abbreviateGroupsStorageKey, String(desktopPreferences.abbreviateGroups))
+    }
+  }, [desktopPreferences.abbreviateGroups])
 
   useEffect(() => {
     if (!canvasContextMenu) return
@@ -2688,6 +2696,7 @@ export function App() {
         title: activeCanvasLabel,
       },
       projectLabel: activeProject.label,
+      abbreviateGroups: desktopPreferences.abbreviateGroups,
       nodes,
       edges,
       files,
@@ -2698,7 +2707,7 @@ export function App() {
       setExportArtifacts,
     })
     if (!completed) setInspectorMode("export")
-  }, [activeCanvasLabel, activeProject, edges, energyRows, exportOptions, files, nodes])
+  }, [activeCanvasLabel, activeProject, desktopPreferences.abbreviateGroups, edges, energyRows, exportOptions, files, nodes])
 
   const openSourceFileInSystemApp = useCallback(async (fileId: string) => {
     const file = files.find((item) => item.id === fileId)
@@ -3212,6 +3221,10 @@ export function App() {
           }}
           onAppearanceChange={setAppearancePreference}
           onEnergyUnitChange={setEnergyOutputUnit}
+          onAbbreviateGroupsChange={(enabled) => {
+            setDesktopPreferences((current) => ({ ...current, abbreviateGroups: enabled }))
+            void window.rxncanvasDesktop?.setPreferences?.({ abbreviateGroups: enabled })
+          }}
           onChooseOpener={chooseSourceOpener}
           onClearOpener={clearSourceOpener}
           onClose={() => setSettingsOpen(false)}
@@ -3313,6 +3326,7 @@ export function App() {
                 <CanvasSurface
                   canvasRef={canvasRef}
                   canvasWorldRef={canvasWorldRef}
+                  abbreviateGroups={desktopPreferences.abbreviateGroups}
                   nodes={nodes}
                   files={files}
                   edges={edges}
@@ -3428,6 +3442,7 @@ export function App() {
         <StructurePreviewDialog
           node={structurePreviewNode}
           file={sourceFileForNode(structurePreviewNode, files)}
+          abbreviateGroups={desktopPreferences.abbreviateGroups}
           leftSidebarOpen={leftSidebarOpen}
           rightSidebarOpen={rightSidebarOpen}
           onClose={() => setStructurePreviewNodeId(null)}
@@ -3444,6 +3459,7 @@ export function App() {
         <Molecule2DEditorDialog
           node={structureEditorNode}
           atoms={sourceCoordinatePreview(structureEditorNode, sourceFileForNode(structureEditorNode, files))?.atoms ?? []}
+          abbreviateGroups={desktopPreferences.abbreviateGroups}
           returnFocusTo={structureEditorReturnFocusRef.current}
           onClose={() => {
             setStructureEditorNodeId(null)

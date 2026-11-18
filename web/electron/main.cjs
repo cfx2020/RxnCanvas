@@ -1276,6 +1276,14 @@ ipcMain.handle("rxncanvas:parse-source-preview", async (_event, payload) => {
   }
 })
 
+ipcMain.handle("rxncanvas:perceive-structure", (_event, payload) => runEngineRequest({
+  command: "structure.perceive",
+  atoms: payload?.atoms,
+  charge: payload?.charge,
+  spinMultiplicity: payload?.spinMultiplicity,
+  vibrationMode: payload?.vibrationMode,
+}, { timeoutMs: 20000 }))
+
 ipcMain.handle("rxncanvas:inspect-project-source-files", async (_event, payload) => {
   const projectId = typeof payload?.projectId === "string" ? payload.projectId : null
   let projectDirectory = projectId ? projectDirectoriesById.get(projectId) : currentProjectDirectory

@@ -6,7 +6,6 @@ export type ChemDrawCdxmlEnergyLevel = {
   x: number
   y: number
   structureY: number
-  lineWidth: number
   structureCdxml?: string
 }
 
@@ -14,12 +13,10 @@ export type ChemDrawCdxmlEnergyLink = {
   source: {
     x: number
     y: number
-    lineWidth: number
   }
   target: {
     x: number
     y: number
-    lineWidth: number
   }
   role: string
 }
@@ -38,8 +35,6 @@ export type ChemDrawCdxmlSideSpecies = {
   anchor: {
     x: number
     y: number
-    structureY: number
-    lineWidth: number
   }
   arrowAnchor?: ChemDrawCdxmlArrowAnchor
   lane: number
@@ -123,6 +118,23 @@ const coordinateAttributes = new Set([
 
 const colorAttributes = new Set(["color", "bgcolor", "FillColor"])
 
+export const chemDrawBondLength = 14.4
+
+const acsDrawingStyle = {
+  LabelSize: 10,
+  CaptionSize: 10,
+  HashSpacing: 2.5,
+  MarginWidth: 1.6,
+  LineWidth: 0.6,
+  BoldWidth: 2,
+  BondLength: chemDrawBondLength,
+  BondSpacing: 18,
+  ChainAngle: 120,
+}
+const importedStyleOverrides = new Set([
+  ...Object.keys(acsDrawingStyle), "BondSpacingAbs", "LabelLineHeight", "CaptionLineHeight",
+])
+
 class CdxmlIdAllocator {
   private current: number
 
@@ -139,13 +151,31 @@ class CdxmlIdAllocator {
 
 export function composeChemDrawEnergyDiagramCdxml(diagram: ChemDrawCdxmlEnergyDiagram): string {
   const ids = new CdxmlIdAllocator()
+  const structures = diagram.levels.map((level) => cdxmlStructure(ids, level))
+  const levels = diagram.levels.flatMap((level) => cdxmlEnergyLevel(ids, level))
+  const labelBounds = levels.filter((element) => element.tag === "t").map((element) => coordinateBounds([element])!)
+  const occupied = diagram.levels.map((level, index) => {
+    const bounds = coordinateBounds(structures[index])
+    return {
+      minX: Math.min(level.x - 64, bounds ? bounds.minX - 12 : level.x - 64),
+      maxX: Math.max(level.x + 64, bounds ? bounds.maxX + 12 : level.x + 64),
+      minY: level.y - 32,
+      maxY: bounds ? bounds.maxY + 12 : level.y + 30,
+    }
+  })
   const body = [
-    ...diagram.links.map((link) => cdxmlConnector(ids, link)),
-    ...diagram.levels.flatMap((level) => cdxmlEnergyLevel(ids, level)),
-    ...diagram.levels.flatMap((level) => cdxmlStructure(ids, level)),
-    ...(diagram.sideSpecies ?? []).flatMap((species) => cdxmlSideSpecies(ids, species, diagram.width, diagram.height)),
+    ...diagram.links.flatMap((link) => cdxmlConnector(ids, link, labelBounds)),
+    ...levels,
+    ...structures.flat(),
+    ...(diagram.sideSpecies ?? []).flatMap((species) => cdxmlSideSpecies(ids, species, occupied)),
   ]
-  const root = cdxmlElement("CDXML", chemDrawRootAttributes(diagram), [
+  const bounds = coordinateBounds(body)
+  const offsetX = Math.max(0, 24 - (bounds?.minX ?? 24))
+  const offsetY = Math.max(0, 24 - (bounds?.minY ?? 24))
+  if (offsetX || offsetY) body.forEach((element) => transformCoordinates(element, 1, offsetX, offsetY))
+  const width = Math.max(diagram.width, (bounds?.maxX ?? 0) + offsetX + 24)
+  const height = Math.max(diagram.height, (bounds?.maxY ?? 0) + offsetY + 24)
+  const root = cdxmlElement("CDXML", chemDrawRootAttributes({ ...diagram, width, height }), [
     cdxmlElement("colortable", {}, colors.map((color) => cdxmlElement("color", color))),
     cdxmlElement("fonttable", {}, [
       cdxmlElement("font", { id: fontIds.label, charset: "x-mac-roman", name: "Arial" }),
@@ -153,12 +183,12 @@ export function composeChemDrawEnergyDiagramCdxml(diagram: ChemDrawCdxmlEnergyDi
     ]),
     cdxmlElement("page", {
       id: ids.next(),
-      BoundingBox: `0 0 ${round(diagram.width)} ${round(diagram.height)}`,
+      BoundingBox: `0 0 ${round(width)} ${round(height)}`,
       HeaderPosition: 36,
-      FooterPosition: round(diagram.height - 36),
+      FooterPosition: round(height - 36),
       PrintTrimMarks: "yes",
-      HeightPages: 1,
-      WidthPages: Math.max(1, Math.ceil(diagram.width / 540)),
+      HeightPages: Math.max(1, Math.ceil(height / 720)),
+      WidthPages: Math.max(1, Math.ceil(width / 540)),
     }, body),
   ])
   const cdxml = `<?xml version="1.0" encoding="UTF-8" ?>\n<!DOCTYPE CDXML SYSTEM "https://static.chemistry.revvitycloud.com/cdxml/CDXML.dtd" >\n${serializeCdxml(root)}`
@@ -225,7 +255,7 @@ function chemDrawRootAttributes(diagram: ChemDrawCdxmlEnergyDiagram): CdxmlAttri
     InterpretChemically: "yes",
     ShowAtomQuery: "yes",
     ShowAtomStereo: "no",
-    ShowAtomEnhancedStereo: "yes",
+    ShowAtomEnhancedStereo: "no",
     ShowAtomNumber: "no",
     ShowResidueID: "no",
     ShowBondQuery: "yes",
@@ -234,18 +264,10 @@ function chemDrawRootAttributes(diagram: ChemDrawCdxmlEnergyDiagram): CdxmlAttri
     ShowTerminalCarbonLabels: "no",
     ShowNonTerminalCarbonLabels: "no",
     HideImplicitHydrogens: "no",
+    ...acsDrawingStyle,
     LabelFont: fontIds.label,
-    LabelSize: "10",
     LabelFace: "96",
     CaptionFont: fontIds.label,
-    CaptionSize: "10",
-    HashSpacing: "2.49",
-    MarginWidth: "1.59",
-    LineWidth: "0.60",
-    BoldWidth: "2.01",
-    BondLength: "14.40",
-    BondSpacing: "18",
-    ChainAngle: "120",
     LabelJustification: "Auto",
     CaptionJustification: "Left",
     AminoAcidTermini: "HOH",
@@ -282,38 +304,68 @@ function chemDrawRootAttributes(diagram: ChemDrawCdxmlEnergyDiagram): CdxmlAttri
   }
 }
 
-function cdxmlConnector(ids: CdxmlIdAllocator, link: ChemDrawCdxmlEnergyLink): CdxmlElement {
-  const sourceWidth = displayLevelWidth(link.source.lineWidth)
-  const targetWidth = displayLevelWidth(link.target.lineWidth)
-  return cdxmlBondLine(ids, link.source.x + sourceWidth / 2, link.source.y, link.target.x - targetWidth / 2, link.target.y, "0", {
-    dashed: true,
-  })
+function cdxmlConnector(ids: CdxmlIdAllocator, link: ChemDrawCdxmlEnergyLink, labelBounds: CoordinateBounds[]): CdxmlElement[] {
+  const start = { x: link.source.x + chemDrawBondLength / 2, y: link.source.y }
+  const end = { x: link.target.x - chemDrawBondLength / 2, y: link.target.y }
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+  let visible = [[0, 1]]
+  // Keep the energy slope, leaving gaps where compact captions cover it.
+  for (const bounds of labelBounds) {
+    let enter = 0
+    let exit = 1
+    for (const [origin, delta, min, max] of [
+      [start.x, dx, bounds.minX, bounds.maxX],
+      [start.y, dy, bounds.minY, bounds.maxY],
+    ]) {
+      if (Math.abs(delta) < 1e-8) {
+        if (origin < min || origin > max) exit = -1
+      } else {
+        const a = (min - origin) / delta
+        const b = (max - origin) / delta
+        enter = Math.max(enter, Math.min(a, b))
+        exit = Math.min(exit, Math.max(a, b))
+      }
+    }
+    if (enter >= exit) continue
+    visible = visible.flatMap(([from, to]) => {
+      if (exit <= from || enter >= to) return [[from, to]]
+      return [
+        ...(from < enter ? [[from, enter]] : []),
+        ...(exit < to ? [[exit, to]] : []),
+      ]
+    })
+  }
+  return visible.map(([from, to]) => cdxmlBondLine(
+    ids, start.x + dx * from, start.y + dy * from, start.x + dx * to, start.y + dy * to, "0", { dashed: true },
+  ))
 }
 
 function cdxmlEnergyLevel(ids: CdxmlIdAllocator, level: ChemDrawCdxmlEnergyLevel): CdxmlElement[] {
-  const width = displayLevelWidth(level.lineWidth)
+  const energy = formatRelative(level.relative)
+  const name = shortText(level.label, 24)
+  const texts = [
+    cdxmlText(ids, level.x, level.y - 5, energy, { size: 10, color: "0", width: energy.length * 6 + 4, bold: true }),
+    cdxmlText(ids, level.x, level.y + 12, name, { size: 10, color: "0", width: name.length * 6 + 4, bold: true }),
+  ]
   return [
-    cdxmlBondLine(ids, level.x - width / 2, level.y, level.x + width / 2, level.y, "0", { bold: true }),
-    cdxmlText(ids, level.x, level.y - 14, formatRelative(level.relative), { size: 10, color: "0", width: 78, bold: true }),
-    cdxmlText(ids, level.x, level.y + 20, shortText(level.label, 24), { size: 10, color: "0", width: 112, bold: true }),
+    cdxmlBondLine(ids, level.x - chemDrawBondLength / 2, level.y, level.x + chemDrawBondLength / 2, level.y, "0", { bold: true }),
+    ...texts,
   ]
 }
 
 function cdxmlStructure(ids: CdxmlIdAllocator, level: ChemDrawCdxmlEnergyLevel): CdxmlElement[] {
   if (!level.structureCdxml) return []
   return importCdxmlPageElements(ids, level.structureCdxml, level.label, {
-    x: level.x - 50,
+    x: level.x,
     y: level.structureY,
-    width: 100,
-    height: 90,
-  })
+  }, level.kind)
 }
 
 function cdxmlSideSpecies(
   ids: CdxmlIdAllocator,
   species: ChemDrawCdxmlSideSpecies,
-  pageWidth: number,
-  pageHeight: number,
+  occupied: CoordinateBounds[],
 ): CdxmlElement[] {
   const direction = species.role === "addition" ? -1 : 1
   const arrowCenterX = species.arrowAnchor?.x ?? (species.anchor.x + direction * 24)
@@ -322,32 +374,52 @@ function cdxmlSideSpecies(
   const arrowGeometry = arcArrowGeometry(arrowCenterX, arrowCenterY, 12, clockwise, species.arrowAnchor)
   const attachment = species.role === "addition" ? arrowGeometry.tail : arrowGeometry.head
   const laneOffset = species.lane * 18
-  const sideCenterX = clamp(
-    attachment.x + arrowGeometry.sideNormal.x * (54 + laneOffset) + arrowGeometry.tangent.x * direction * (20 + laneOffset * 0.35),
-    42,
-    pageWidth - 42,
-  )
-  const sideCenterY = clamp(
-    attachment.y + arrowGeometry.sideNormal.y * (44 + laneOffset) + arrowGeometry.tangent.y * direction * (20 + laneOffset * 0.35),
-    46,
-    pageHeight - 46,
-  )
-  const sideX = sideCenterX
-  const sideY = sideCenterY - 26
+  const preferred = {
+    x: attachment.x + arrowGeometry.sideNormal.x * (54 + laneOffset) + arrowGeometry.tangent.x * direction * (20 + laneOffset * 0.35),
+    y: attachment.y + arrowGeometry.sideNormal.y * (44 + laneOffset) + arrowGeometry.tangent.y * direction * (20 + laneOffset * 0.35) - 26,
+  }
   const structure = species.structureCdxml
-    ? importCdxmlPageElements(ids, species.structureCdxml, species.label, {
-      x: sideX - 30,
-      y: sideY,
-      width: 60,
-      height: 52,
-    })
+    ? importCdxmlPageElements(ids, species.structureCdxml, species.label, { x: 0, y: 0 })
     : []
-  const labelY = structure.length > 0 ? sideY + 72 : sideY + 14
+  const structureBounds = coordinateBounds(structure)
+  const size = {
+    width: Math.max(70, structureBounds ? structureBounds.maxX - structureBounds.minX : 0),
+    height: structureBounds ? structureBounds.maxY - structureBounds.minY : 0,
+  }
+  const { x: sideX, y: sideY } = placeSideSpecies(preferred, arrowGeometry.sideNormal, {
+    x: arrowGeometry.tangent.x * direction,
+    y: arrowGeometry.tangent.y * direction,
+  }, size, occupied)
+  structure.forEach((element) => transformCoordinates(element, 1, sideX, sideY))
+  const labelY = structureBounds ? sideY + size.height + 20 : sideY + 14
   return [
     ...structure,
     cdxmlText(ids, sideX, labelY, shortText(species.label, 18), { size: 10, color: "0", width: 70, bold: true }),
     ...cdxmlArcArrow(ids, arrowCenterX, arrowCenterY, 12, clockwise, species.arrowAnchor),
   ]
+}
+
+function placeSideSpecies(
+  preferred: { x: number; y: number },
+  normal: { x: number; y: number },
+  tangent: { x: number; y: number },
+  size: { width: number; height: number },
+  occupied: CoordinateBounds[],
+): { x: number; y: number } {
+  for (let distance = 0; ; distance += 24) {
+    for (let along = 0; along <= distance; along += 24) {
+      const x = preferred.x + normal.x * (distance - along) + tangent.x * along
+      const y = preferred.y + normal.y * (distance - along) + tangent.y * along
+      const bounds = { minX: x - size.width / 2 - 6, maxX: x + size.width / 2 + 6, minY: y - 6, maxY: y + size.height + 32 }
+      if (occupied.every((other) => (
+        bounds.maxX <= other.minX || bounds.minX >= other.maxX
+        || bounds.maxY <= other.minY || bounds.minY >= other.maxY
+      ))) {
+        occupied.push(bounds)
+        return { x, y }
+      }
+    }
+  }
 }
 
 function cdxmlBondLine(
@@ -391,14 +463,13 @@ function cdxmlText(
 ): CdxmlElement {
   const size = options.size ?? 10
   const width = options.width ?? Math.max(44, value.length * size * 0.55)
-  const height = Math.max(14, size * 1.35)
   const justification = options.justification ?? "Center"
   const left = justification === "Right" ? x - width : x - width / 2
   const right = justification === "Right" ? x : x + width / 2
   return cdxmlElement("t", {
     id: ids.next(),
     p: `${round(x)} ${round(y)}`,
-    BoundingBox: `${round(left)} ${round(y - height)} ${round(right)} ${round(y + height * 0.35)}`,
+    BoundingBox: `${round(left)} ${round(y - size * 0.9)} ${round(right)} ${round(y + size * 0.2)}`,
     CaptionJustification: justification,
     Justification: justification,
     LineHeight: "auto",
@@ -502,7 +573,8 @@ function importCdxmlPageElements(
   ids: CdxmlIdAllocator,
   cdxml: string,
   label: string,
-  target: { x: number; y: number; width: number; height: number },
+  target: { x: number; y: number },
+  kind?: string,
 ): CdxmlElement[] {
   const document = parseCdxml(cdxml, `structure fragment for "${label}"`)
   const source = document.getElementsByTagName("page")[0] ?? document.documentElement
@@ -510,22 +582,85 @@ function importCdxmlPageElements(
     child.nodeType === 1 && !["colortable", "fonttable"].includes((child as Element).tagName)
   ))
   if (sourceElements.length === 0) return []
-
+  // Indigo omits collapsed-label positions; ChemDraw otherwise relocates them on import.
+  for (const node of Array.from(source.querySelectorAll('n[NodeType="Fragment"]'))) {
+    const label = Array.from(node.children).find((child) => child.tagName === "t")
+    const fragment = Array.from(node.children).find((child) => child.tagName === "fragment")
+    const members = Array.from(fragment?.children ?? [])
+    const connections = members.filter((child) => child.getAttribute("NodeType") === "ExternalConnectionPoint")
+    const connectionId = connections.length === 1 ? connections[0].getAttribute("id") : null
+    const bridge = connectionId ? members.find((child) => child.tagName === "b"
+      && [child.getAttribute("B"), child.getAttribute("E")].includes(connectionId)) : undefined
+    const attachmentId = bridge?.getAttribute(bridge.getAttribute("B") === connectionId ? "E" : "B")
+    const attachment = members.find((child) => child.tagName === "n" && child.getAttribute("id") === attachmentId)
+    const position = node.getAttribute("p") ?? label?.getAttribute("p") ?? attachment?.getAttribute("p")
+    if (position) {
+      if (!node.hasAttribute("p")) node.setAttribute("p", position)
+      if (label && !label.hasAttribute("p")) label.setAttribute("p", position)
+    }
+  }
   const idMap = new Map<string, string>()
   sourceElements.forEach((element) => collectSourceIds(element, idMap, ids))
   const imported = sourceElements
     .map((element) => cloneCdxmlElement(element, idMap))
     .filter((element): element is CdxmlElement => Boolean(element))
-  const bounds = coordinateBounds(imported)
+  const bondLength = medianVisibleBondLength(imported)
+    ?? (Number(source.getAttribute("BondLength") ?? document.documentElement.getAttribute("BondLength")) || acsDrawingStyle.BondLength)
+  const scale = acsDrawingStyle.BondLength / bondLength
+  imported.forEach((element) => transformCoordinates(element, scale, 0, 0))
+  let bounds = coordinateBounds(imported)
   if (!bounds) return imported
 
-  const sourceWidth = Math.max(bounds.maxX - bounds.minX, 1)
-  const sourceHeight = Math.max(bounds.maxY - bounds.minY, 1)
-  const scale = Math.min(target.width / sourceWidth, target.height / sourceHeight, 1.25)
-  const offsetX = target.x + (target.width - sourceWidth * scale) / 2 - bounds.minX * scale
-  const offsetY = target.y + (target.height - sourceHeight * scale) / 2 - bounds.minY * scale
-  imported.forEach((element) => transformCoordinates(element, scale, offsetX, offsetY))
+  if (kind === "transition") {
+    const left = bounds.minX - 5
+    const right = bounds.maxX + 5
+    const top = bounds.minY - 4
+    const bottom = Math.max(bounds.maxY + 4, top + 24)
+    const bracketId = ids.next()
+    imported.push(
+      cdxmlElement("graphic", {
+        id: bracketId,
+        Z: bracketId,
+        GraphicType: "Bracket",
+        BracketType: "SquarePair",
+        BoundingBox: `${round(left)} ${round(top)} ${round(right)} ${round(bottom)}`,
+        color: "0",
+      }),
+      cdxmlText(ids, right + 5, top + 2, "\u2021", { width: 8 }),
+    )
+    bounds = coordinateBounds(imported)!
+  }
+  const offsetX = target.x - (bounds.minX + bounds.maxX) / 2
+  const offsetY = target.y - bounds.minY
+  imported.forEach((element) => transformCoordinates(element, 1, offsetX, offsetY))
   return imported
+}
+
+export function measureChemDrawStructureCdxml(cdxml: string, label: string, kind?: string): { width: number; height: number } {
+  const elements = importCdxmlPageElements(new CdxmlIdAllocator(), cdxml, label, { x: 0, y: 0 }, kind)
+  const bounds = coordinateBounds(elements)
+  return bounds ? { width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY } : { width: 0, height: 0 }
+}
+
+function medianVisibleBondLength(elements: CdxmlElement[]): number | null {
+  const atoms = new Map<string, number[]>()
+  const bonds: CdxmlElement[] = []
+  visitVisibleElements(elements, (element) => {
+    if (element.tag === "n" && typeof element.attributes?.p === "string") {
+      atoms.set(String(element.attributes.id), numericAttributeValues(element.attributes.p))
+    }
+    if (element.tag === "b") bonds.push(element)
+  })
+  const lengths = bonds.flatMap((bond) => {
+    const begin = atoms.get(String(bond.attributes?.B))
+    const end = atoms.get(String(bond.attributes?.E))
+    if (!begin || !end) return []
+    const length = Math.hypot(begin[0] - end[0], begin[1] - end[1])
+    return Number.isFinite(length) && length > 0 ? [length] : []
+  }).sort((a, b) => a - b)
+  if (!lengths.length) return null
+  const middle = Math.floor(lengths.length / 2)
+  return lengths.length % 2 ? lengths[middle] : (lengths[middle - 1] + lengths[middle]) / 2
 }
 
 function collectSourceIds(element: Element, idMap: Map<string, string>, ids: CdxmlIdAllocator): void {
@@ -536,10 +671,19 @@ function collectSourceIds(element: Element, idMap: Map<string, string>, ids: Cdx
 
 function cloneCdxmlElement(element: Element, idMap: Map<string, string>): CdxmlElement | null {
   if (["colortable", "fonttable", "page", "CDXML"].includes(element.tagName)) return null
+  if (element.tagName === "graphic" && element.getAttribute("SymbolType") === "Absolute") return null
   const attributes: CdxmlAttributes = {}
   Array.from(element.attributes).forEach((attribute) => {
+    if (importedStyleOverrides.has(attribute.name)) return
+    // Text and container bounds from the source no longer match the ACS font size.
+    if (attribute.name === "BoundingBox" && ["t", "fragment", "group"].includes(element.tagName)) return
     attributes[attribute.name] = rewriteImportedAttribute(attribute.name, attribute.value, idMap)
   })
+  if (element.tagName === "s") {
+    attributes.font = fontIds.label
+    attributes.size = acsDrawingStyle.LabelSize
+  }
+  if (element.tagName === "n") attributes.ShowAtomEnhancedStereo = "no"
   const children: CdxmlChild[] = []
   Array.from(element.childNodes).forEach((child) => {
     if (child.nodeType === 1) {
@@ -583,27 +727,40 @@ function coordinateBounds(elements: CdxmlElement[]): CoordinateBounds | null {
     maxX = Math.max(maxX, x)
     maxY = Math.max(maxY, y)
   }
-  const visit = (element: CdxmlElement) => {
+  visitVisibleElements(elements, (element) => {
     Object.entries(element.attributes ?? {}).forEach(([name, value]) => {
       if (!coordinateAttributes.has(name) || typeof value !== "string") return
       const numbers = numericAttributeValues(value)
       const stride = name.endsWith("3D") ? 3 : 2
       for (let index = 0; index + 1 < numbers.length; index += stride) addPoint(numbers[index], numbers[index + 1])
     })
-    element.children?.forEach((child) => {
-      if (typeof child !== "string") visit(child)
-    })
-  }
-  elements.forEach(visit)
+    if (element.tag === "t" && !element.attributes?.BoundingBox && typeof element.attributes?.p === "string") {
+      const [x, y] = numericAttributeValues(element.attributes.p)
+      const runs = element.children?.filter((child): child is CdxmlElement => typeof child !== "string" && child.tag === "s") ?? []
+      const width = runs.reduce((sum, run) => sum + (run.children?.join("").length ?? 0) * Number(run.attributes?.size ?? 10) * 0.65, 0)
+      // Include room for label alignment and chemically generated subscripts.
+      addPoint(x - Math.max(7, width), y - 10)
+      addPoint(x + Math.max(7, width), y + 10)
+    }
+  })
   return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null
+}
+
+function visitVisibleElements(elements: CdxmlElement[], visitor: (element: CdxmlElement) => void): void {
+  for (const element of elements) {
+    if (element.attributes?.Visible === "no") continue
+    visitor(element)
+    const children = element.children?.filter((child): child is CdxmlElement => (
+      typeof child !== "string" && !(element.tag === "n" && child.tag === "fragment")
+    )) ?? []
+    visitVisibleElements(children, visitor)
+  }
 }
 
 function transformCoordinates(element: CdxmlElement, scale: number, offsetX: number, offsetY: number): void {
   Object.entries(element.attributes ?? {}).forEach(([name, value]) => {
-    if (!coordinateAttributes.has(name) || typeof value !== "string") return
-    element.attributes = {
-      ...element.attributes,
-      [name]: transformCoordinateAttribute(name, value, scale, offsetX, offsetY),
+    if (coordinateAttributes.has(name) && typeof value === "string") {
+      element.attributes![name] = transformCoordinateAttribute(name, value, scale, offsetX, offsetY)
     }
   })
   element.children?.forEach((child) => {
@@ -669,10 +826,6 @@ function shortText(value: string, maxLength: number): string {
   return value.length > maxLength ? `${value.slice(0, maxLength - 1)}...` : value
 }
 
-function displayLevelWidth(lineWidth: number): number {
-  return Math.min(Math.max(lineWidth * 0.34, 18), 24)
-}
-
 function pointOnCircle(centerX: number, centerY: number, radius: number, degrees: number): { x: number; y: number } {
   const radians = degrees * Math.PI / 180
   return {
@@ -693,10 +846,6 @@ function coordinateBoundsFromPoints(points: { x: number; y: number }[]): Coordin
     maxX: Number.NEGATIVE_INFINITY,
     maxY: Number.NEGATIVE_INFINITY,
   })
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
 }
 
 function round(value: number): string {

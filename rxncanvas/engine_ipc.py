@@ -26,6 +26,7 @@ from .engine import (
     validate_project_content,
 )
 from .version import __version__
+from .structure_perception import perceive_structure
 
 
 ENGINE_VERSION = __version__
@@ -57,6 +58,7 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
                 },
                 "capabilities": [
                     "engine.status",
+                    "structure.perceive",
                     "flow.demo",
                     "import.full_file",
                     "import.preview",
@@ -68,6 +70,21 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
                 ],
             },
         }
+    if command == "structure.perceive":
+        try:
+            return {
+                "ok": True,
+                "data": perceive_structure(
+                    request.get("atoms"), request.get("charge"), request.get("spinMultiplicity"), request.get("vibrationMode"),
+                ),
+            }
+        except ValueError as exc:
+            return invalid_input(str(exc))
+        except (ImportError, OSError, RuntimeError) as exc:
+            return {
+                "ok": False,
+                "error": {"code": "structure_generation_failed", "message": str(exc)},
+            }
     if command == "flow.demo":
         flow = demo_flow()
         return {

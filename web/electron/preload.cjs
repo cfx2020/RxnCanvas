@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("rxncanvasDesktop", {
   platform: process.platform,
   chooseFiles: () => ipcRenderer.invoke("rxncanvas:choose-files"),
   getEngineStatus: () => ipcRenderer.invoke("rxncanvas:engine-status"),
+  perceiveStructure: (payload) => ipcRenderer.invoke("rxncanvas:perceive-structure", payload),
   importSourceFiles: (payload) => ipcRenderer.invoke("rxncanvas:import-source-files", payload),
   showImportIssues: (payload) => ipcRenderer.invoke("rxncanvas:show-import-issues", payload),
   filePathForFile: (file) => {

@@ -35,6 +35,13 @@
     "Version": "26.2"
   },
   {
+    "Description": "Python interface to the Open Babel chemistry library",
+    "License": "GPL-2.0-only",
+    "Name": "openbabel",
+    "URL": "https://openbabel.org/",
+    "Version": "3.2.1"
+  },
+  {
     "Description": "Extensible periodic table of the elements",
     "License": "Public Domain",
     "Name": "periodictable",

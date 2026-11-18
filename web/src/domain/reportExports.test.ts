@@ -138,7 +138,83 @@ describe("report exports", () => {
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
     expect(allCdxmlIdsAreUnique(cdxml)).toBe(true)
     expect(allCdxmlBondRefsExist(cdxml)).toBe(true)
-    expect(Math.max(...boldBondLengths(cdxml))).toBeLessThanOrEqual(24)
+    for (const length of boldBondLengths(cdxml)) expect(length).toBeCloseTo(14.4)
+    const document = parseCdxml(cdxml)
+    const levels = Array.from(document.querySelectorAll('b[Display="Bold"]'))
+    for (const [index, bond] of levels.entries()) {
+      const atom = document.querySelector(`n[id="${bond.getAttribute("B")}"]`)!
+      const [x, y] = atom.getAttribute("p")!.split(" ").map(Number)
+      const energy = cdxmlTextPosition(cdxml, context.rows[index].relative!.toFixed(1))!
+      const name = cdxmlTextPosition(cdxml, context.nodes[index].label)!
+      expect(energy.x).toBeCloseTo(x + 7.2)
+      expect(name.x).toBeCloseTo(energy.x)
+      expect(y - energy.y).toBe(5)
+      expect(name.y - y).toBe(12)
+    }
+    expect(document.querySelector('graphic[BracketType="SquarePair"]')).toBeNull()
+    expect(cdxmlTextPosition(cdxml, "\u2021")).toBeNull()
+  })
+
+  it("leaves gaps in sloping profile connectors around compact captions", () => {
+    const cdxml = buildCdxmlReport(context)
+    const document = parseCdxml(cdxml)
+    const captions = Array.from(document.querySelectorAll("page > t")).map((text) => (
+      text.getAttribute("BoundingBox")!.split(" ").map(Number)
+    ))
+    for (const { start, end } of dashedBondSegments(cdxml)) {
+      for (let step = 0; step <= 100; step += 1) {
+        const x = start.x + (end.x - start.x) * step / 100
+        const y = start.y + (end.y - start.y) * step / 100
+        expect(captions.some(([left, top, right, bottom]) => (
+          x > left + 0.1 && x < right - 0.1 && y > top + 0.1 && y < bottom - 0.1
+        ))).toBe(false)
+      }
+    }
+    expect(dashedBondSegments(cdxml).length).toBeGreaterThan(0)
+  })
+
+  it("frames only transition structures with square brackets and an upper-right double dagger", () => {
+    const manualStructureCdxml = `<CDXML><page><fragment id="1">
+      <n id="2" p="0 0" Element="28"><t p="0 0"><s>Ni</s></t></n>
+      <n id="3" p="20 0" Element="35" Charge="-1"><t p="20 0"><s>Br</s></t></n>
+      <n id="4" p="0 20" Element="6"/>
+      <b id="5" B="2" E="3" Order="1" Display="Dash"/>
+      <b id="6" B="2" E="4" Order="1" Display="WedgeBegin"/>
+    </fragment></page></CDXML>`
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes: context.nodes.map((node) => ({ ...node, manualStructureCdxml })),
+    })
+    const document = parseCdxml(cdxml)
+    const brackets = document.querySelectorAll('graphic[GraphicType="Bracket"][BracketType="SquarePair"]')
+    expect(brackets).toHaveLength(1)
+    const [left, top, right, bottom] = brackets[0].getAttribute("BoundingBox")!.split(" ").map(Number)
+    const molecules = Array.from(document.querySelectorAll("page > fragment")).filter((fragment) => fragment.querySelector('n[Element="28"]'))
+    expect(molecules).toHaveLength(2)
+    for (const [index, molecule] of molecules.entries()) {
+      expect(molecule.querySelectorAll("n")).toHaveLength(3)
+      expect(molecule.querySelectorAll("b")).toHaveLength(2)
+      expect(molecule.querySelector('n[Element="35"]')!.getAttribute("Charge")).toBe("-1")
+      expect(molecule.querySelectorAll('b[Display="Dash"]')).toHaveLength(1)
+      expect(molecule.querySelectorAll('b[Display="WedgeBegin"]')).toHaveLength(1)
+      for (const atom of molecule.querySelectorAll("n")) {
+        const [x, y] = atom.getAttribute("p")!.split(" ").map(Number)
+        if (index === 0) expect(x).toBeLessThan(left)
+        else {
+          expect(x).toBeGreaterThan(left)
+          expect(x).toBeLessThan(right)
+          expect(y).toBeGreaterThan(top)
+          expect(y).toBeLessThan(bottom)
+        }
+      }
+    }
+    const dagger = cdxmlTextPosition(cdxml, "\u2021")!
+    expect(dagger.x).toBeGreaterThan(right)
+    expect(dagger.y).toBeLessThanOrEqual(top + 3)
+    const pageBounds = document.querySelector("page")!.getAttribute("BoundingBox")!.split(" ").map(Number)
+    expect(right).toBeLessThan(pageBounds[2])
+    expect(bottom).toBeLessThan(pageBounds[3])
+    expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
   it("renders side species terms with curved ChemDraw arrows", () => {
@@ -184,11 +260,19 @@ describe("report exports", () => {
           energyUnit: "hartree",
           position: { x: 180, y: 120 },
         },
+        {
+          ...context.nodes[0],
+          id: "ligand-2",
+          label: "L2",
+          pathRole: "participant",
+          manualStructureCdxml: undefined,
+        },
       ],
       edges: [
         ...context.edges,
         { id: "edge-ts-product", sourceId: "node-ts", targetId: "node-product", label: "step" },
         { id: "edge-l-ts", sourceId: "ligand", targetId: "node-ts", label: "addition", stepRole: "addition", pathEdgeId: "edge-a-ts" },
+        { id: "edge-l2-ts", sourceId: "ligand-2", targetId: "node-ts", label: "addition", stepRole: "addition", pathEdgeId: "edge-a-ts" },
         { id: "edge-ts-n2", sourceId: "node-ts", targetId: "n2", label: "release", stepRole: "release", pathEdgeId: "edge-ts-product" },
       ],
       rows: [
@@ -217,6 +301,9 @@ describe("report exports", () => {
     expect(arrows.length).toBeGreaterThanOrEqual(2)
     expect(arrows.every((arrow) => dashedSegments.some((segment) => distancePointToSegment(arrow.center, segment) < 0.6))).toBe(true)
     const additionLabel = cdxmlTextPosition(cdxml, "L")
+    const secondAdditionLabel = cdxmlTextPosition(cdxml, "L2")!
+    expect(Math.abs(additionLabel!.x - secondAdditionLabel.x) >= 82
+      || Math.abs(additionLabel!.y - secondAdditionLabel.y) >= 24).toBe(true)
     const releaseLabel = cdxmlTextPosition(cdxml, "N2")
     const additionArrow = nearestArrow(additionLabel, arrows)
     const releaseArrow = nearestArrow(releaseLabel, arrows)
@@ -225,7 +312,7 @@ describe("report exports", () => {
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
-  it("keeps branch energy levels vertically parallel in CDXML", () => {
+  it("separates close branch labels while preserving their energy heights", () => {
     const branchContext: ReportExportContext = {
       ...context,
       nodes: [
@@ -269,8 +356,11 @@ describe("report exports", () => {
 
     expect(tsA).toBeTruthy()
     expect(tsB).toBeTruthy()
-    expect(Math.abs((tsA?.x ?? 0) - (tsB?.x ?? 0))).toBeLessThan(0.1)
+    expect(Math.abs((tsA?.x ?? 0) - (tsB?.x ?? 0))).toBeGreaterThanOrEqual(128)
     expect(Math.abs((tsA?.y ?? 0) - (tsB?.y ?? 0))).toBeGreaterThan(8)
+    const reactant = cdxmlTextPosition(cdxml, "Reactant <A>")!
+    const product = cdxmlTextPosition(cdxml, "Product")!
+    expect((tsB!.y - tsA!.y) / (product.y - reactant.y)).toBeCloseTo(3.4 / 10, 2)
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
@@ -288,6 +378,167 @@ describe("report exports", () => {
     }
 
     expect(() => buildCdxmlReport(badStructureContext)).toThrow(`structure fragment for "${context.nodes[0].label}" is not well-formed`)
+  })
+
+  it("applies ACS drawing settings without scaling atom labels with molecule size", () => {
+    const manualStructureCdxml = `<CDXML LabelSize="10" CaptionSize="12" LineWidth="0.6" BoldWidth="2" HashSpacing="2.4" MarginWidth="1.6" BondLength="20">
+      <page id="1"><group id="11"><fragment id="2" BoundingBox="0 0 200 100">
+        <n id="3" Element="28" p="100 50" LineWidth="1">
+          <t id="4" p="100 50" BoundingBox="95 40 105 53"><s font="1" size="10">Ni</s></t>
+        </n>
+        <n id="5" Element="7" p="120 50" LabelSize="14">
+          <t id="7" p="120 50"><s font="1">N</s></t>
+        </n>
+        <b id="6" B="3" E="5" Order="1" Display="WedgeBegin"/>
+        <t id="8" p="100 80"><s font="1">Caption</s></t>
+      </fragment></group></page>
+    </CDXML>`
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes: context.nodes.map((node) => node.id === "node-a" ? { ...node, manualStructureCdxml } : node),
+    })
+    const document = parseCdxml(cdxml)
+    const metal = document.querySelector('n[Element="28"]')!
+    const fragment = metal.parentElement!
+    const label = metal.querySelector("s")!
+    const bond = fragment.querySelector("b")!
+    const nitrogen = fragment.querySelector('n[Element="7"]')!
+    const caption = Array.from(fragment.querySelectorAll("t")).find((text) => text.textContent === "Caption")!
+
+    expect(Number(label.getAttribute("size"))).toBe(10)
+    expect(Number(nitrogen.querySelector("s")!.getAttribute("size"))).toBe(10)
+    expect(Number(caption.querySelector("s")!.getAttribute("size"))).toBe(10)
+    const root = document.documentElement
+    expect(root.getAttribute("LineWidth")).toBe("0.6")
+    expect(root.getAttribute("BoldWidth")).toBe("2")
+    expect(root.getAttribute("HashSpacing")).toBe("2.5")
+    expect(root.getAttribute("MarginWidth")).toBe("1.6")
+    expect(root.getAttribute("BondLength")).toBe("14.4")
+    expect(fragment.querySelector("[LabelSize], [LineWidth], [BoldWidth], [BondLength]")).toBeNull()
+    const metalPosition = metal.getAttribute("p")!.split(" ").map(Number)
+    const nitrogenPosition = nitrogen.getAttribute("p")!.split(" ").map(Number)
+    expect(Math.hypot(nitrogenPosition[0] - metalPosition[0], nitrogenPosition[1] - metalPosition[1])).toBeCloseTo(14.4)
+    expect(fragment.querySelector("[CaptionSize][LineWidth]")).toBeNull()
+    expect(fragment.parentElement!.getAttribute("LabelSize")).toBeNull()
+    expect(fragment.getAttribute("LabelSize")).toBeNull()
+    expect(fragment.getAttribute("LineWidth")).toBeNull()
+    expect(bond.getAttribute("Display")).toBe("WedgeBegin")
+    expect(allCdxmlBondRefsExist(cdxml)).toBe(true)
+  })
+
+  it("normalizes visible abbreviation bonds without counting their hidden fragment coordinates", () => {
+    const manualStructureCdxml = `<CDXML LabelSize="10">
+      <page id="1"><fragment id="2" BoundingBox="0 0 100 60">
+        <n id="3" p="10 10" NodeType="Nickname">
+          <fragment id="4">
+            <n id="5" p="1000 1000" NodeType="ExternalConnectionPoint"/>
+            <n id="6" p="1300 1000"/>
+            <b id="7" B="5" E="6" Order="1"/>
+          </fragment>
+          <t p="10 10" BoundingBox="10 0 22 12"><s size="10">Ph</s></t>
+        </n>
+        <n id="8" p="24 10"/>
+        <b id="9" B="3" E="8" Order="1"/>
+      </fragment></page>
+    </CDXML>`
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes: context.nodes.map((node) => node.id === "node-a" ? { ...node, manualStructureCdxml } : node),
+    })
+    const document = parseCdxml(cdxml)
+    const abbreviation = document.querySelector('n[NodeType="Nickname"]')!
+    const label = abbreviation.querySelector("s")!
+    const hiddenFragment = abbreviation.querySelector("fragment")!
+    const visibleAtoms = Array.from(abbreviation.parentElement!.children).filter((child) => child.tagName === "n")
+    const visiblePoints = visibleAtoms.map((atom) => atom.getAttribute("p")!.split(" ").map(Number))
+
+    expect(Number(label.getAttribute("size"))).toBe(10)
+    expect(visiblePoints[1][0] - visiblePoints[0][0]).toBeCloseTo(14.4)
+    expect(hiddenFragment.querySelectorAll("n")).toHaveLength(2)
+    expect(hiddenFragment.querySelectorAll("b")).toHaveLength(1)
+    expect(allCdxmlBondRefsExist(cdxml)).toBe(true)
+  })
+
+  it("positions Indigo abbreviation nodes and labels at their attachment atom", () => {
+    const manualStructureCdxml = `<CDXML BondLength="30"><page><fragment id="1">
+      <n id="2" NodeType="Fragment"><fragment id="3">
+        <n id="4" p="30 0"/><n id="5" NodeType="ExternalConnectionPoint"/>
+        <n id="6" p="60 0"/><b id="7" B="4" E="6"/><b id="8" B="5" E="4"/>
+      </fragment><t><s>Ph</s></t></n>
+      <n id="9" p="0 0"/><b id="10" B="9" E="2"/>
+    </fragment></page></CDXML>`
+    const document = parseCdxml(buildCdxmlReport({
+      ...context,
+      nodes: context.nodes.map((node) => ({ ...node, manualStructureCdxml })),
+    }))
+    const abbreviations = Array.from(document.querySelectorAll('n[NodeType="Fragment"]'))
+    expect(abbreviations).toHaveLength(2)
+    const positions = abbreviations.map((abbreviation) => {
+      const p = abbreviation.getAttribute("p")
+      expect(p).not.toBeNull()
+      expect(abbreviation.querySelector("t")!.getAttribute("p")).toBe(p)
+      expect(abbreviation.querySelector('fragment > n:not([NodeType])')!.getAttribute("p")).toBe(p)
+      const [x, y] = p!.split(" ").map(Number)
+      const neighbor = Array.from(abbreviation.parentElement!.children).find((child) => (
+        child.tagName === "n" && child !== abbreviation
+      ))!
+      const [nx, ny] = neighbor.getAttribute("p")!.split(" ").map(Number)
+      expect(Math.hypot(x - nx, y - ny)).toBeCloseTo(14.4, 1)
+      return x
+    })
+    expect(positions[1] - positions[0]).toBeGreaterThan(128)
+    expect(allCdxmlBondRefsExist(new XMLSerializer().serializeToString(document))).toBe(true)
+  })
+
+  it("keeps main and side species at the same bond scale and allocates space for large structures", () => {
+    const chain = (count: number, length: number) => `<CDXML BondLength="${length}"><page><fragment id="1">
+      ${Array.from({ length: count }, (_, index) => `<n id="${index + 2}" p="${index * length} 0" Element="8"><t p="${index * length} 0"><s size="8">O</s></t></n>`).join("")}
+      ${Array.from({ length: count - 1 }, (_, index) => `<b id="${count + index + 2}" B="${index + 2}" E="${index + 3}"/>`).join("")}
+    </fragment></page></CDXML>`
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes: [
+        { ...context.nodes[0], manualStructureCdxml: chain(30, 30) },
+        { ...context.nodes[1], manualStructureCdxml: chain(40, 60) },
+        { ...context.nodes[0], id: "side", label: "Side", pathRole: "participant", manualStructureCdxml: chain(3, 15) },
+      ],
+      edges: [...context.edges, { id: "side-edge", sourceId: "side", targetId: "node-ts", stepRole: "addition", pathEdgeId: "edge-a-ts", label: "addition" }],
+    })
+    const document = parseCdxml(cdxml)
+    const molecules = Array.from(document.querySelectorAll("page > fragment")).filter((fragment) => fragment.querySelector('n[Element="8"]'))
+    expect(molecules).toHaveLength(3)
+    const bounds = molecules.map((fragment) => {
+      const points = Array.from(fragment.querySelectorAll("n")).map((atom) => atom.getAttribute("p")!.split(" ").map(Number))
+      for (let index = 1; index < points.length; index += 1) {
+        expect(points[index][0] - points[index - 1][0]).toBeCloseTo(14.4, 1)
+      }
+      return { minX: points[0][0], maxX: points.at(-1)![0], y: points[0][1] }
+    })
+    expect(bounds[1].minX - bounds[0].maxX).toBeGreaterThan(24)
+    expect(bounds.slice(0, 2).every((other) => bounds[2].maxX + 10 < other.minX
+      || bounds[2].minX - 10 > other.maxX || Math.abs(bounds[2].y - other.y) > 24)).toBe(true)
+    expect(Array.from(document.querySelectorAll("s")).every((run) => run.getAttribute("size") === "10")).toBe(true)
+  })
+
+  it("hides absolute stereo annotations while retaining stereocenters, groups and wedge bonds", () => {
+    const manualStructureCdxml = `<CDXML ShowAtomEnhancedStereo="yes"><page><fragment id="1">
+      <n id="2" p="0 0" Geometry="Tetrahedral" EnhancedStereoType="Absolute" ShowAtomEnhancedStereo="yes"/>
+      <n id="3" p="30 0" EnhancedStereoType="And" EnhancedStereoGroupNum="1"/>
+      <b id="4" B="2" E="3" Display="WedgeBegin"/>
+    </fragment><graphic GraphicType="Symbol" SymbolType="Absolute" BoundingBox="1000 1000 1000 1000">
+      <t p="1000 1000"><s>Chiral</s></t>
+    </graphic></page></CDXML>`
+    const document = parseCdxml(buildCdxmlReport({
+      ...context,
+      nodes: context.nodes.map((node) => ({ ...node, manualStructureCdxml })),
+    }))
+    expect(document.documentElement.getAttribute("ShowAtomEnhancedStereo")).toBe("no")
+    expect(document.querySelectorAll('n[EnhancedStereoType="Absolute"]')).toHaveLength(2)
+    expect(document.querySelectorAll('n[EnhancedStereoType="And"][EnhancedStereoGroupNum="1"]')).toHaveLength(2)
+    expect(document.querySelectorAll('b[Display="WedgeBegin"]')).toHaveLength(2)
+    expect(document.querySelectorAll('n[ShowAtomEnhancedStereo="yes"]')).toHaveLength(0)
+    expect(document.querySelectorAll('graphic[SymbolType="Absolute"]')).toHaveLength(0)
+    expect(Number(document.documentElement.getAttribute("BoundingBox")!.split(" ")[2])).toBeLessThan(1500)
   })
 
   it("preflights duplicate ids and missing bond endpoints", () => {

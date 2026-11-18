@@ -9,10 +9,18 @@ const ketcherMocks = vi.hoisted(() => ({
   addFragment: vi.fn(),
   getKet: vi.fn(),
   serviceConvert: vi.fn(),
+  automaticStructure: vi.fn(),
 }))
 
+vi.mock("./automaticStructure", () => ({ automaticStructure: ketcherMocks.automaticStructure }))
+vi.mock("./structureCdxml", () => ({ preserveCdxmlValences: async (cdxml: string) => cdxml }))
+
 vi.mock("./KetcherEditorHost", () => ({
-  KetcherEditorHost: ({ onReady, onError }: { onReady: (ketcher: unknown) => void; onError: (message: string) => void }) => {
+  KetcherEditorHost: ({ initialStructure, onReady, onError }: {
+    initialStructure: string
+    onReady: (ketcher: unknown) => void
+    onError: (message: string) => void
+  }) => {
     if (ketcherMocks.fail) throw new Error("synthetic Ketcher load failure")
     const initializedRef = useRef(false)
     const [settingsOpen, setSettingsOpen] = useState(false)
@@ -31,7 +39,7 @@ vi.mock("./KetcherEditorHost", () => ({
       return () => window.clearTimeout(timer)
     }, [onReady])
     return (
-      <div>
+      <div data-testid="ketcher-host" data-initial-structure={initialStructure}>
         <textarea data-testid="ketcher-cliparea" className="cliparea-module_cliparea__GdPrN" />
         <button type="button" data-testid="copy-button" title="Copy">Copy</button>
         <button type="button" data-testid="paste-button" title="Paste">Paste</button>
@@ -103,6 +111,8 @@ describe("Molecule2DEditorDialog", () => {
     ketcherMocks.addFragment.mockReset()
     ketcherMocks.getKet.mockReset()
     ketcherMocks.serviceConvert.mockReset()
+    ketcherMocks.automaticStructure.mockReset()
+    ketcherMocks.automaticStructure.mockResolvedValue({ molfile: "generated layout", reactionBonds: [] })
     ketcherMocks.addFragment.mockResolvedValue(undefined)
     ketcherMocks.getKet.mockResolvedValue("{\"root\":{\"nodes\":[]}}")
     ketcherMocks.serviceConvert.mockImplementation(async ({ struct, output_format }: { struct: string; output_format: string }) => ({
@@ -121,6 +131,47 @@ describe("Molecule2DEditorDialog", () => {
     consoleInfo.mockRestore()
     consoleWarn.mockRestore()
     window.rxncanvasDesktop = originalDesktop as typeof window.rxncanvasDesktop
+  })
+
+  it.each([true, false])("uses the abbreviation choice (%s) when preparing the automatic editor layout", async (abbreviateGroups) => {
+    let finish!: (structure: { molfile: string; reactionBonds: [] }) => void
+    ketcherMocks.automaticStructure.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    const atoms = [{ element: "Ni", x: 1, y: 2, z: 3 }]
+    render(<Molecule2DEditorDialog node={{ ...node, charge: 0, spinMultiplicity: 2 }} atoms={atoms} abbreviateGroups={abbreviateGroups} onClose={vi.fn()} onSave={vi.fn()} />)
+    expect(screen.getByText("Generating 2D structure…")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(screen.queryByTestId("ketcher-host")).not.toBeInTheDocument()
+    expect(ketcherMocks.automaticStructure).toHaveBeenCalledWith(atoms, 0, 2, undefined, abbreviateGroups)
+    finish({ molfile: "generated layout", reactionBonds: [] })
+    expect(await screen.findByTestId("ketcher-host")).toHaveAttribute("data-initial-structure", "generated layout")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled())
+  })
+
+  it("keeps an unsaved automatic drawing when the abbreviation preference changes", async () => {
+    const props = { node: { ...node, charge: 0, spinMultiplicity: 2 }, atoms: [{ element: "Ni", x: 1, y: 2, z: 3 }] }
+    const view = render(<Molecule2DEditorDialog {...props} abbreviateGroups onClose={vi.fn()} onSave={vi.fn()} />)
+    const host = await screen.findByTestId("ketcher-host")
+    const draft = screen.getByTestId("ketcher-cliparea")
+    fireEvent.change(draft, { target: { value: "unsaved drawing" } })
+
+    view.rerender(<Molecule2DEditorDialog {...props} abbreviateGroups={false} onClose={vi.fn()} onSave={vi.fn()} />)
+
+    expect(screen.getByTestId("ketcher-host")).toBe(host)
+    expect(screen.getByTestId("ketcher-cliparea")).toHaveValue("unsaved drawing")
+    expect(ketcherMocks.automaticStructure).toHaveBeenCalledOnce()
+    expect(ketcherMocks.automaticStructure).toHaveBeenCalledWith(props.atoms, 0, 2, undefined, true)
+  })
+
+  it("opens saved manual structures without generating or laying them out again", async () => {
+    render(<Molecule2DEditorDialog
+      node={{ ...node, manualStructureKet: "saved KET", manualStructureMolfile: molfile }}
+      atoms={[{ element: "Ni", x: 0, y: 0, z: 0 }]}
+      abbreviateGroups={false}
+      onClose={vi.fn()}
+      onSave={vi.fn()}
+    />)
+    expect(await screen.findByTestId("ketcher-host")).toHaveAttribute("data-initial-structure", "saved KET")
+    expect(ketcherMocks.automaticStructure).not.toHaveBeenCalled()
   })
 
   it("contains editor focus and restores the supplied structure opener", async () => {
@@ -275,6 +326,7 @@ describe("Molecule2DEditorDialog", () => {
     ketcherMocks.serviceConvert.mockReset()
       .mockResolvedValueOnce({ struct: molfile })
       .mockResolvedValueOnce({ struct: "<CDXML><page><fragment id=\"1\"/></page></CDXML>" })
+      .mockResolvedValueOnce({ struct: molfile })
     fireEvent.click(save)
 
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(node.id, {

@@ -1,7 +1,15 @@
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
-import { Molecule2DDepiction, inferDepictionBonds, molfileFromAtoms, svgFromMolfile } from "./Molecule2DDepiction"
+import { act, render, screen, waitFor } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { Molecule2DDepiction } from "./Molecule2DDepiction"
 import type { CoordinateAtom } from "../domain/sourceParseTypes"
+
+const depictionMocks = vi.hoisted(() => ({ render: vi.fn(), automatic: vi.fn() }))
+
+vi.mock("./manualStructureDepiction", () => ({
+  renderManualStructureSvg: depictionMocks.render,
+}))
+
+vi.mock("./automaticStructure", () => ({ automaticStructure: depictionMocks.automatic }))
 
 const waterAtoms: CoordinateAtom[] = [
   { element: "O", x: 0, y: 0, z: 0 },
@@ -9,58 +17,79 @@ const waterAtoms: CoordinateAtom[] = [
   { element: "H", x: 0.92, y: 0, z: -0.24 },
 ]
 
-const methaneAtoms: CoordinateAtom[] = [
-  { element: "C", x: 0, y: 0, z: 0 },
-  { element: "H", x: 0, y: 0, z: 1.09 },
-  { element: "H", x: 1.02, y: 0, z: -0.36 },
-  { element: "H", x: -0.51, y: 0.88, z: -0.36 },
-  { element: "H", x: -0.51, y: -0.88, z: -0.36 },
-]
-
-const nitrogenAtoms: CoordinateAtom[] = [
-  { element: "N", x: 0, y: 0, z: 0 },
-  { element: "N", x: 1.1, y: 0, z: 0 },
-]
-
 describe("Molecule2DDepiction", () => {
-  it("builds a molfile with inferred bonds from coordinate atoms", () => {
-    expect(inferDepictionBonds(waterAtoms)).toHaveLength(2)
-    const molfile = molfileFromAtoms(waterAtoms)
-    expect(molfile).toContain("  3  2")
-    expect(molfile).toContain(" O  ")
-    expect(molfile).toContain(" H  ")
+  beforeEach(() => {
+    depictionMocks.render.mockReset()
+    depictionMocks.render.mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L10 10"/></svg>')
+    depictionMocks.automatic.mockReset()
+    depictionMocks.automatic.mockResolvedValue({ molfile: "Indigo 2D Molfile", reactionBonds: [] })
   })
 
-  it("omits terminal carbon hydrogens and clears z coordinates for ChemDraw-like sketches", () => {
-    const molfile = molfileFromAtoms(methaneAtoms)
-    expect(molfile).toContain("  1  0")
-    expect(molfile).toContain("    0.0000 C  ")
-    expect(molfile).not.toContain(" H  ")
-    expect(molfile).not.toContain("    1.0900 C  ")
+  it("renders the automatically laid-out structure instead of projecting the input geometry", async () => {
+    render(<Molecule2DDepiction atoms={waterAtoms} formula="H2O" label="water" width={160} height={78} charge={0} spinMultiplicity={1} />)
+    const depiction = await screen.findByRole("img", { name: "water 2D structure depiction" })
+    expect(depiction.querySelector("img")).toBeInTheDocument()
+    expect(depictionMocks.automatic).toHaveBeenCalledWith(waterAtoms, 0, 1, undefined, true)
+    expect(depictionMocks.render).toHaveBeenCalledWith("Indigo 2D Molfile", 160, 78)
   })
 
-  it("does not show implicit hydrogens that are absent from coordinate atoms", () => {
-    render(<Molecule2DDepiction atoms={nitrogenAtoms} formula="N2" label="nitrogen" width={160} height={78} />)
+  it("displays manual drawings as isolated images rather than rebuilding single-bond sketches", async () => {
+    const molfile = "User-edited Molfile"
+    render(<Molecule2DDepiction atoms={waterAtoms} formula="H2O" label="manual image" width={160} height={78} manualMolfile={molfile} abbreviateGroups={false} />)
 
-    expect(screen.getByRole("img", { name: "nitrogen 2D structure depiction" })).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/H2N|NH2|NH/)
+    await waitFor(() => {
+      const depiction = screen.getByRole("img", { name: "manual image 2D structure depiction" })
+      expect(depiction.querySelector("img")).toBeInTheDocument()
+      expect(depiction.querySelector("svg")).not.toBeInTheDocument()
+    })
+    expect(depictionMocks.render).toHaveBeenCalledWith(molfile, 160, 78)
+    expect(depictionMocks.automatic).not.toHaveBeenCalled()
   })
 
-  it("renders a lightweight SVG depiction without an external renderer", () => {
-    render(<Molecule2DDepiction atoms={waterAtoms} formula="H2O" label="water" width={160} height={78} />)
-
-    expect(screen.getByRole("img", { name: "water 2D structure depiction" })).toBeInTheDocument()
-    expect(document.querySelector("svg")).toBeInTheDocument()
+  it("regenerates the preview when automatic abbreviations are turned off", async () => {
+    depictionMocks.automatic.mockImplementation(async (_atoms, _charge, _spin, _mode, abbreviateGroups) => ({
+      molfile: abbreviateGroups ? "abbreviated" : "expanded", reactionBonds: [],
+    }))
+    const props = { atoms: waterAtoms, formula: "H2O", label: "water", width: 160, height: 78 }
+    const { rerender } = render(<Molecule2DDepiction {...props} />)
+    await waitFor(() => expect(depictionMocks.render).toHaveBeenCalledWith("abbreviated", 160, 78))
+    rerender(<Molecule2DDepiction {...props} abbreviateGroups={false} />)
+    await waitFor(() => expect(depictionMocks.render).toHaveBeenLastCalledWith("expanded", 160, 78))
   })
 
-  it("renders manual structures from canonical molfile content", () => {
-    render(<Molecule2DDepiction atoms={[]} formula="H2O" label="manual" width={160} height={78} manualMolfile={molfileFromAtoms(waterAtoms)} />)
+  it("does not attach generated SVG markup or handlers to the page", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="window.injected=true"><script>window.injected=true</script></svg>'
+    depictionMocks.render.mockResolvedValue(svg)
+    render(<Molecule2DDepiction atoms={[]} formula="H2O" label="isolated" width={160} height={78} manualMolfile="isolated molfile" />)
 
-    expect(screen.getByRole("img", { name: "manual 2D structure depiction" })).toBeInTheDocument()
-    expect(document.querySelector("svg")).toBeInTheDocument()
+    const depiction = await screen.findByRole("img", { name: "isolated 2D structure depiction" })
+    expect(depiction.querySelector("svg, script, [onload]")).not.toBeInTheDocument()
+    expect(decodeURIComponent(depiction.querySelector("img")!.getAttribute("src")!.split(",")[1])).toBe(svg)
   })
 
-  it("builds a fallback SVG from V2000 molfile content", () => {
-    expect(svgFromMolfile(molfileFromAtoms(waterAtoms), 160, 78)).toContain("<svg")
+  it("keeps the selected drawing when an earlier rendering finishes late", async () => {
+    let finishFirst!: (svg: string) => void
+    depictionMocks.render
+      .mockImplementationOnce(() => new Promise<string>((resolve) => { finishFirst = resolve }))
+      .mockResolvedValueOnce('<svg><text>second structure</text></svg>')
+    const { rerender } = render(<Molecule2DDepiction atoms={[]} formula="" label="first" width={160} height={78} manualMolfile="first" />)
+    rerender(<Molecule2DDepiction atoms={[]} formula="" label="second" width={160} height={78} manualMolfile="second" />)
+    const depiction = await screen.findByRole("img", { name: "second 2D structure depiction" })
+    const src = depiction.querySelector("img")!.getAttribute("src")
+
+    await act(async () => finishFirst('<svg><text>first structure</text></svg>'))
+
+    expect(depiction.querySelector("img")!.getAttribute("src")).toBe(src)
+  })
+
+  it("shows unavailable rather than substituting a projected structure after rendering failure", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    depictionMocks.render.mockRejectedValue(new Error("Malformed molfile"))
+    render(<Molecule2DDepiction atoms={waterAtoms} formula="H2O" label="broken manual" width={160} height={78} manualMolfile="broken" />)
+    await waitFor(() => expect(warning).toHaveBeenCalled())
+
+    expect(screen.getByTestId("molecule-2d-depiction-placeholder")).toBeInTheDocument()
+    expect(document.querySelector("svg line, img")).not.toBeInTheDocument()
+    warning.mockRestore()
   })
 })

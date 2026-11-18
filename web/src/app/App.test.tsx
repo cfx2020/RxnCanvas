@@ -36,7 +36,7 @@ async function renderWorkbench(allProjects = false) {
   if (window.rxncanvasDesktop?.autosaveProjectPackage && !window.rxncanvasDesktop.getPreferences) {
     window.rxncanvasDesktop.getPreferences = vi.fn().mockResolvedValue({
       ok: true,
-      preferences: { schemaVersion: 1, appearance: "system", energyOutputUnit: "kcal/mol", autosaveEnabled: true, sourceOpeners: {} },
+      preferences: { schemaVersion: 1, appearance: "system", energyOutputUnit: "kcal/mol", abbreviateGroups: true, autosaveEnabled: true, sourceOpeners: {} },
     })
   }
   const result = render(<App />)
@@ -899,6 +899,23 @@ describe("App", () => {
     fireEvent.keyDown(themeSettings, { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument()
     expect(settingsTrigger).toHaveFocus()
+  })
+
+  it("remembers turning off automatic abbreviations across browser reloads", async () => {
+    const view = render(<App />)
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(screen.getByRole("button", { name: "Structures" }))
+    const toggle = screen.getByRole("switch", { name: "Abbreviate groups" })
+    expect(toggle).toBeChecked()
+    fireEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(window.localStorage.getItem("rxncanvas-abbreviate-groups")).toBe("false")
+
+    view.unmount()
+    render(<App />)
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(screen.getByRole("button", { name: "Structures" }))
+    expect(screen.getByRole("switch", { name: "Abbreviate groups" })).not.toBeChecked()
   })
 
   it("restores command palette focus and hands it through to settings", async () => {

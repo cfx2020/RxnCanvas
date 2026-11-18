@@ -4,6 +4,7 @@ import type {
   SourceFile,
 } from "../domain/projectPackages"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
+import type { StructurePerceptionInput, StructurePerceptionResponse } from "../domain/structurePerception"
 import { saveBrowserProject } from "./browserProjectDocuments"
 import {
   engineStatusFailure,
@@ -31,6 +32,7 @@ export type RxnCanvasDesktopApi = {
   platform: string
   chooseFiles: () => Promise<{ canceled: boolean; files: DesktopSourceFile[] }>
   getEngineStatus: () => Promise<DesktopEngineStatus>
+  perceiveStructure?: (payload: StructurePerceptionInput) => Promise<StructurePerceptionResponse>
   importSourceFiles?: (payload: DesktopImportSourceFilesPayload) => Promise<DesktopImportSourceFilesResponse>
   showImportIssues?: (payload: {
     title: string

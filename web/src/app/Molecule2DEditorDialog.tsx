@@ -3,7 +3,8 @@ import type { ClipboardEvent as ReactClipboardEvent, ErrorInfo, KeyboardEvent as
 import type { ChemicalMimeType, Ketcher } from "ketcher-core"
 import type { FlowNode, ManualStructurePayload } from "../domain/projectPackages"
 import type { CoordinateAtom } from "../domain/sourceParseTypes"
-import { molfileFromAtoms } from "./Molecule2DDepiction"
+import { automaticStructure } from "./automaticStructure"
+import { preserveCdxmlValences } from "./structureCdxml"
 import { loadKetcherEditorHostModule } from "./KetcherEditorHost.loader"
 
 type KetcherEditorHostComponent = typeof import("./KetcherEditorHost")["KetcherEditorHost"]
@@ -25,13 +26,15 @@ function getLazyKetcherEditorHost(): LazyExoticComponent<KetcherEditorHostCompon
 type Molecule2DEditorDialogProps = {
   node: FlowNode
   atoms: CoordinateAtom[]
+  abbreviateGroups?: boolean
   onClose: () => void
   onSave: (nodeId: string, structure: ManualStructurePayload) => void
   returnFocusTo?: HTMLElement | null
 }
 
-export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFocusTo }: Molecule2DEditorDialogProps) {
+export function Molecule2DEditorDialog({ node, atoms, abbreviateGroups = true, onClose, onSave, returnFocusTo }: Molecule2DEditorDialogProps) {
   const KetcherEditorHost = useMemo(getLazyKetcherEditorHost, [])
+  const [editorAbbreviateGroups] = useState(abbreviateGroups)
   const ketcherRef = useRef<Ketcher | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const dialogRef = useRef<HTMLElement | null>(null)
@@ -43,11 +46,28 @@ export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFoc
   const [status, setStatus] = useState<"loading" | "ready" | "saving" | "error">("loading")
   const [message, setMessage] = useState("Loading Ketcher editor…")
   const [toast, setToast] = useState<{ message: string; tone: "info" | "error" } | null>(null)
-  const initialStructure = useMemo(() => (
-    node.manualStructureKet
-    || node.manualStructureMolfile
-    || (atoms.length > 0 ? molfileFromAtoms(atoms) : "")
-  ), [atoms, node.manualStructureKet, node.manualStructureMolfile])
+  const manualStructure = node.manualStructureKet || node.manualStructureMolfile || node.manualStructureCdxml
+  const generationKey = useMemo(
+    () => JSON.stringify([atoms, node.charge, node.spinMultiplicity, editorAbbreviateGroups]),
+    [atoms, editorAbbreviateGroups, node.charge, node.spinMultiplicity],
+  )
+  const [generatedStructure, setGeneratedStructure] = useState<{ key: string; molfile: string } | null>(null)
+  const initialStructure = manualStructure || (atoms.length === 0 ? "" : generatedStructure?.key === generationKey ? generatedStructure.molfile : null)
+
+  useEffect(() => {
+    if (manualStructure || !atoms.length) return
+    let active = true
+    void automaticStructure(atoms, node.charge, node.spinMultiplicity, undefined, editorAbbreviateGroups)
+      .then(({ molfile }) => {
+        if (active) setGeneratedStructure({ key: generationKey, molfile })
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        setGeneratedStructure({ key: generationKey, molfile: "" })
+        setToast({ tone: "error", message: `Could not generate 2D structure: ${error instanceof Error ? error.message : String(error)}` })
+      })
+    return () => { active = false }
+  }, [atoms, editorAbbreviateGroups, generationKey, manualStructure, node.charge, node.spinMultiplicity])
 
   const showClipboardToast = useCallback((nextMessage: string, tone: "info" | "error" = "info", duration = 2600) => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
@@ -382,7 +402,8 @@ export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFoc
               }}
             >
               <Suspense fallback={<div className="molecule-editor-status">Loading Ketcher editor…</div>}>
-                <KetcherEditorHost
+                {initialStructure === null ? <div className="molecule-editor-status">Generating 2D structure…</div> : <KetcherEditorHost
+                  key={node.id}
                   initialStructure={initialStructure}
                   onReady={(ketcher) => {
                     ketcherRef.current = ketcher
@@ -390,7 +411,7 @@ export function Molecule2DEditorDialog({ node, atoms, onClose, onSave, returnFoc
                     setMessage("Ketcher ready. Paste from ChemDraw or draw a 2D structure.")
                   }}
                   onError={handleKetcherRuntimeError}
-                />
+                />}
               </Suspense>
             </MoleculeEditorErrorBoundary>
           </div>
@@ -581,6 +602,10 @@ async function convertKetcherStructure(ketcher: Ketcher, text: string, outputFor
     ...ketcher.editor.serverSettings,
     ...(outputFormat === ketcherChemicalMimeTypes.mol ? { "molfile-saving-mode": "3000" } : {}),
   })
+  if (outputFormat === ketcherChemicalMimeTypes.cdxml) {
+    const molfile = await convertKetcherStructure(ketcher, text, ketcherChemicalMimeTypes.mol)
+    return preserveCdxmlValences(result.struct, molfile)
+  }
   return result.struct
 }
 

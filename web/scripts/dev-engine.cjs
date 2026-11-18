@@ -34,12 +34,12 @@ function prepareDevEngine() {
 }
 
 function checkPython(python) {
-  const result = spawnSync(python, ["-c", "import cclib; assert cclib.__version__ == '1.8.1'"], {
+  const result = spawnSync(python, ["-c", "import cclib; from openbabel import openbabel; assert cclib.__version__ == '1.8.1'; assert openbabel.OBReleaseVersion() == '3.2.1'"], {
     cwd: repoRoot,
     encoding: "utf8",
   })
   if (result.status !== 0) {
-    throw new Error(`Python + cclib 1.8.1 is required: ${python}\n${result.error?.message || result.stderr || ""}`)
+    throw new Error(`Python with cclib 1.8.1 and Open Babel 3.2.1 is required: ${python}\n${result.error?.message || result.stderr || ""}`)
   }
 }
 

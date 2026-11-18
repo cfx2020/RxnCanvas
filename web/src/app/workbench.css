@@ -8060,10 +8060,6 @@ input:focus-visible,
     gap: 10px !important;
   }
 
-  .workspace:not(.is-left-collapsed) > .project-rail .project-file-card {
-    min-height: 44px !important;
-  }
-
   .workspace:not(.is-left-collapsed) > .project-rail .project-file-kind-icon,
   .workspace:not(.is-left-collapsed) > .project-rail .project-rail-main svg {
     margin: 0 !important;
@@ -11839,18 +11835,30 @@ body.is-resizing-project-rail-sections * {
   }
 
   .app-shell.is-compact-layout .workspace > .project-rail .project-rail-item,
-  .app-shell.is-compact-layout .workspace > .project-rail .project-rail-main,
-  .app-shell.is-compact-layout .workspace > .project-rail .project-file-card,
-  .app-shell.is-compact-layout .workspace > .project-rail .project-file-main {
+  .app-shell.is-compact-layout .workspace > .project-rail .project-rail-main {
     place-items: stretch !important;
     padding: initial !important;
   }
 
-  .app-shell.is-compact-layout .workspace > .project-rail .project-rail-main,
-  .app-shell.is-compact-layout .workspace > .project-rail .project-file-main {
+  .app-shell.is-compact-layout .workspace > .project-rail .project-rail-main {
     grid-template-columns: auto minmax(0, 1fr) auto !important;
     justify-content: start !important;
     gap: 10px !important;
+  }
+
+  .app-shell.is-compact-layout .workspace > .project-rail .project-file-card {
+    padding: 0 3px !important;
+  }
+
+  .app-shell.is-compact-layout .workspace > .project-rail .project-file-main {
+    grid-template-columns: 19px minmax(0, 1fr) auto !important;
+    place-items: center stretch !important;
+    gap: 6px !important;
+    padding: 0 5px !important;
+  }
+
+  .app-shell.is-compact-layout .workspace > .project-rail .project-file-kind-icon {
+    display: inline-flex !important;
   }
 
   .app-shell.is-compact-layout .workspace > .project-rail .project-rail-resize-handle {

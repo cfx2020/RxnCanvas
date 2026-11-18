@@ -187,6 +187,7 @@ export const CanvasSurface = memo(function CanvasSurface({
   connectionDraft,
   barrierDraft,
   energyDisplayOptions,
+  abbreviateGroups = true,
   energyRows,
   relativeZeroNodeId,
   onCanvasPointerDown,
@@ -238,6 +239,7 @@ export const CanvasSurface = memo(function CanvasSurface({
   connectionDraft: ConnectionDraft | null
   barrierDraft: BarrierDraft | null
   energyDisplayOptions: EnergyDisplayOptions
+  abbreviateGroups?: boolean
   energyRows: EnergyTableRow[]
   relativeZeroNodeId: string | null
   onCanvasPointerDown: (event: PointerEvent<HTMLDivElement>) => void
@@ -516,6 +518,7 @@ export const CanvasSurface = memo(function CanvasSurface({
             key={node.id}
             node={node}
             coordinatePreview={coordinatePreviewForNode(node, fileById)}
+            abbreviateGroups={abbreviateGroups}
             selected={selectedNodeIdSet.has(node.id)}
             connectionSnapTarget={connectionSnapTargetId === node.id}
             barrierSnapTargetSide={barrierSnapTargetId === node.id ? barrierSnapTargetSide : null}
@@ -833,6 +836,7 @@ function CanvasTextAnnotationEditor({
 const ReactionNodeCard = memo(function ReactionNodeCard({
   node,
   coordinatePreview,
+  abbreviateGroups,
   selected,
   connectionSnapTarget,
   barrierSnapTargetSide,
@@ -862,6 +866,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
 }: {
   node: FlowNode
   coordinatePreview: CoordinatePreview | null
+  abbreviateGroups: boolean
   selected: boolean
   connectionSnapTarget: boolean
   barrierSnapTargetSide: "left" | "right" | null
@@ -1014,6 +1019,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
       <NodeStructurePreview
         node={node}
         coordinatePreview={coordinatePreview}
+        abbreviateGroups={abbreviateGroups}
         previewSize={previewSize}
         onOpenStructure={onOpenStructure}
       />
@@ -1091,11 +1097,13 @@ function nodeTermRoleLabel(role: EnergyTableRow["relativeRole"]): "addition" | "
 function NodeStructurePreview({
   node,
   coordinatePreview,
+  abbreviateGroups,
   previewSize,
   onOpenStructure,
 }: {
   node: FlowNode
   coordinatePreview: CoordinatePreview | null
+  abbreviateGroups: boolean
   previewSize: { width: number; height: number }
   onOpenStructure: (nodeId: string) => void
 }) {
@@ -1139,6 +1147,9 @@ function NodeStructurePreview({
         atoms={atoms}
         formula={node.formula}
         manualMolfile={node.manualStructureMolfile}
+        charge={node.charge}
+        spinMultiplicity={node.spinMultiplicity}
+        abbreviateGroups={abbreviateGroups}
         label={node.label}
         width={previewSize.width}
         height={previewSize.height}
@@ -1168,6 +1179,7 @@ function coordinatePreviewForNode(node: FlowNode, fileById: Map<string, SourceFi
 type ReactionNodeCardComparableProps = {
   node: FlowNode
   coordinatePreview: CoordinatePreview | null
+  abbreviateGroups: boolean
   selected: boolean
   connectionSnapTarget: boolean
   barrierSnapTargetSide: "left" | "right" | null
@@ -1189,6 +1201,7 @@ function areReactionNodeCardPropsEqual(
 ): boolean {
   return previous.node === next.node
     && previous.coordinatePreview === next.coordinatePreview
+    && previous.abbreviateGroups === next.abbreviateGroups
     && previous.selected === next.selected
     && previous.connectionSnapTarget === next.connectionSnapTarget
     && previous.barrierSnapTargetSide === next.barrierSnapTargetSide

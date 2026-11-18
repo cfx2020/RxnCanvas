@@ -78,6 +78,8 @@ function pyinstallerArgs() {
     parserImportsDirectory,
     "--collect-all",
     "cclib",
+    "--additional-hooks-dir",
+    path.join(webRoot, "scripts", "pyinstaller-hooks"),
     "--distpath",
     engineDir,
     "--workpath",
@@ -110,6 +112,21 @@ function verifyEngineExecutable() {
       `stdout: ${result.stdout.trim()}`,
       `stderr: ${result.stderr.trim()}`,
     ].join("\n"))
+  }
+  const perception = spawnSync(executablePath, {
+    input: `${JSON.stringify({
+      command: "structure.perceive",
+      atoms: [{ element: "N", x: 0, y: 0, z: 0 }, { element: "N", x: 1.1, y: 0, z: 0 }],
+      charge: 0,
+      spinMultiplicity: 1,
+    })}\n`,
+    encoding: "utf8",
+    timeout: 60000,
+  })
+  if (perception.error) throw perception.error
+  const perceived = JSON.parse(perception.stdout.trim().split(/\r?\n/).at(-1) || "null")
+  if (!perceived?.ok || !perceived.data?.molfile?.includes("M  END")) {
+    throw new Error(`Bundled Open Babel check failed.\n${perception.stdout}\n${perception.stderr}`)
   }
 }
 

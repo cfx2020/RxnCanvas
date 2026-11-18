@@ -108,3 +108,81 @@ test("browser imports bound concurrent uploads and release capacity after a thro
   assert.equal((await retry).status, 503)
   assert.equal(jobs.length, 4)
 })
+
+test("structure perception only forwards geometry and source state through the local JSON endpoint", async (t) => {
+  const atoms = [{ element: "N", x: 0, y: 0, z: 0 }]
+  const vibrationMode = { frequencyCm1: -100, displacements: [{ atomIndex: 0, dx: 1, dy: 0, dz: 0 }] }
+  const base = await startServer(t, async (request) => {
+    assert.deepEqual(request, { command: "structure.perceive", atoms, charge: 0, spinMultiplicity: 2, vibrationMode })
+    return { ok: true, data: { molfile: "perceived structure" } }
+  })
+  const options = {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-rxncanvas-request": "1", origin: base },
+    body: JSON.stringify({ atoms, charge: 0, spinMultiplicity: 2, vibrationMode, command: "project.save", sourcePath: "/private" }),
+  }
+  const response = await fetch(`${base}/api/structure/perceive`, options)
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).data.molfile, "perceived structure")
+  const forbidden = await fetch(`${base}/api/structure/perceive`, {
+    ...options, headers: { ...options.headers, origin: "https://untrusted.example" },
+  })
+  assert.equal(forbidden.status, 403)
+  const invalid = await fetch(`${base}/api/structure/perceive`, { ...options, body: "{" })
+  assert.equal(invalid.status, 400)
+})
+
+function perceive(base, body, chunked = false) {
+  return new Promise((resolve, reject) => {
+    const request = http.request(`${base}/api/structure/perceive`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-rxncanvas-request": "1",
+        origin: base,
+        ...(chunked ? {} : { "content-length": Buffer.byteLength(body) }),
+      },
+    }, (response) => {
+      const chunks = []
+      response.on("data", (chunk) => chunks.push(chunk))
+      response.on("error", reject)
+      response.on("end", () => resolve(new Response(Buffer.concat(chunks), { status: response.statusCode })))
+    })
+    request.on("error", reject)
+    if (chunked) request.write(body)
+    request.end(chunked ? undefined : body)
+  })
+}
+
+test("structure perception rejects oversized declared and chunked input with a JSON error", async (t) => {
+  const base = await startServer(t, async () => assert.fail("Engine must not run"))
+  for (const chunked of [false, true]) {
+    const response = await perceive(base, " ".repeat(1024 * 1024 + 1), chunked)
+    assert.equal(response.status, 413)
+    assert.equal((await response.json()).error.code, "invalid_input")
+  }
+})
+
+test("structure perception bounds concurrency and releases capacity after failures", async (t) => {
+  const jobs = []
+  let allStarted
+  const started = new Promise((resolve) => { allStarted = resolve })
+  const base = await startServer(t, () => {
+    if (jobs.length >= 3) return Promise.resolve({ ok: true, data: { molfile: "retry" } })
+    return new Promise((_resolve, reject) => {
+      jobs.push(reject)
+      if (jobs.length === 3) allStarted()
+    })
+  })
+  const responses = Array.from({ length: 3 }, () => perceive(base, "{}"))
+  await started
+  try {
+    const response = await perceive(base, "{}")
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).error.code, "engine_busy")
+  } finally {
+    for (const reject of jobs) reject(new Error("Engine exited."))
+  }
+  for (const response of await Promise.all(responses)) assert.equal(response.status, 500)
+  assert.equal((await perceive(base, "{}")).status, 200)
+})

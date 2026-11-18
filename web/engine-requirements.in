@@ -1,3 +1,4 @@
 pyinstaller==6.21.0
 cclib==1.8.1
+openbabel==3.2.1
 setuptools==83.0.0

@@ -14,6 +14,7 @@ export type DesktopPreferences = {
   autosaveEnabled: boolean
   appearance: AppearancePreference
   energyOutputUnit: EnergyOutputUnitPreference
+  abbreviateGroups: boolean
   sourceOpeners: {
     gaussian?: SourceOpenerPreference
     text?: SourceOpenerPreference
@@ -24,6 +25,7 @@ export const defaultDesktopPreferences: DesktopPreferences = {
   schemaVersion: 1,
   appearance: "system",
   energyOutputUnit: "kcal/mol",
+  abbreviateGroups: true,
   autosaveEnabled: false,
   sourceOpeners: {},
 }
@@ -35,6 +37,7 @@ export function normalizeDesktopPreferences(value: unknown): DesktopPreferences 
     autosaveEnabled: value.autosaveEnabled === true,
     appearance: isAppearancePreference(value.appearance) ? value.appearance : defaultDesktopPreferences.appearance,
     energyOutputUnit: isEnergyOutputUnitPreference(value.energyOutputUnit) ? value.energyOutputUnit : defaultDesktopPreferences.energyOutputUnit,
+    abbreviateGroups: value.abbreviateGroups !== false,
     sourceOpeners: {
       gaussian: normalizeSourceOpener(value.sourceOpeners?.gaussian),
       text: normalizeSourceOpener(value.sourceOpeners?.text),

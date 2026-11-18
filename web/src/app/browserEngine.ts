@@ -1,5 +1,6 @@
 import type { SourceParseResult } from "../domain/sourceParseTypes"
 import type { DesktopEngineStatus } from "./desktopRuntime"
+import type { StructurePerceptionInput, StructurePerceptionResult } from "../domain/structurePerception"
 
 export class BrowserEngineError extends Error {
   constructor(readonly code: string, message: string) {
@@ -22,6 +23,16 @@ export async function parseBrowserSourceFile(file: File): Promise<SourceParseRes
 
 export async function getBrowserEngineStatus(): Promise<DesktopEngineStatus> {
   return engineRequest<Extract<DesktopEngineStatus, { ok: true }>["data"]>("/api/engine/status")
+}
+
+export async function perceiveBrowserStructure(input: StructurePerceptionInput): Promise<StructurePerceptionResult> {
+  const result = await engineRequest<StructurePerceptionResult>("/api/structure/perceive", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  })
+  if (!result.ok) throw new BrowserEngineError(result.error.code, result.error.message)
+  return result.data
 }
 
 async function engineRequest<T>(url: string, init: RequestInit = {}): Promise<

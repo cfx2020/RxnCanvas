@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Check, ChevronRight, FileText, FlaskConical, Monitor, Moon, Ruler, Sun, Save } from "lucide-react"
+import { Atom, Check, ChevronRight, FileText, FlaskConical, Monitor, Moon, Ruler, Sun, Save } from "lucide-react"
 import type { AppearancePreference, DesktopPreferences, EnergyOutputUnitPreference, SourceOpenerProfile } from "./desktopPreferences"
 import "./settings.css"
 
@@ -16,18 +16,20 @@ const units = [
 const categories = [
   { id: "theme", label: "Theme", icon: Sun },
   { id: "energy", label: "Energy unit", icon: Ruler },
+  { id: "structures", label: "Structures", icon: Atom },
   { id: "saving", label: "Saving", icon: Save },
   { id: "gaussian", label: "Gaussian logs", icon: FlaskConical },
   { id: "text", label: "Text outputs", icon: FileText },
 ] as const
 type Category = typeof categories[number]["id"]
 
-export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange, onAppearanceChange, onEnergyUnitChange, onChooseOpener, onClearOpener, onClose, returnFocusTo }: {
+export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange, onAppearanceChange, onEnergyUnitChange, onAbbreviateGroupsChange, onChooseOpener, onClearOpener, onClose, returnFocusTo }: {
   preferences: DesktopPreferences
   desktopAvailable: boolean
   onAutosaveChange: (enabled: boolean) => void
   onAppearanceChange: (appearance: AppearancePreference) => void
   onEnergyUnitChange: (unit: EnergyOutputUnitPreference) => void
+  onAbbreviateGroupsChange: (enabled: boolean) => void
   onChooseOpener: (profile: SourceOpenerProfile) => void
   onClearOpener: (profile: SourceOpenerProfile) => void
   onClose: () => void
@@ -93,7 +95,7 @@ export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange,
         }}>
         <section className="settings-menu-root">
           {categories.map(({ id, label, icon: Icon }, index) => (
-            <button key={id} data-category={id} className={`settings-menu-category${index === 2 ? " starts-group" : ""}`}
+            <button key={id} data-category={id} className={`settings-menu-category${id === "saving" ? " starts-group" : ""}`}
               aria-expanded={active === id} aria-controls={active === id ? "settings-options" : undefined}
               onClick={() => setActive(active === id ? null : id)}
               onKeyDown={(event) => {
@@ -119,6 +121,12 @@ export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange,
               <span>{label}</span>{preferences.energyOutputUnit === value && <Check size={14} />}
             </button>
           ))}</div>}
+          {active === "structures" && (
+            <button className="settings-menu-option" role="switch" aria-checked={preferences.abbreviateGroups}
+              onClick={() => onAbbreviateGroupsChange(!preferences.abbreviateGroups)}>
+              <span>Abbreviate groups</span>{preferences.abbreviateGroups && <Check size={14} />}
+            </button>
+          )}
           {active === "saving" && <div className="settings-menu-opener">
             <button className="settings-menu-option" role="switch" aria-checked={preferences.autosaveEnabled}
               disabled={!desktopAvailable} onClick={() => onAutosaveChange(!preferences.autosaveEnabled)}>

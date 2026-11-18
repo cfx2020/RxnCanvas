@@ -8,7 +8,12 @@ const ketcherMocks = vi.hoisted(() => ({
   destroy: vi.fn(),
   createStructService: vi.fn(),
   runtimeDestroyed: false,
+  automatic: vi.fn(),
+  preserve: vi.fn(async (cdxml: string) => cdxml),
 }))
+
+vi.mock("./automaticStructure", () => ({ automaticStructure: ketcherMocks.automatic }))
+vi.mock("./structureCdxml", () => ({ preserveCdxmlValences: ketcherMocks.preserve }))
 
 vi.mock("./reportExportWorkflow", () => ({
   createAndSaveReportArtifacts: (...args: unknown[]) => createAndSaveReportArtifactsMock(...args),
@@ -30,6 +35,9 @@ describe("appReportExport", () => {
     ketcherMocks.destroy.mockReset()
     ketcherMocks.createStructService.mockReset()
     ketcherMocks.runtimeDestroyed = false
+    ketcherMocks.automatic.mockReset()
+    ketcherMocks.preserve.mockClear()
+    ketcherMocks.automatic.mockResolvedValue({ molfile: "Indigo automatic 2D structure", reactionBonds: [] })
     ketcherMocks.createStructService.mockReturnValue({
       convert: (...args: Parameters<typeof ketcherMocks.convert>) => {
         if (ketcherMocks.runtimeDestroyed) {
@@ -116,7 +124,7 @@ describe("appReportExport", () => {
     expect(setExportStatus).toHaveBeenCalledWith("Export failed: CDXML preflight failed: duplicate id 3.")
   })
 
-  it("adds Ketcher CDXML structures from parsed coordinate previews before exporting CDXML", async () => {
+  it.each([true, false])("uses the abbreviation choice (%s) for automatic CDXML structures", async (abbreviateGroups) => {
     createAndSaveReportArtifactsMock.mockResolvedValue({
       artifacts: [{ format: "cdxml", destination: "browser-download" }],
       status: "Exported 1 file.",
@@ -124,6 +132,7 @@ describe("appReportExport", () => {
 
     await exportSelectedReportFormats({
       exportOptions: { ...defaultReportExportOptions, formats: ["cdxml"] },
+      abbreviateGroups,
       projectLabel: "Project",
       nodes: [{
         id: "node-a",
@@ -194,10 +203,14 @@ describe("appReportExport", () => {
 
     const context = createAndSaveReportArtifactsMock.mock.calls[0][1]
     expect(ketcherMocks.convert).toHaveBeenCalledWith({
-      struct: expect.stringContaining("RxnCanvas 2D depiction"),
+      struct: "Indigo automatic 2D structure",
       input_format: "chemical/x-mdl-molfile",
       output_format: "chemical/x-cdxml",
     })
+    expect(ketcherMocks.automatic).toHaveBeenCalledWith([
+      { element: "C", x: 0, y: 0, z: 0 },
+      { element: "O", x: 1.2, y: 0, z: 0 },
+    ], 0, 1, undefined, abbreviateGroups)
     expect(ketcherMocks.destroy).not.toHaveBeenCalled()
     expect(context.nodes[0].manualStructureCdxml).toContain("<CDXML>")
   })
@@ -235,9 +248,43 @@ describe("appReportExport", () => {
     await exportSelectedReportFormats(request)
     await exportSelectedReportFormats(request)
 
-    expect(ketcherMocks.createStructService).toHaveBeenCalledTimes(2)
     expect(ketcherMocks.convert).toHaveBeenCalledTimes(2)
     expect(ketcherMocks.destroy).not.toHaveBeenCalled()
     expect(createAndSaveReportArtifactsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("only annotates automatic transition structures with exactly one imaginary mode", async () => {
+    createAndSaveReportArtifactsMock.mockResolvedValue({ artifacts: [], status: "Exported." })
+    const mode = { frequencyCm1: -100, displacements: [{ atomIndex: 0, dx: 1, dy: 0, dz: 0 }] }
+    const reactionBonds = [{ beginAtomMap: 1, endAtomMap: 2 }]
+    ketcherMocks.automatic.mockResolvedValue({ molfile: "mapped structure", reactionBonds })
+    const request: Parameters<typeof exportSelectedReportFormats>[0] = {
+      exportOptions: { ...defaultReportExportOptions, formats: ["cdxml"] },
+      projectLabel: "Project",
+      nodes: [{
+        id: "ts", label: "TS", kind: "transition", formula: "N", method: "", solvent: "",
+        energyGas: 0, energySolution: null, energyUnit: "hartree", position: { x: 0, y: 0 },
+        sourceFileId: "file", sourceCandidateId: "candidate",
+      }],
+      edges: [], rows: [],
+      files: [{
+        id: "file", parse: { candidates: [{ candidateId: "candidate", coordinatePreview: {
+          atoms: [{ element: "N", x: 0, y: 0, z: 0 }], vibrationModes: [mode],
+        } }] },
+      }] as any,
+      desktopApi: undefined, setExportBusy: vi.fn(), setExportStatus: vi.fn(), setExportArtifacts: vi.fn(),
+    }
+    await exportSelectedReportFormats(request)
+    expect(ketcherMocks.automatic.mock.lastCall?.[3]).toBe(mode)
+    expect(ketcherMocks.preserve).toHaveBeenLastCalledWith(expect.any(String), "mapped structure", reactionBonds)
+    request.files[0].parse!.candidates[0].coordinatePreview!.vibrationModes!.push(mode as any)
+    await exportSelectedReportFormats(request)
+    expect(ketcherMocks.automatic.mock.lastCall?.[3]).toBeUndefined()
+    ketcherMocks.automatic.mockClear()
+    request.nodes[0].manualStructureCdxml = "<CDXML><page/></CDXML>"
+    request.abbreviateGroups = false
+    await exportSelectedReportFormats(request)
+    expect(ketcherMocks.automatic).not.toHaveBeenCalled()
+    expect(createAndSaveReportArtifactsMock.mock.lastCall?.[1].nodes[0].manualStructureCdxml).toBe("<CDXML><page/></CDXML>")
   })
 })

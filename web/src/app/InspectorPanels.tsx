@@ -652,6 +652,7 @@ function coordinatePreviewLabel(candidate: ParseCandidate): string {
 export function StructurePreviewDialog({
   node,
   file,
+  abbreviateGroups = true,
   leftSidebarOpen = false,
   rightSidebarOpen = false,
   onClose,
@@ -661,6 +662,7 @@ export function StructurePreviewDialog({
 }: {
   node: FlowNode
   file: SourceFile | null
+  abbreviateGroups?: boolean
   leftSidebarOpen?: boolean
   rightSidebarOpen?: boolean
   onClose: () => void
@@ -814,6 +816,9 @@ export function StructurePreviewDialog({
               atoms={coordinateAtoms}
               formula={node.formula}
               manualMolfile={node.manualStructureMolfile}
+              charge={node.charge}
+              spinMultiplicity={node.spinMultiplicity}
+              abbreviateGroups={abbreviateGroups}
               label={node.label}
               width={264}
               height={236}

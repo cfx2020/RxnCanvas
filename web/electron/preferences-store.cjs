@@ -9,6 +9,7 @@ const defaultPreferences = {
   schemaVersion: 1,
   appearance: "system",
   energyOutputUnit: "kcal/mol",
+  abbreviateGroups: true,
   autosaveEnabled: false,
   sourceOpeners: {},
 }
@@ -69,6 +70,7 @@ function normalizePreferences(value) {
     autosaveEnabled: source.autosaveEnabled === true,
     appearance: ["system", "dark", "light"].includes(source.appearance) ? source.appearance : defaultPreferences.appearance,
     energyOutputUnit: ["hartree", "kcal/mol", "kj/mol"].includes(source.energyOutputUnit) ? source.energyOutputUnit : defaultPreferences.energyOutputUnit,
+    abbreviateGroups: source.abbreviateGroups !== false,
     sourceOpeners: {
       ...openerEntry("gaussian", source.sourceOpeners),
       ...openerEntry("text", source.sourceOpeners),

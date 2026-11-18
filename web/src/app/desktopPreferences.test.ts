@@ -6,6 +6,7 @@ describe("desktopPreferences", () => {
     expect(normalizeDesktopPreferences({
       appearance: "neon",
       energyOutputUnit: "cal",
+      abbreviateGroups: "false",
       sourceOpeners: {
         gaussian: { appPath: 42 },
         text: { appPath: "/Applications/TextEdit.app", label: "TextEdit" },
@@ -15,10 +16,15 @@ describe("desktopPreferences", () => {
       autosaveEnabled: false,
       appearance: "system",
       energyOutputUnit: "kcal/mol",
+      abbreviateGroups: true,
       sourceOpeners: {
         text: { appPath: "/Applications/TextEdit.app", label: "TextEdit" },
       },
     })
+  })
+
+  it("retains an explicit choice to show complete structures", () => {
+    expect(normalizeDesktopPreferences({ abbreviateGroups: false }).abbreviateGroups).toBe(false)
   })
 
   it("resolves system appearance from the current system theme", () => {

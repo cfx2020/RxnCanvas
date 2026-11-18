@@ -12,10 +12,11 @@ function createBrowserEngineMiddleware({
   maxSourceBytes = maxSourceFileBytes,
 } = {}) {
   let activeImports = 0
+  let activeStructures = 0
 
   return (request, response, next) => {
     const url = new URL(request.url, "http://127.0.0.1")
-    if (url.pathname !== "/api/import/preview" && url.pathname !== "/api/engine/status") return next()
+    if (!["/api/import/preview", "/api/engine/status", "/api/structure/perceive"].includes(url.pathname)) return next()
     void handle(request, response, url).catch((error) => {
       send(response, error.status || 500, {
         ok: false,
@@ -33,6 +34,45 @@ function createBrowserEngineMiddleware({
       return
     }
     if (request.method !== "POST") throw requestError(405, "invalid_method", "Expected POST.")
+    if (url.pathname === "/api/structure/perceive") {
+      if (request.headers["content-type"] !== "application/json") {
+        throw requestError(415, "invalid_content_type", "Expected structure coordinates as JSON.")
+      }
+      const contentLength = Number(request.headers["content-length"] ?? 0)
+      if (!Number.isSafeInteger(contentLength) || contentLength < 0 || contentLength > 1024 * 1024) {
+        throw requestError(413, "invalid_input", "Structure input exceeds 1 MiB.")
+      }
+      if (activeStructures >= 3) throw requestError(503, "engine_busy", "Structure generation is busy. Retry shortly.")
+      activeStructures += 1
+      try {
+        const chunks = []
+        let size = 0
+        request.setTimeout(20000, () => request.destroy(new Error("Structure upload timed out.")))
+        for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+          size += chunk.length
+          if (size > 1024 * 1024) throw requestError(413, "invalid_input", "Structure input exceeds 1 MiB.")
+          chunks.push(chunk)
+        }
+        let input
+        try {
+          input = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+        } catch {
+          throw requestError(400, "invalid_input", "Expected valid JSON.")
+        }
+        const result = await runRequest({
+          command: "structure.perceive",
+          atoms: input?.atoms,
+          charge: input?.charge,
+          spinMultiplicity: input?.spinMultiplicity,
+          vibrationMode: input?.vibrationMode,
+        }, { timeoutMs: 20000 })
+        send(response, result.ok ? 200 : result.error?.code === "invalid_input" ? 400 : 503, result)
+      } finally {
+        request.resume()
+        activeStructures -= 1
+      }
+      return
+    }
     const name = url.searchParams.get("name")
     if (!name || name.length > 255 || /[/\\\x00-\x1f]/.test(name) || name === "." || name === ".."
       || [...url.searchParams.keys()].some((key) => key !== "name")
