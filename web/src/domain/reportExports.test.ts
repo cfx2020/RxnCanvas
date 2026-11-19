@@ -138,7 +138,9 @@ describe("report exports", () => {
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
     expect(allCdxmlIdsAreUnique(cdxml)).toBe(true)
     expect(allCdxmlBondRefsExist(cdxml)).toBe(true)
-    for (const length of boldBondLengths(cdxml)) expect(length).toBeCloseTo(14.4)
+    for (const { start, end } of bondSegments(cdxml, "Bold")) {
+      expect(Math.hypot(end.x - start.x, end.y - start.y)).toBeCloseTo(14.4)
+    }
     const document = parseCdxml(cdxml)
     const levels = Array.from(document.querySelectorAll('b[Display="Bold"]'))
     for (const [index, bond] of levels.entries()) {
@@ -153,24 +155,229 @@ describe("report exports", () => {
     }
     expect(document.querySelector('graphic[BracketType="SquarePair"]')).toBeNull()
     expect(cdxmlTextPosition(cdxml, "\u2021")).toBeNull()
+    const page = document.querySelector("page")!
+    expect(page.getAttribute("WidthPages")).toBe("1")
+    expect(page.getAttribute("HeightPages")).toBe("1")
+    expect(page.getAttribute("PrintTrimMarks")).toBe("no")
   })
 
-  it("leaves gaps in sloping profile connectors around compact captions", () => {
+  it("draws one continuous connector between adjacent energy levels beneath captions", () => {
     const cdxml = buildCdxmlReport(context)
-    const document = parseCdxml(cdxml)
-    const captions = Array.from(document.querySelectorAll("page > t")).map((text) => (
-      text.getAttribute("BoundingBox")!.split(" ").map(Number)
-    ))
-    for (const { start, end } of dashedBondSegments(cdxml)) {
-      for (let step = 0; step <= 100; step += 1) {
-        const x = start.x + (end.x - start.x) * step / 100
-        const y = start.y + (end.y - start.y) * step / 100
-        expect(captions.some(([left, top, right, bottom]) => (
-          x > left + 0.1 && x < right - 0.1 && y > top + 0.1 && y < bottom - 0.1
-        ))).toBe(false)
-      }
+    const connectors = dashedBondSegments(cdxml)
+    const levels = bondSegments(cdxml, "Bold").sort((left, right) => left.start.x - right.start.x)
+
+    expect(connectors).toHaveLength(1)
+    expect(levels).toHaveLength(2)
+    const stepWidth = levels[1].start.x - levels[0].start.x
+    const energyHeight = Math.abs(levels[1].start.y - levels[0].start.y)
+    expect(stepWidth).toBeCloseTo(70)
+    expect(energyHeight).toBeCloseTo(240 * 25.1 / 31.1, 0)
+    expect(connectors[0].start).toEqual(levels[0].end)
+    expect(connectors[0].end).toEqual(levels[1].start)
+  })
+
+  it("uses equal step spacing and linear energy scaling across a path", () => {
+    const energies = [0, 4, 12, 24]
+    const nodes = energies.map((_, index) => ({
+      ...context.nodes[index % context.nodes.length],
+      id: `state-${index}`,
+      label: `State ${index + 1}`,
+      kind: index === 0 ? "reactant" as const : index === energies.length - 1 ? "product" as const : "intermediate" as const,
+      position: { x: index * 100, y: 0 },
+    }))
+    const rows = energies.map((relative, index) => ({
+      ...context.rows[index % context.rows.length],
+      nodeId: `state-${index}`,
+      label: `State ${index + 1}`,
+      kind: nodes[index].kind,
+      relative,
+    }))
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes,
+      rows,
+      edges: energies.slice(1).map((_, index) => ({
+        id: `step-${index}`,
+        sourceId: `state-${index}`,
+        targetId: `state-${index + 1}`,
+        label: "",
+      })),
+    })
+    const levels = bondSegments(cdxml, "Bold").sort((left, right) => left.start.x - right.start.x)
+    const connectors = dashedBondSegments(cdxml)
+    const xSteps = levels.slice(1).map((level, index) => level.start.x - levels[index].start.x)
+    const ySteps = levels.slice(1).map((level, index) => Math.abs(level.start.y - levels[index].start.y))
+
+    expect(levels).toHaveLength(4)
+    expect(connectors).toHaveLength(3)
+    xSteps.forEach(step => expect(step).toBeCloseTo(60))
+    expect(ySteps[1] / ySteps[0]).toBeCloseTo(2)
+    expect(ySteps[2] / ySteps[1]).toBeCloseTo(1.5)
+    for (const connector of connectors) {
+      expect(levels.some(level => level.end.x === connector.start.x && level.end.y === connector.start.y)).toBe(true)
+      expect(levels.some(level => level.start.x === connector.end.x && level.start.y === connector.end.y)).toBe(true)
     }
-    expect(dashedBondSegments(cdxml).length).toBeGreaterThan(0)
+  })
+
+  it("gives a long branched profile more height without widening every column for a long label", () => {
+    const states: Array<[string, number]> = [
+      ["Start", 0], ["A-1", 24], ["B-1", 6], ["A-2", 26], ["B-2", 5], ["Join", 2],
+      ...Array.from({ length: 16 }, (_, index): [string, number] => [`Step-${index}`, index % 2 ? 22 : -8]),
+    ]
+    states[10][0] = "Intermediate with a particularly long name"
+    const steps = [[0, 1], [0, 2], [1, 3], [2, 4], [3, 5], [4, 5],
+      ...states.slice(6).map((_, index) => [index + 5, index + 6])]
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes: states.map(([label], index) => ({
+        ...context.nodes[0], id: label, label, manualStructureCdxml: undefined, position: { x: index * 100, y: 0 },
+      })),
+      rows: states.map(([label, relative]) => ({ ...context.rows[0], nodeId: label, label, relative })),
+      edges: steps.map(([source, target], index) => ({
+        id: `step-${index}`, sourceId: states[source][0], targetId: states[target][0], label: "",
+      })),
+    })
+    const levels = bondSegments(cdxml, "Bold")
+    const connectors = dashedBondSegments(cdxml)
+    const heights = levels.map(level => level.start.y)
+    const page = parseCdxml(cdxml).querySelector("page")!
+    const [, , width, height] = page.getAttribute("BoundingBox")!.split(" ").map(Number)
+    expect(levels).toHaveLength(states.length)
+    expect(connectors).toHaveLength(steps.length)
+    expect(connectors.every(({ start, end }) => start.x < end.x)).toBe(true)
+    expect(connectors.some((line, index) => connectors.slice(index + 1).some(other => segmentsCross(line, other)))).toBe(false)
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(250)
+    expect(width / height).toBeLessThan(5)
+    expect(page.getAttribute("DrawingSpace")).toBe("poster")
+    expect(Number(page.getAttribute("Width"))).toBeCloseTo(width)
+    expect(Number(page.getAttribute("Height"))).toBeCloseTo(height)
+  })
+
+  it("reorders same-depth levels to avoid crossed branch connectors", () => {
+    const states = [
+      { id: "start", label: "Start", relative: 0, y: 0 },
+      { id: "upper", label: "Upper", relative: 1, y: -100 },
+      { id: "lower", label: "Lower", relative: 1.5, y: 100 },
+      { id: "upper-end", label: "Upper end", relative: 1, y: 100 },
+      { id: "lower-end", label: "Lower end", relative: 1.5, y: -100 },
+    ]
+    const nodes = states.map((state, index) => ({
+      ...context.nodes[index % context.nodes.length],
+      id: state.id,
+      label: state.label,
+      kind: index === 0 ? "reactant" as const : index === states.length - 1 ? "product" as const : "intermediate" as const,
+      manualStructureCdxml: undefined,
+      position: { x: index * 100, y: state.y },
+    }))
+    const rows = states.map((state, index) => ({
+      ...context.rows[index % context.rows.length],
+      nodeId: state.id,
+      label: state.label,
+      kind: nodes[index].kind,
+      relative: state.relative,
+    }))
+    const edges = [
+      ["start", "upper"], ["start", "lower"],
+      ["upper", "upper-end"], ["lower", "lower-end"],
+    ].map(([sourceId, targetId], index) => ({ id: `branch-${index}`, sourceId, targetId, label: "" }))
+    const cdxml = buildCdxmlReport({ ...context, nodes, rows, edges })
+    const connectors = dashedBondSegments(cdxml)
+
+    expect(connectors).toHaveLength(edges.length)
+    expect(connectors.some((line, index) => connectors.slice(index + 1).some(other => segmentsCross(line, other)))).toBe(false)
+    for (const energy of [0, 1, 1.5]) {
+      expect(cdxmlTextPosition(cdxml, energy.toFixed(1))).not.toBeNull()
+    }
+  })
+
+  it("keeps backward graph links attached to the nearest ends of both levels", () => {
+    const cdxml = buildCdxmlReport({
+      ...context,
+      edges: [
+        { id: "forward", sourceId: "node-a", targetId: "node-ts", label: "" },
+        { id: "backward", sourceId: "node-ts", targetId: "node-a", label: "" },
+      ],
+    })
+    const levels = bondSegments(cdxml, "Bold")
+    const connectors = dashedBondSegments(cdxml)
+
+    expect(connectors).toHaveLength(2)
+    expect(connectors.some(connector => connector.start.x > connector.end.x)).toBe(true)
+    for (const connector of connectors) {
+      expect(levels.some(level => (
+        (level.start.x === connector.start.x && level.start.y === connector.start.y)
+        || (level.end.x === connector.start.x && level.end.y === connector.start.y)
+      ))).toBe(true)
+      expect(levels.some(level => (
+        (level.start.x === connector.end.x && level.start.y === connector.end.y)
+        || (level.end.x === connector.end.x && level.end.y === connector.end.y)
+      ))).toBe(true)
+    }
+  })
+
+  it("keeps aligned structure rows outside the compact profile, including participants", () => {
+    const structure = (element: number) => `<CDXML BondLength="20"><page><fragment id="1">
+      <n id="2" p="0 0" Element="${element}"/>
+      <n id="3" p="20 20" Element="${element}"/>
+      <b id="4" B="2" E="3"/>
+    </fragment></page></CDXML>`
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes: [
+        { ...context.nodes[0], manualStructureCdxml: structure(6) },
+        { ...context.nodes[1], id: "upper", label: "Upper", manualStructureCdxml: structure(28) },
+        { ...context.nodes[0], id: "lower", label: "Lower", manualStructureCdxml: structure(8) },
+        { ...context.nodes[0], id: "incoming", label: "Incoming", pathRole: "participant", manualStructureCdxml: structure(7) },
+        { ...context.nodes[0], id: "outgoing", label: "Outgoing", pathRole: "participant", manualStructureCdxml: structure(9) },
+      ],
+      rows: [
+        context.rows[0],
+        { ...context.rows[1], nodeId: "upper", label: "Upper", relative: 5 },
+        { ...context.rows[0], nodeId: "lower", label: "Lower", relative: -5 },
+      ],
+      edges: [
+        { id: "upper-path", sourceId: "node-a", targetId: "upper", label: "" },
+        { id: "lower-path", sourceId: "node-a", targetId: "lower", label: "" },
+        { id: "incoming-edge", sourceId: "incoming", targetId: "upper", label: "", stepRole: "addition", pathEdgeId: "upper-path" },
+        { id: "outgoing-edge", sourceId: "lower", targetId: "outgoing", label: "", stepRole: "release", pathEdgeId: "lower-path" },
+      ],
+    })
+    const document = parseCdxml(cdxml)
+    const profileHeights = Array.from(document.querySelectorAll('page > fragment > b[Display="Bold"]')).map(bond => (
+      Number(document.querySelector(`n[id="${bond.getAttribute("B")}"]`)!.getAttribute("p")!.split(" ")[1])
+    ))
+    const upperAtoms = Array.from(document.querySelectorAll('n[Element="28"]')).map(atom => (
+      atom.getAttribute("p")!.split(" ").map(Number)
+    ))
+    const lowerAtoms = Array.from(document.querySelectorAll('n[Element="8"]')).map(atom => (
+      atom.getAttribute("p")!.split(" ").map(Number)
+    ))
+    const top = Math.min(...profileHeights)
+    const bottom = Math.max(...profileHeights)
+    expect(Math.max(...upperAtoms.map(point => point[1]))).toBeLessThan(top - 14)
+    const lowerGap = Math.min(...lowerAtoms.map(point => point[1])) - bottom
+    expect(lowerGap).toBeGreaterThan(14)
+    expect(lowerGap).toBeLessThan(36)
+    for (const name of ["Upper", "Lower"]) {
+      const captions = Array.from(document.querySelectorAll("page > t")).filter(text => text.textContent === name)
+      expect(captions).toHaveLength(2)
+      const [, structure] = captions.map(text => text.getAttribute("p")!.split(" ").map(Number))
+      if (name === "Upper") {
+        expect(top - structure[1]).toBeGreaterThan(14)
+        expect(top - structure[1]).toBeLessThan(36)
+      } else expect(structure[1]).toBeGreaterThan(bottom + lowerGap)
+    }
+    const captionY = (label: string) => Array.from(document.querySelectorAll("page > t"))
+      .filter(text => text.textContent === label)
+      .map(text => Number(text.getAttribute("p")!.split(" ")[1]))
+    expect(captionY("Incoming")).toEqual([captionY("Upper")[1]])
+    expect(captionY("Outgoing")).toEqual([captionY("Lower")[1]])
+    expect(captionY("Reactant <A>")[1]).toBe(captionY("Lower")[1])
+    expect(document.querySelectorAll("arrow")).toHaveLength(0)
+    const [, , width, height] = document.documentElement.getAttribute("BoundingBox")!.split(" ").map(Number)
+    expect(width).toBeLessThan(300)
+    expect(height).toBeLessThan(360)
+    expect(document.querySelectorAll('graphic[BracketType="SquarePair"]')).toHaveLength(1)
   })
 
   it("frames only transition structures with square brackets and an upper-right double dagger", () => {
@@ -191,23 +398,21 @@ describe("report exports", () => {
     const [left, top, right, bottom] = brackets[0].getAttribute("BoundingBox")!.split(" ").map(Number)
     const molecules = Array.from(document.querySelectorAll("page > fragment")).filter((fragment) => fragment.querySelector('n[Element="28"]'))
     expect(molecules).toHaveLength(2)
-    for (const [index, molecule] of molecules.entries()) {
+    let bracketedStructures = 0
+    for (const molecule of molecules) {
       expect(molecule.querySelectorAll("n")).toHaveLength(3)
       expect(molecule.querySelectorAll("b")).toHaveLength(2)
       expect(molecule.querySelector('n[Element="35"]')!.getAttribute("Charge")).toBe("-1")
       expect(molecule.querySelectorAll('b[Display="Dash"]')).toHaveLength(1)
       expect(molecule.querySelectorAll('b[Display="WedgeBegin"]')).toHaveLength(1)
+      const atomPositions: number[][] = []
       for (const atom of molecule.querySelectorAll("n")) {
         const [x, y] = atom.getAttribute("p")!.split(" ").map(Number)
-        if (index === 0) expect(x).toBeLessThan(left)
-        else {
-          expect(x).toBeGreaterThan(left)
-          expect(x).toBeLessThan(right)
-          expect(y).toBeGreaterThan(top)
-          expect(y).toBeLessThan(bottom)
-        }
+        atomPositions.push([x, y])
       }
+      if (atomPositions.every(([x, y]) => x > left && x < right && y > top && y < bottom)) bracketedStructures += 1
     }
+    expect(bracketedStructures).toBe(1)
     const dagger = cdxmlTextPosition(cdxml, "\u2021")!
     expect(dagger.x).toBeGreaterThan(right)
     expect(dagger.y).toBeLessThanOrEqual(top + 3)
@@ -217,98 +422,29 @@ describe("report exports", () => {
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
-  it("renders side species terms with curved ChemDraw arrows", () => {
-    const sideContext: ReportExportContext = {
+  it("places text-only addition and release species on opposite structure rows", () => {
+    const cdxml = buildCdxmlReport({
       ...context,
       nodes: [
         ...context.nodes,
-        {
-          id: "node-product",
-          label: "Product",
-          formula: "C8H8",
-          kind: "product",
-          method: "dft",
-          solvent: "gas",
-          energyGas: null,
-          energySolution: null,
-          energyUnit: "hartree",
-          position: { x: 320, y: 30 },
-        },
-        {
-          id: "ligand",
-          label: "L",
-          formula: "L",
-          kind: "intermediate",
-          pathRole: "participant",
-          method: "dft",
-          solvent: "gas",
-          energyGas: null,
-          energySolution: null,
-          energyUnit: "hartree",
-          position: { x: 20, y: -120 },
-        },
-        {
-          id: "n2",
-          label: "N2",
-          formula: "N2",
-          kind: "intermediate",
-          pathRole: "participant",
-          method: "dft",
-          solvent: "gas",
-          energyGas: null,
-          energySolution: null,
-          energyUnit: "hartree",
-          position: { x: 180, y: 120 },
-        },
-        {
-          ...context.nodes[0],
-          id: "ligand-2",
-          label: "L2",
-          pathRole: "participant",
-          manualStructureCdxml: undefined,
-        },
+        { ...context.nodes[0], id: "incoming", label: "Ligand", pathRole: "participant", manualStructureCdxml: undefined },
+        { ...context.nodes[0], id: "outgoing", label: "Solvent", pathRole: "participant", manualStructureCdxml: undefined },
       ],
       edges: [
         ...context.edges,
-        { id: "edge-ts-product", sourceId: "node-ts", targetId: "node-product", label: "step" },
-        { id: "edge-l-ts", sourceId: "ligand", targetId: "node-ts", label: "addition", stepRole: "addition", pathEdgeId: "edge-a-ts" },
-        { id: "edge-l2-ts", sourceId: "ligand-2", targetId: "node-ts", label: "addition", stepRole: "addition", pathEdgeId: "edge-a-ts" },
-        { id: "edge-ts-n2", sourceId: "node-ts", targetId: "n2", label: "release", stepRole: "release", pathEdgeId: "edge-ts-product" },
+        { id: "addition", sourceId: "incoming", targetId: "node-ts", label: "", stepRole: "addition", pathEdgeId: "edge-a-ts" },
+        { id: "release", sourceId: "node-ts", targetId: "outgoing", label: "", stepRole: "release", pathEdgeId: "edge-a-ts" },
       ],
-      rows: [
-        ...context.rows,
-        {
-          nodeId: "node-product",
-          label: "Product",
-          kind: "product",
-          formula: "C8H8",
-          gas: null,
-          solution: null,
-          energyUnit: "hartree",
-          relative: -5,
-          showInRelativeTable: true,
-        },
-      ],
-    }
-    const cdxml = buildCdxmlReport(sideContext)
+    })
+    const document = parseCdxml(cdxml)
+    const profileY = Array.from(document.querySelectorAll('page > fragment > b[Display="Bold"]')).map(bond => (
+      Number(document.querySelector(`n[id="${bond.getAttribute("B")}"]`)!.getAttribute("p")!.split(" ")[1])
+    ))
 
-    expect(cdxml).toContain("GraphicType=\"Arc\"")
-    expect(cdxml).toContain("<arrow")
-    expect(cdxml).toContain(">L<")
-    expect(cdxml).toContain(">N2<")
-    const arrows = cdxmlArrows(cdxml)
-    const dashedSegments = dashedBondSegments(cdxml)
-    expect(arrows.length).toBeGreaterThanOrEqual(2)
-    expect(arrows.every((arrow) => dashedSegments.some((segment) => distancePointToSegment(arrow.center, segment) < 0.6))).toBe(true)
-    const additionLabel = cdxmlTextPosition(cdxml, "L")
-    const secondAdditionLabel = cdxmlTextPosition(cdxml, "L2")!
-    expect(Math.abs(additionLabel!.x - secondAdditionLabel.x) >= 82
-      || Math.abs(additionLabel!.y - secondAdditionLabel.y) >= 24).toBe(true)
-    const releaseLabel = cdxmlTextPosition(cdxml, "N2")
-    const additionArrow = nearestArrow(additionLabel, arrows)
-    const releaseArrow = nearestArrow(releaseLabel, arrows)
-    expect(distance(additionLabel, additionArrow.tail)).toBeLessThan(distance(additionLabel, additionArrow.head))
-    expect(distance(releaseLabel, releaseArrow.head)).toBeLessThan(distance(releaseLabel, releaseArrow.tail))
+    expect(cdxml).not.toContain("<arrow")
+    expect(cdxml).not.toContain("GraphicType=\"Arc\"")
+    expect(cdxmlTextPosition(cdxml, "Ligand")!.y).toBeLessThan(Math.min(...profileY))
+    expect(cdxmlTextPosition(cdxml, "Solvent")!.y).toBeGreaterThan(Math.max(...profileY))
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
@@ -353,14 +489,29 @@ describe("report exports", () => {
     const cdxml = buildCdxmlReport(branchContext)
     const tsA = cdxmlTextPosition(cdxml, "TS-A")
     const tsB = cdxmlTextPosition(cdxml, "TS-B")
+    const connectors = dashedBondSegments(cdxml)
 
     expect(tsA).toBeTruthy()
     expect(tsB).toBeTruthy()
-    expect(Math.abs((tsA?.x ?? 0) - (tsB?.x ?? 0))).toBeGreaterThanOrEqual(128)
+    expect(connectors).toHaveLength(4)
+    expect(connectors.every(connector => connector.start.x < connector.end.x)).toBe(true)
+    expect(Math.abs((tsA?.x ?? 0) - (tsB?.x ?? 0))).toBeGreaterThan(44)
     expect(Math.abs((tsA?.y ?? 0) - (tsB?.y ?? 0))).toBeGreaterThan(8)
     const reactant = cdxmlTextPosition(cdxml, "Reactant <A>")!
     const product = cdxmlTextPosition(cdxml, "Product")!
     expect((tsB!.y - tsA!.y) / (product.y - reactant.y)).toBeCloseTo(3.4 / 10, 2)
+
+    const nearbyBranchEnergies: Record<string, number> = { "node-a": 0, "ts-a": 20, "ts-b": 12, product: -10 }
+    const nearbyBranchCdxml = buildCdxmlReport({
+      ...branchContext,
+      rows: branchContext.rows.map(row => ({
+        ...row,
+        relative: nearbyBranchEnergies[row.nodeId],
+      })),
+    })
+    const nearbyTsA = cdxmlTextPosition(nearbyBranchCdxml, "TS-A")!
+    const nearbyTsB = cdxmlTextPosition(nearbyBranchCdxml, "TS-B")!
+    expect(Math.abs(nearbyTsA.x - nearbyTsB.x)).toBeGreaterThan(44)
     expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
@@ -486,11 +637,14 @@ describe("report exports", () => {
       expect(Math.hypot(x - nx, y - ny)).toBeCloseTo(14.4, 1)
       return x
     })
-    expect(positions[1] - positions[0]).toBeGreaterThan(128)
+    expect(Math.abs(positions[1] - positions[0])).toBeLessThan(14.4)
+    const abbreviationRows = Array.from(document.querySelectorAll('n[NodeType="Fragment"]'))
+      .map(abbreviation => abbreviation.getAttribute("p")!.split(" ").map(Number))
+    expect(Math.abs(abbreviationRows[1][1] - abbreviationRows[0][1])).toBeGreaterThan(40)
     expect(allCdxmlBondRefsExist(new XMLSerializer().serializeToString(document))).toBe(true)
   })
 
-  it("keeps main and side species at the same bond scale and allocates space for large structures", () => {
+  it("keeps large main and participant structures separated around the compact profile", () => {
     const chain = (count: number, length: number) => `<CDXML BondLength="${length}"><page><fragment id="1">
       ${Array.from({ length: count }, (_, index) => `<n id="${index + 2}" p="${index * length} 0" Element="8"><t p="${index * length} 0"><s size="8">O</s></t></n>`).join("")}
       ${Array.from({ length: count - 1 }, (_, index) => `<b id="${count + index + 2}" B="${index + 2}" E="${index + 3}"/>`).join("")}
@@ -507,16 +661,35 @@ describe("report exports", () => {
     const document = parseCdxml(cdxml)
     const molecules = Array.from(document.querySelectorAll("page > fragment")).filter((fragment) => fragment.querySelector('n[Element="8"]'))
     expect(molecules).toHaveLength(3)
-    const bounds = molecules.map((fragment) => {
-      const points = Array.from(fragment.querySelectorAll("n")).map((atom) => atom.getAttribute("p")!.split(" ").map(Number))
+    const structures = molecules.map((fragment) => {
+      const points = Array.from(fragment.querySelectorAll('n[Element="8"]')).map((atom) => atom.getAttribute("p")!.split(" ").map(Number))
       for (let index = 1; index < points.length; index += 1) {
         expect(points[index][0] - points[index - 1][0]).toBeCloseTo(14.4, 1)
       }
-      return { minX: points[0][0], maxX: points.at(-1)![0], y: points[0][1] }
+      return {
+        count: points.length,
+        minX: Math.min(...points.map(([x]) => x)),
+        maxX: Math.max(...points.map(([x]) => x)),
+        minY: Math.min(...points.map(([, y]) => y)),
+        maxY: Math.max(...points.map(([, y]) => y)),
+      }
     })
-    expect(bounds[1].minX - bounds[0].maxX).toBeGreaterThan(24)
-    expect(bounds.slice(0, 2).every((other) => bounds[2].maxX + 10 < other.minX
-      || bounds[2].minX - 10 > other.maxX || Math.abs(bounds[2].y - other.y) > 24)).toBe(true)
+    const reactant = structures.find((structure) => structure.count === 30)!
+    const transition = structures.find((structure) => structure.count === 40)!
+    const participant = structures.find((structure) => structure.count === 3)!
+    const profileY = Array.from(document.querySelectorAll('page > fragment > b[Display="Bold"]')).map(bond => (
+      Number(document.querySelector(`n[id="${bond.getAttribute("B")}"]`)!.getAttribute("p")!.split(" ")[1])
+    ))
+    const captionY = (label: string) => Number(Array.from(document.querySelectorAll("page > t"))
+      .filter(text => text.textContent === label).at(-1)!.getAttribute("p")!.split(" ")[1])
+
+    expect(transition.maxY).toBeLessThan(Math.min(...profileY))
+    expect(participant.maxY).toBeLessThan(Math.min(...profileY))
+    expect(reactant.minY).toBeGreaterThan(Math.max(...profileY))
+    expect(captionY("Side")).toBeLessThan(Math.min(...profileY))
+    expect(captionY("TS & B")).toBeLessThan(Math.min(...profileY))
+    expect(transition.maxX + 8 < participant.minX || participant.maxX + 8 < transition.minX).toBe(true)
+    expect(document.querySelectorAll("arrow, graphic[GraphicType='Arc']")).toHaveLength(0)
     expect(Array.from(document.querySelectorAll("s")).every((run) => run.getAttribute("size") === "10")).toBe(true)
   })
 
@@ -616,27 +789,6 @@ function allCdxmlBondRefsExist(cdxml: string): boolean {
   ))
 }
 
-function boldBondLengths(cdxml: string): number[] {
-  const document = parseCdxml(cdxml)
-  const nodeById = new Map(
-    Array.from(document.getElementsByTagName("n"))
-      .map((node) => [node.getAttribute("id"), node.getAttribute("p")] as const)
-      .filter((entry): entry is [string, string] => Boolean(entry[0] && entry[1])),
-  )
-  return Array.from(document.getElementsByTagName("b"))
-    .filter((bond) => bond.getAttribute("Display") === "Bold")
-    .map((bond) => {
-      const beginId = bond.getAttribute("B")
-      const endId = bond.getAttribute("E")
-      const begin = beginId ? nodeById.get(beginId) : undefined
-      const end = endId ? nodeById.get(endId) : undefined
-      if (!begin || !end) return Number.POSITIVE_INFINITY
-      const [x1, y1] = begin.split(/\s+/).map(Number)
-      const [x2, y2] = end.split(/\s+/).map(Number)
-      return Math.hypot(x2 - x1, y2 - y1)
-    })
-}
-
 function cdxmlTextPosition(cdxml: string, value: string): { x: number; y: number } | null {
   const document = parseCdxml(cdxml)
   const text = Array.from(document.getElementsByTagName("t")).find((item) => item.textContent === value)
@@ -646,17 +798,18 @@ function cdxmlTextPosition(cdxml: string, value: string): { x: number; y: number
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
 }
 
-function cdxmlArrows(cdxml: string): Array<{ center: { x: number; y: number }; tail: { x: number; y: number }; head: { x: number; y: number } }> {
-  const document = parseCdxml(cdxml)
-  return Array.from(document.getElementsByTagName("arrow")).flatMap((arrow) => {
-    const center = cdxmlPoint3D(arrow.getAttribute("Center3D"))
-    const tail = cdxmlPoint3D(arrow.getAttribute("Tail3D"))
-    const head = cdxmlPoint3D(arrow.getAttribute("Head3D"))
-    return center && tail && head ? [{ center, tail, head }] : []
-  })
+function dashedBondSegments(cdxml: string): Array<{ start: { x: number; y: number }; end: { x: number; y: number } }> {
+  return bondSegments(cdxml, "Dash")
 }
 
-function dashedBondSegments(cdxml: string): Array<{ start: { x: number; y: number }; end: { x: number; y: number } }> {
+function segmentsCross(a: ReturnType<typeof bondSegments>[number], b: ReturnType<typeof bondSegments>[number]): boolean {
+  const side = ({ start, end }: typeof a, point: typeof a.start) => (
+    (end.x - start.x) * (point.y - start.y) - (end.y - start.y) * (point.x - start.x)
+  )
+  return side(a, b.start) * side(a, b.end) < -0.01 && side(b, a.start) * side(b, a.end) < -0.01
+}
+
+function bondSegments(cdxml: string, display: string): Array<{ start: { x: number; y: number }; end: { x: number; y: number } }> {
   const document = parseCdxml(cdxml)
   const nodeById = new Map(
     Array.from(document.getElementsByTagName("n"))
@@ -664,7 +817,7 @@ function dashedBondSegments(cdxml: string): Array<{ start: { x: number; y: numbe
       .filter((entry): entry is [string, string] => Boolean(entry[0] && entry[1])),
   )
   return Array.from(document.getElementsByTagName("b"))
-    .filter((bond) => bond.getAttribute("Display") === "Dash")
+    .filter((bond) => bond.getAttribute("Display") === display)
     .flatMap((bond) => {
       const beginId = bond.getAttribute("B")
       const endId = bond.getAttribute("E")
@@ -676,39 +829,4 @@ function dashedBondSegments(cdxml: string): Array<{ start: { x: number; y: numbe
       if (![x1, y1, x2, y2].every(Number.isFinite)) return []
       return [{ start: { x: x1, y: y1 }, end: { x: x2, y: y2 } }]
     })
-}
-
-function cdxmlPoint3D(value: string | null): { x: number; y: number } | null {
-  if (!value) return null
-  const [x, y] = value.split(/\s+/).map(Number)
-  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
-}
-
-function nearestArrow(
-  point: { x: number; y: number } | null,
-  arrows: Array<{ center: { x: number; y: number }; tail: { x: number; y: number }; head: { x: number; y: number } }>,
-): { center: { x: number; y: number }; tail: { x: number; y: number }; head: { x: number; y: number } } {
-  if (!point || arrows.length === 0) throw new Error("Missing arrow geometry")
-  return arrows.reduce((nearest, arrow) => (
-    Math.hypot(arrow.center.x - point.x, arrow.center.y - point.y) < Math.hypot(nearest.center.x - point.x, nearest.center.y - point.y)
-      ? arrow
-      : nearest
-  ))
-}
-
-function distance(left: { x: number; y: number } | null, right: { x: number; y: number }): number {
-  if (!left) return Number.POSITIVE_INFINITY
-  return Math.hypot(left.x - right.x, left.y - right.y)
-}
-
-function distancePointToSegment(
-  point: { x: number; y: number },
-  segment: { start: { x: number; y: number }; end: { x: number; y: number } },
-): number {
-  const dx = segment.end.x - segment.start.x
-  const dy = segment.end.y - segment.start.y
-  const lengthSquared = dx * dx + dy * dy
-  if (lengthSquared === 0) return Math.hypot(point.x - segment.start.x, point.y - segment.start.y)
-  const amount = Math.max(0, Math.min(1, ((point.x - segment.start.x) * dx + (point.y - segment.start.y) * dy) / lengthSquared))
-  return Math.hypot(point.x - (segment.start.x + amount * dx), point.y - (segment.start.y + amount * dy))
 }

@@ -5192,7 +5192,7 @@ input:focus-visible,
   position: fixed !important;
   top: calc(var(--rxncanvas-titlebar-control-top, 10px) + 36px) !important;
   right: 55px !important;
-  z-index: 1180 !important;
+  z-index: 1500 !important;
   width: min(348px, calc(100vw - 24px)) !important;
   max-height: min(760px, calc(100vh - var(--rxncanvas-titlebar-height, 48px) - 14px)) !important;
   display: grid !important;
@@ -11836,14 +11836,15 @@ body.is-resizing-project-rail-sections * {
 
   .app-shell.is-compact-layout .workspace > .project-rail .project-rail-item,
   .app-shell.is-compact-layout .workspace > .project-rail .project-rail-main {
-    place-items: stretch !important;
-    padding: initial !important;
+    place-items: center stretch !important;
+    padding: 0 3px !important;
   }
 
   .app-shell.is-compact-layout .workspace > .project-rail .project-rail-main {
-    grid-template-columns: auto minmax(0, 1fr) auto !important;
+    grid-template-columns: 16px minmax(0, 1fr) !important;
     justify-content: start !important;
-    gap: 10px !important;
+    gap: 7px !important;
+    padding: 0 4px !important;
   }
 
   .app-shell.is-compact-layout .workspace > .project-rail .project-file-card {

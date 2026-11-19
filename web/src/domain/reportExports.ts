@@ -7,7 +7,7 @@ import {
   type EnergyTableRow,
   type EnergyTableMode,
 } from "../app/energyDisplay"
-import { chemDrawBondLength, composeChemDrawEnergyDiagramCdxml, measureChemDrawStructureCdxml, type ChemDrawCdxmlSideSpecies } from "./chemdrawCdxmlComposer"
+import { chemDrawBondLength, chemDrawCaptionLimit, composeChemDrawEnergyDiagramCdxml } from "./chemdrawCdxmlComposer"
 import type { EdgeStepRole, NodeKind, NodePathRole } from "./projectPackages"
 import type { ParsedEnergyTableData, ParsedEnergyUnit } from "./sourceParseTypes"
 
@@ -96,6 +96,7 @@ type ReportExportCapability = {
 
 const imageWidth = 960
 const imageHeight = 620
+const cdxmlProfileHeight = 240
 const encoder = new TextEncoder()
 
 export const defaultReportExportOptions: ReportExportOptions = {
@@ -188,39 +189,45 @@ export function buildReportSvg(context: ReportExportContext): string {
 }
 
 export function buildCdxmlReport(context: ReportExportContext): string {
-  const diagram = buildEnergyDiagramModel(context, { minWidth: 1120, height: 720, xStep: 170, sideMargin: 98 })
-  layoutCdxmlLevels(diagram)
-  const sideSpecies = cdxmlSideSpecies(context, diagram)
+  const diagram = buildEnergyDiagramModel(context)
+  const upperLevels = layoutCdxmlLevels(diagram)
+  const levelById = new Map(diagram.levels.map(level => [level.nodeId, level]))
+  const paths = new Map(context.edges.filter(edge => edge.stepRole !== "addition" && edge.stepRole !== "release").map(edge => [edge.id, edge]))
+  const participants = new Map(context.nodes.filter(node => node.pathRole === "participant").map(node => [node.id, node]))
+  const structures: Array<{ label: string; kind: NodeKind; x: number; above: boolean; cdxml?: string }> = diagram.levels.flatMap(level => level.node?.manualStructureCdxml ? [{
+    label: level.label,
+    kind: level.kind,
+    x: level.x,
+    above: upperLevels.has(level.nodeId),
+    cdxml: level.node.manualStructureCdxml,
+  }] : [])
+  for (const edge of context.edges) {
+    if (edge.stepRole !== "addition" && edge.stepRole !== "release") continue
+    const participant = participants.get(edge.sourceId) ?? participants.get(edge.targetId)
+    const path = paths.get(edge.pathEdgeId ?? "")
+    if (!participant || !path || levelById.has(participant.id)) continue
+    const source = levelById.get(path.sourceId)
+    const target = levelById.get(path.targetId)
+    if (!source || !target) continue
+    structures.push({
+      label: participant.label || participant.formula || "species",
+      kind: participant.kind,
+      x: (source.x + target.x) / 2,
+      above: edge.stepRole === "addition",
+      cdxml: participant.manualStructureCdxml,
+    })
+    participants.delete(participant.id)
+  }
   return composeChemDrawEnergyDiagramCdxml({
     title: context.title || context.projectLabel,
-    subtitle: "Relative energy diagram (kcal/mol)",
-    width: diagram.width,
-    height: diagram.height,
-    plot: diagram.plot,
-    yMin: diagram.yMin,
-    yMax: diagram.yMax,
     levels: diagram.levels.map((level) => ({
-      nodeId: level.nodeId,
       label: level.label,
-      kind: level.kind,
       relative: level.relative,
       x: level.x,
       y: level.y,
-      structureY: level.structureY,
-      structureCdxml: level.node?.manualStructureCdxml,
     })),
-    links: diagram.links.map((link) => ({
-      source: {
-        x: link.source.x,
-        y: link.source.y,
-      },
-      target: {
-        x: link.target.x,
-        y: link.target.y,
-      },
-      role: link.role,
-    })),
-    sideSpecies,
+    links: diagram.links,
+    structures,
   })
 }
 
@@ -232,126 +239,166 @@ type EnergyDiagramLevel = {
   relative: number | null
   x: number
   y: number
-  structureY: number
   depth: number
+  lane: number
   lineWidth: number
 }
 
-function layoutCdxmlLevels(diagram: EnergyDiagramModel): void {
+function layoutCdxmlLevels(diagram: EnergyDiagramModel): Set<string> {
   const columns = new Map<number, EnergyDiagramLevel[]>()
-  const sizes = new Map(diagram.levels.map((level) => [
-    level.nodeId,
-    level.node?.manualStructureCdxml
-      ? measureChemDrawStructureCdxml(level.node.manualStructureCdxml, level.label, level.kind)
-      : { width: 0, height: 0 },
-  ]))
   for (const level of diagram.levels) {
-    level.structureY = level.y + 26
     const column = columns.get(level.depth) ?? []
     column.push(level)
     columns.set(level.depth, column)
   }
-  let columnX = diagram.plot.left - 80
+  const profileHeight = Math.max(cdxmlProfileHeight, Math.min(400, columns.size * 24))
+  const yScale = profileHeight / (diagram.plot.bottom - diagram.plot.top)
+  for (const level of diagram.levels) {
+    level.y = diagram.plot.top + (level.y - diagram.plot.top) * yScale
+  }
+
+  const captionSpacing = (level: EnergyDiagramLevel) => Math.min(level.label.length, chemDrawCaptionLimit) * 5.5 + 4
+  const defaultStep = Math.min(70, Math.max(60, ...diagram.levels.map(captionSpacing)))
+  // Keep branch slots stable when the profile uses a taller energy scale.
+  const slotClearance = 52 * profileHeight / cdxmlProfileHeight
+  const assignments = new Map<EnergyDiagramLevel, number>()
+  const slotCenters = new Map<number, number[]>()
+  let columnX = 0
   for (const [, levels] of [...columns].sort(([a], [b]) => a - b)) {
-    const slots: Array<{ width: number; levels: EnergyDiagramLevel[]; occupied: Array<{ top: number; bottom: number }> }> = []
-    for (const level of levels) {
-      const size = sizes.get(level.nodeId)!
-      const bounds = {
-        top: level.y - 30,
-        bottom: level.node?.manualStructureCdxml ? level.structureY + size.height + 12 : level.y + 30,
+    levels.sort((left, right) => left.lane - right.lane)
+    const slotStep = Math.max(defaultStep, ...levels.map(captionSpacing))
+    const slots: EnergyDiagramLevel[][] = []
+    levels.forEach(level => {
+      const slotIndex = slots.findIndex(slot => slot.every(other => Math.abs(level.y - other.y) >= slotClearance))
+      if (slotIndex >= 0) {
+        slots[slotIndex].push(level)
+      } else {
+        slots.push([level])
       }
-      let slot = slots.findIndex(({ occupied }) => occupied.every((other) => bounds.top >= other.bottom || bounds.bottom <= other.top))
-      if (slot < 0) {
-        slot = slots.length
-        slots.push({ width: 160, levels: [], occupied: [] })
-      }
-      slots[slot].occupied.push(bounds)
-      slots[slot].levels.push(level)
-      slots[slot].width = Math.max(slots[slot].width, size.width + 24)
-    }
-    for (const slot of slots) {
-      for (const level of slot.levels) level.x = columnX + slot.width / 2
-      columnX += slot.width
-    }
-    columnX += 90
-  }
-  diagram.plot.right = Math.max(diagram.plot.left, columnX - 90)
-  diagram.width = Math.max(1120, diagram.plot.right + diagram.plot.left)
-}
-
-function cdxmlSideSpecies(
-  context: ReportExportContext,
-  diagram: EnergyDiagramModel,
-): ChemDrawCdxmlSideSpecies[] {
-  const nodeById = new Map(context.nodes.map((node) => [node.id, node]))
-  const participantIds = new Set(context.nodes.filter((node) => node.pathRole === "participant").map((node) => node.id))
-  const levelByNodeId = new Map(diagram.levels.map((level) => [level.nodeId, level]))
-  const laneByPathId = new Map<string, number>()
-  const sideSpecies: ChemDrawCdxmlSideSpecies[] = []
-  context.edges.forEach((edge) => {
-    if (edge.stepRole !== "addition" && edge.stepRole !== "release") return
-    const participantId = participantIds.has(edge.sourceId)
-      ? edge.sourceId
-      : participantIds.has(edge.targetId)
-        ? edge.targetId
-        : null
-    if (!participantId) return
-    const path = context.edges.find((item) => item.id === edge.pathEdgeId && item.stepRole !== "addition" && item.stepRole !== "release")
-    if (!path) return
-    const pathId = edge.stepRole === "addition" ? path.targetId : path.sourceId
-    const participant = nodeById.get(participantId)
-    const anchor = levelByNodeId.get(pathId)
-    if (!participant || !anchor) return
-    const arrowAnchor = cdxmlSideSpeciesArrowAnchor(path, diagram)
-    const lane = laneByPathId.get(`${path.id}:${edge.stepRole}`) ?? 0
-    laneByPathId.set(`${path.id}:${edge.stepRole}`, lane + 1)
-    sideSpecies.push({
-      role: edge.stepRole,
-      label: participant.label || participant.formula || "species",
-      structureCdxml: participant.manualStructureCdxml,
-      anchor: {
-        x: anchor.x,
-        y: anchor.y,
-      },
-      arrowAnchor,
-      lane,
+      assignments.set(level, slotIndex >= 0 ? slotIndex : slots.length - 1)
     })
-  })
-  return sideSpecies
+    slotCenters.set(levels[0].depth, slots.map((_, index) => columnX + index * slotStep + slotStep / 2))
+    columnX += slots.length * slotStep
+  }
+  positionCdxmlLevels(columns, assignments, slotCenters)
+  minimizeCdxmlConnectorCrossings(diagram, columns, assignments, slotCenters)
+
+  const upperLevels = new Set<string>()
+  const middleY = diagram.plot.top + profileHeight / 2
+  for (const levels of columns.values()) {
+    levels.sort((left, right) => left.y - right.y
+      || (left.node?.position.y ?? 0) - (right.node?.position.y ?? 0))
+    levels.forEach((level, index) => {
+      if (levels.length > 1 ? index < Math.ceil(levels.length / 2) : level.kind === "transition" || level.y < middleY) {
+        upperLevels.add(level.nodeId)
+      }
+    })
+  }
+  return upperLevels
 }
 
-function cdxmlSideSpeciesArrowAnchor(
-  path: ReportExportEdge,
+function positionCdxmlLevels(
+  columns: Map<number, EnergyDiagramLevel[]>,
+  assignments: Map<EnergyDiagramLevel, number>,
+  slotCenters: Map<number, number[]>,
+): void {
+  for (const [depth, levels] of columns) {
+    const centers = slotCenters.get(depth) ?? []
+    for (const level of levels) {
+      level.x = centers[assignments.get(level) ?? 0] ?? 0
+    }
+  }
+}
+
+function minimizeCdxmlConnectorCrossings(
   diagram: EnergyDiagramModel,
-): { x: number; y: number; tangentX: number; tangentY: number } | undefined {
-  const link = diagram.links.find((item) => item.source.nodeId === path.sourceId && item.target.nodeId === path.targetId)
-  if (!link) return undefined
-  const source = {
-    x: link.source.x + chemDrawBondLength / 2,
-    y: link.source.y,
+  columns: Map<number, EnergyDiagramLevel[]>,
+  assignments: Map<EnergyDiagramLevel, number>,
+  slotCenters: Map<number, number[]>,
+): void {
+  let currentCrossings = cdxmlConnectorCrossingCount(diagram.links)
+  while (currentCrossings > 0) {
+    const swaps: Array<{ depth: number; levels: EnergyDiagramLevel[]; leftSlot: number; rightSlot: number }> = []
+    for (const levels of columns.values()) {
+      const slots = slotCenters.get(levels[0]?.depth ?? -1) ?? []
+      for (let leftSlot = 0; leftSlot < slots.length; leftSlot += 1) {
+        for (let rightSlot = leftSlot + 1; rightSlot < slots.length; rightSlot += 1) {
+          const swappedLevels = levels.filter(level => assignments.get(level) === leftSlot || assignments.get(level) === rightSlot)
+          if (!swappedLevels.some(level => assignments.get(level) === leftSlot)
+            || !swappedLevels.some(level => assignments.get(level) === rightSlot)) continue
+          swaps.push({ depth: levels[0].depth, levels: swappedLevels, leftSlot, rightSlot })
+        }
+      }
+    }
+    const best: { swaps: typeof swaps | null; crossings: number } = { swaps: null, crossings: currentCrossings }
+    const evaluate = (candidates: typeof swaps) => {
+      candidates.forEach(candidate => swapCdxmlSlots(candidate.levels, assignments, candidate.leftSlot, candidate.rightSlot))
+      positionCdxmlLevels(columns, assignments, slotCenters)
+      const crossings = cdxmlConnectorCrossingCount(diagram.links)
+      candidates.forEach(candidate => swapCdxmlSlots(candidate.levels, assignments, candidate.leftSlot, candidate.rightSlot))
+      positionCdxmlLevels(columns, assignments, slotCenters)
+      if (crossings < best.crossings) {
+        best.swaps = candidates
+        best.crossings = crossings
+      }
+    }
+    swaps.forEach(swap => evaluate([swap]))
+    for (let left = 0; left < swaps.length; left += 1) {
+      for (let right = left + 1; right < swaps.length; right += 1) {
+        if (swaps[left].depth !== swaps[right].depth) evaluate([swaps[left], swaps[right]])
+      }
+    }
+    if (!best.swaps) return
+    best.swaps.forEach(swap => swapCdxmlSlots(swap.levels, assignments, swap.leftSlot, swap.rightSlot))
+    positionCdxmlLevels(columns, assignments, slotCenters)
+    currentCrossings = best.crossings
   }
-  const target = {
-    x: link.target.x - chemDrawBondLength / 2,
-    y: link.target.y,
-  }
-  return { ...interpolatePoint(source, target, 0.5), tangentX: target.x - source.x, tangentY: target.y - source.y }
 }
 
-function interpolatePoint(
-  start: { x: number; y: number },
-  end: { x: number; y: number },
-  amount: number,
-): { x: number; y: number } {
-  return {
-    x: start.x + (end.x - start.x) * amount,
-    y: start.y + (end.y - start.y) * amount,
+function swapCdxmlSlots(
+  levels: EnergyDiagramLevel[],
+  assignments: Map<EnergyDiagramLevel, number>,
+  leftSlot: number,
+  rightSlot: number,
+): void {
+  for (const level of levels) {
+    if (assignments.get(level) === leftSlot) assignments.set(level, rightSlot)
+    else if (assignments.get(level) === rightSlot) assignments.set(level, leftSlot)
   }
+}
+
+function cdxmlConnectorCrossingCount(links: EnergyDiagramLink[]): number {
+  const segments = links.map(({ source, target }) => {
+    const direction = source.x <= target.x ? 1 : -1
+    return {
+      start: { x: source.x + direction * chemDrawBondLength / 2, y: source.y },
+      end: { x: target.x - direction * chemDrawBondLength / 2, y: target.y },
+    }
+  })
+  let crossings = 0
+  for (let left = 0; left < segments.length; left += 1) {
+    for (let right = left + 1; right < segments.length; right += 1) {
+      if (lineSegmentsCross(segments[left], segments[right])) crossings += 1
+    }
+  }
+  return crossings
+}
+
+function lineSegmentsCross(
+  left: { start: { x: number; y: number }; end: { x: number; y: number } },
+  right: { start: { x: number; y: number }; end: { x: number; y: number } },
+): boolean {
+  const side = (segment: typeof left, point: typeof left.start) => (
+    (segment.end.x - segment.start.x) * (point.y - segment.start.y)
+    - (segment.end.y - segment.start.y) * (point.x - segment.start.x)
+  )
+  return side(left, right.start) * side(left, right.end) < -0.01
+    && side(right, left.start) * side(right, left.end) < -0.01
 }
 
 type EnergyDiagramLink = {
   source: EnergyDiagramLevel
   target: EnergyDiagramLevel
-  role: EdgeStepRole | "sequential"
 }
 
 type EnergyDiagramModel = {
@@ -363,39 +410,30 @@ type EnergyDiagramModel = {
     top: number
     bottom: number
   }
-  structureBand: {
-    y: number
-    height: number
-  }
-  yMin: number
-  yMax: number
   levels: EnergyDiagramLevel[]
   links: EnergyDiagramLink[]
 }
 
-function buildEnergyDiagramModel(
-  context: ReportExportContext,
-  options: { minWidth?: number; height?: number; xStep?: number; sideMargin?: number } = {},
-): EnergyDiagramModel {
+function buildEnergyDiagramModel(context: ReportExportContext): EnergyDiagramModel {
   const rows = visibleEnergyTableRows(sortedReportRows(context), "relative")
   const levelsSource = rows.length > 0 ? rows : sortedReportRows(context)
   const layout = graphDepthLayout(context, levelsSource)
-  const xStep = options.xStep ?? 118
+  const xStep = 118
   const widestColumn = Math.max(...Array.from(layout.columnSizeByDepth.values()), 1)
-  const sideMargin = options.sideMargin ?? 86
+  const sideMargin = 86
   const width = Math.max(
-    options.minWidth ?? imageWidth,
+    imageWidth,
     (layout.maxDepth + 1) * xStep + sideMargin * 2 + Math.max(0, widestColumn - 1) * 42,
   )
-  const height = options.height ?? imageHeight
+  const height = imageHeight
   const plot = { left: sideMargin, right: width - sideMargin, top: 126, bottom: height - 252 }
-  const structureBand = { y: plot.bottom + 64, height: 118 }
   const finiteValues = levelsSource
     .map((row) => row.relative)
     .filter((value): value is number => typeof value === "number" && Number.isFinite(value))
   const minValue = finiteValues.length > 0 ? Math.min(...finiteValues) : 0
   const maxValue = finiteValues.length > 0 ? Math.max(...finiteValues) : 0
-  const padding = Math.max((maxValue - minValue) * 0.12, 3)
+  const energyRange = maxValue - minValue
+  const padding = energyRange > 0 ? energyRange * 0.12 : 1
   const yMin = minValue - padding
   const yMax = maxValue + padding
   const ySpan = Math.max(yMax - yMin, 1)
@@ -422,8 +460,8 @@ function buildEnergyDiagramModel(
       relative,
       x,
       y,
-      structureY: structureBand.y + (lane % 2) * 72,
       depth,
+      lane,
       lineWidth: 66,
     }
   })
@@ -433,12 +471,12 @@ function buildEnergyDiagramModel(
     const source = levelByNodeId.get(edge.sourceId)
     const target = levelByNodeId.get(edge.targetId)
     if (!source || !target) return []
-    return [{ source, target, role: edge.stepRole ?? "path" }]
+    return [{ source, target }]
   })
   const links = graphLinks.length > 0
     ? graphLinks
-    : levels.slice(0, -1).map((source, index) => ({ source, target: levels[index + 1], role: "sequential" as const }))
-  return { width, height, plot, structureBand, yMin, yMax, levels, links }
+    : levels.slice(0, -1).map((source, index) => ({ source, target: levels[index + 1] }))
+  return { width, height, plot, levels, links }
 }
 
 type DiagramGraphLayout = {
@@ -452,33 +490,33 @@ function graphDepthLayout(context: ReportExportContext, rows: EnergyTableRow[]):
   const rowIds = new Set(rows.map((row) => row.nodeId))
   const sortedIds = rows.map((row) => row.nodeId)
   const sortedIndex = new Map(sortedIds.map((nodeId, index) => [nodeId, index]))
+  const nodeById = new Map(context.nodes.map((node) => [node.id, node]))
   const pathEdges = context.edges.filter((edge) => (
     edge.stepRole !== "addition"
     && edge.stepRole !== "release"
     && rowIds.has(edge.sourceId)
     && rowIds.has(edge.targetId)
   ))
+  const orderByPosition = (leftId: string, rightId: string) => {
+    const leftX = nodeById.get(leftId)?.position.x ?? sortedIndex.get(leftId) ?? 0
+    const rightX = nodeById.get(rightId)?.position.x ?? sortedIndex.get(rightId) ?? 0
+    return leftX - rightX || (sortedIndex.get(leftId) ?? 0) - (sortedIndex.get(rightId) ?? 0)
+  }
+  const forwardEdges = pathEdges.filter((edge) => orderByPosition(edge.sourceId, edge.targetId) < 0)
+  const orderedIds = [...sortedIds].sort(orderByPosition)
 
   const depthByNodeId = new Map<string, number>()
   if (pathEdges.length === 0) {
     sortedIds.forEach((nodeId, index) => depthByNodeId.set(nodeId, index))
   } else {
     sortedIds.forEach((nodeId) => depthByNodeId.set(nodeId, 0))
-    const orderedEdges = [...pathEdges].sort((left, right) => (
-      (sortedIndex.get(left.sourceId) ?? 0) - (sortedIndex.get(right.sourceId) ?? 0)
-      || (sortedIndex.get(left.targetId) ?? 0) - (sortedIndex.get(right.targetId) ?? 0)
-    ))
-    for (let pass = 0; pass < sortedIds.length; pass += 1) {
-      let changed = false
-      for (const edge of orderedEdges) {
-        const sourceDepth = depthByNodeId.get(edge.sourceId) ?? 0
-        const targetDepth = depthByNodeId.get(edge.targetId) ?? 0
-        if (targetDepth <= sourceDepth) {
-          depthByNodeId.set(edge.targetId, sourceDepth + 1)
-          changed = true
+    for (const nodeId of orderedIds) {
+      const nextDepth = (depthByNodeId.get(nodeId) ?? 0) + 1
+      for (const edge of forwardEdges) {
+        if (edge.sourceId === nodeId) {
+          depthByNodeId.set(edge.targetId, Math.max(depthByNodeId.get(edge.targetId) ?? 0, nextDepth))
         }
       }
-      if (!changed) break
     }
   }
 
@@ -490,7 +528,10 @@ function graphDepthLayout(context: ReportExportContext, rows: EnergyTableRow[]):
   const laneByNodeId = new Map<string, number>()
   const columnSizeByDepth = new Map<number, number>()
   for (const [depth, nodeIds] of columns.entries()) {
-    nodeIds.sort((left, right) => (sortedIndex.get(left) ?? 0) - (sortedIndex.get(right) ?? 0))
+    nodeIds.sort((left, right) => (
+      (nodeById.get(left)?.position.y ?? 0) - (nodeById.get(right)?.position.y ?? 0)
+      || (sortedIndex.get(left) ?? 0) - (sortedIndex.get(right) ?? 0)
+    ))
     columnSizeByDepth.set(depth, nodeIds.length)
     nodeIds.forEach((nodeId, index) => laneByNodeId.set(nodeId, index))
   }
@@ -531,14 +572,12 @@ function reportRowToEnergyTableRow(row: ReportExportEnergyRow): EnergyTableRow {
 function svgEnergyConnector(link: EnergyDiagramLink): string {
   const sourceX = link.source.x + link.source.lineWidth / 2
   const targetX = link.target.x - link.target.lineWidth / 2
-  const stroke = link.role === "addition" ? "#2b9f78" : link.role === "release" ? "#c4821f" : "#718ba3"
-  const dash = link.role === "addition" || link.role === "release" ? ` stroke-dasharray="7 6"` : ""
   const dx = targetX - sourceX
   const curve = Math.max(18, Math.abs(dx) * 0.42)
   const path = dx >= 0
     ? `M ${round(sourceX)} ${round(link.source.y)} C ${round(sourceX + curve)} ${round(link.source.y)}, ${round(targetX - curve)} ${round(link.target.y)}, ${round(targetX)} ${round(link.target.y)}`
     : `M ${round(sourceX)} ${round(link.source.y)} C ${round(sourceX + 36)} ${round(link.source.y)}, ${round(targetX - 36)} ${round(link.target.y)}, ${round(targetX)} ${round(link.target.y)}`
-  return `<path d="${path}" fill="none" stroke="${stroke}" stroke-width="2.2"${dash}/>`
+  return `<path d="${path}" fill="none" stroke="#718ba3" stroke-width="2.2"/>`
 }
 
 function svgEnergyLevel(level: EnergyDiagramLevel): string {
