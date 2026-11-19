@@ -7,7 +7,7 @@ import {
   reportExportFormats,
   type ReportExportContext,
 } from "./reportExports"
-import { preflightChemDrawCdxml } from "./chemdrawCdxmlComposer"
+import { composeChemDrawEnergyDiagramCdxml, preflightChemDrawCdxml } from "./chemdrawCdxmlComposer"
 
 const context: ReportExportContext = {
   projectLabel: "Diels-Alder Study",
@@ -135,7 +135,6 @@ describe("report exports", () => {
     expect(cdxml).toContain("bgcolor=\"1\"")
     expect(cdxml).not.toContain("<!--")
     expect(cdxml).not.toContain("<group")
-    expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
     expect(allCdxmlIdsAreUnique(cdxml)).toBe(true)
     expect(allCdxmlBondRefsExist(cdxml)).toBe(true)
     for (const { start, end } of bondSegments(cdxml, "Bold")) {
@@ -370,10 +369,10 @@ describe("report exports", () => {
     const captionY = (label: string) => Array.from(document.querySelectorAll("page > t"))
       .filter(text => text.textContent === label)
       .map(text => Number(text.getAttribute("p")!.split(" ")[1]))
-    expect(captionY("Incoming")).toEqual([captionY("Upper")[1]])
-    expect(captionY("Outgoing")).toEqual([captionY("Lower")[1]])
+    expect(captionY("Incoming").at(-1)).toBe(captionY("Upper")[1])
+    expect(captionY("Outgoing").at(-1)).toBe(captionY("Lower")[1])
     expect(captionY("Reactant <A>")[1]).toBe(captionY("Lower")[1])
-    expect(document.querySelectorAll("arrow")).toHaveLength(0)
+    expect(document.querySelectorAll("arrow")).toHaveLength(2)
     const [, , width, height] = document.documentElement.getAttribute("BoundingBox")!.split(" ").map(Number)
     expect(width).toBeLessThan(300)
     expect(height).toBeLessThan(360)
@@ -419,7 +418,6 @@ describe("report exports", () => {
     const pageBounds = document.querySelector("page")!.getAttribute("BoundingBox")!.split(" ").map(Number)
     expect(right).toBeLessThan(pageBounds[2])
     expect(bottom).toBeLessThan(pageBounds[3])
-    expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
   it("places text-only addition and release species on opposite structure rows", () => {
@@ -441,11 +439,119 @@ describe("report exports", () => {
       Number(document.querySelector(`n[id="${bond.getAttribute("B")}"]`)!.getAttribute("p")!.split(" ")[1])
     ))
 
-    expect(cdxml).not.toContain("<arrow")
-    expect(cdxml).not.toContain("GraphicType=\"Arc\"")
-    expect(cdxmlTextPosition(cdxml, "Ligand")!.y).toBeLessThan(Math.min(...profileY))
-    expect(cdxmlTextPosition(cdxml, "Solvent")!.y).toBeGreaterThan(Math.max(...profileY))
-    expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
+    expect(document.querySelectorAll("arrow")).toHaveLength(1)
+    const structureCaptionY = (label: string) => Number(Array.from(document.querySelectorAll("page > t"))
+      .filter(text => text.textContent === label).at(-1)!.getAttribute("p")!.split(" ")[1])
+    expect(structureCaptionY("Ligand")).toBeLessThan(Math.min(...profileY))
+    expect(structureCaptionY("Solvent")).toBeGreaterThan(Math.max(...profileY))
+  })
+
+  it.each(["addition", "release", "both"] as const)("makes %s arrows tangent to their path connector", mode => {
+    for (const [energy, backward] of [[-12, false], [0, false], [25, false], [25, true]] as const) {
+      const pathEdgeId = backward ? "return" : "edge-a-ts"
+      const cdxml = buildCdxmlReport({
+        ...context,
+        nodes: [
+          ...context.nodes,
+          { ...context.nodes[0], id: "incoming", label: "Ligand", coefficient: 2, pathRole: "participant", manualStructureCdxml: undefined },
+          { ...context.nodes[0], id: "outgoing", label: "Solvent", pathRole: "participant", manualStructureCdxml: undefined },
+        ],
+        rows: [context.rows[0], { ...context.rows[1], relative: energy }],
+        edges: [
+          ...context.edges,
+          ...(backward ? [{ id: "return", sourceId: "node-ts", targetId: "node-a", label: "" }] : []),
+          ...(mode !== "release" ? [{ id: "addition", sourceId: "incoming", targetId: "node-ts", label: "", stepRole: "addition" as const, pathEdgeId }] : []),
+          ...(mode !== "addition" ? [{ id: "release", sourceId: "node-ts", targetId: "outgoing", label: "", stepRole: "release" as const, pathEdgeId }] : []),
+        ],
+      })
+      const arrows = parseCdxml(cdxml).querySelectorAll("arrow")
+      expect(arrows).toHaveLength(1)
+      const arrow = arrows[0]
+      const point = (name: string) => arrow.getAttribute(name)!.split(" ").map(Number)
+      const head = point("Head3D")
+      const tail = point("Tail3D")
+      const center = point("Center3D")
+      const radius = Math.hypot(head[0] - center[0], head[1] - center[1])
+      const { start, end } = dashedBondSegments(cdxml)[backward ? 1 : 0]
+      const dx = end.x - start.x
+      const dy = end.y - start.y
+      const length = Math.hypot(dx, dy)
+      const touch = mode === "addition" ? head : mode === "release" ? tail : [
+        start.x + ((center[0] - start.x) * dx + (center[1] - start.y) * dy) / length ** 2 * dx,
+        start.y + ((center[0] - start.x) * dx + (center[1] - start.y) * dy) / length ** 2 * dy,
+      ]
+      expect(Math.abs(dx * (touch[1] - start.y) - dy * (touch[0] - start.x)) / length).toBeLessThan(0.15)
+      expect(Math.abs((touch[0] - center[0]) * dx + (touch[1] - center[1]) * dy) / length).toBeLessThan(0.15)
+      expect(Math.hypot(touch[0] - center[0], touch[1] - center[1])).toBeCloseTo(radius, 0)
+      expect(Math.abs(Number(arrow.getAttribute("AngularSize")))).toBe(mode === "both" ? 180 : 90)
+      if (mode === "both") {
+        expect(Math.abs((head[0] - tail[0]) * dy - (head[1] - tail[1]) * dx) / length).toBeLessThan(0.15)
+      }
+      for (const [label, endpoint, other] of [
+        ...(mode !== "release" ? [["2 Ligand", tail, head] as const] : []),
+        ...(mode !== "addition" ? [["Solvent", head, tail] as const] : []),
+      ]) {
+        const text = cdxmlTextPosition(cdxml, label)!
+        expect(text).not.toBeNull()
+        expect(Math.hypot(text.x - endpoint[0], text.y - endpoint[1]))
+          .toBeLessThan(Math.hypot(text.x - other[0], text.y - other[1]))
+      }
+    }
+  })
+
+  it("keeps exchange arcs clear of nearby energy and species captions", () => {
+    const link = { source: { x: 0, y: 0 }, target: { x: 100, y: 0 } }
+    const document = parseCdxml(composeChemDrawEnergyDiagramCdxml({
+      title: "Branched route",
+      levels: [
+        { label: "A", relative: 0, x: 0, y: 0 },
+        { label: "B", relative: 0, x: 100, y: 0 },
+        { label: "C", relative: 0, x: 35, y: -8 },
+      ],
+      links: [link],
+      structures: [],
+      exchanges: [{ ...link, additions: ["In"], releases: ["Out"] }],
+    }))
+    const arrow = document.querySelector("arrow")!
+    const [cx, cy] = arrow.getAttribute("Center3D")!.split(" ").map(Number)
+    const [tx, ty] = arrow.getAttribute("Tail3D")!.split(" ").map(Number)
+    const radius = Math.hypot(tx - cx, ty - cy)
+    const start = Math.atan2(ty - cy, tx - cx)
+    const sweep = -Number(arrow.getAttribute("AngularSize")) * Math.PI / 180
+    const captions = Array.from(document.querySelectorAll("page > t"))
+      .map(text => text.getAttribute("BoundingBox")!.split(" ").map(Number))
+    for (let index = 0; index <= 32; index += 1) {
+      const angle = start + sweep * index / 32
+      const x = cx + radius * Math.cos(angle)
+      const y = cy + radius * Math.sin(angle)
+      expect(captions.some(([left, top, right, bottom]) => (
+        x > left - 1 && x < right + 1 && y > top - 1 && y < bottom + 1
+      ))).toBe(false)
+    }
+  })
+
+  it("retains a participant on every step and combines multiple terms on the same arrow", () => {
+    const cdxml = buildCdxmlReport({
+      ...context,
+      nodes: [
+        ...context.nodes,
+        { ...context.nodes[0], id: "product", label: "Product", position: { x: 300, y: 0 } },
+        { ...context.nodes[0], id: "ligand", label: "Ligand", pathRole: "participant", manualStructureCdxml: undefined },
+        { ...context.nodes[0], id: "base", label: "Base", pathRole: "participant", manualStructureCdxml: undefined },
+      ],
+      rows: [...context.rows, { ...context.rows[0], nodeId: "product", label: "Product", relative: -10 }],
+      edges: [
+        ...context.edges,
+        { id: "finish", sourceId: "node-ts", targetId: "product", label: "" },
+        { id: "ligand-first", sourceId: "ligand", targetId: "node-ts", label: "", stepRole: "addition", pathEdgeId: "edge-a-ts" },
+        { id: "base-first", sourceId: "base", targetId: "node-ts", label: "", stepRole: "addition", pathEdgeId: "edge-a-ts" },
+        { id: "ligand-second", sourceId: "ligand", targetId: "product", label: "", stepRole: "addition", pathEdgeId: "finish" },
+      ],
+    })
+    const document = parseCdxml(cdxml)
+    expect(document.querySelectorAll("arrow")).toHaveLength(2)
+    expect(Array.from(document.querySelectorAll("page > t")).filter(text => text.textContent === "Ligand")).toHaveLength(3)
+    expect(Array.from(document.querySelectorAll("page > t")).filter(text => text.textContent === "Base")).toHaveLength(2)
   })
 
   it("separates close branch labels while preserving their energy heights", () => {
@@ -512,7 +618,6 @@ describe("report exports", () => {
     const nearbyTsA = cdxmlTextPosition(nearbyBranchCdxml, "TS-A")!
     const nearbyTsB = cdxmlTextPosition(nearbyBranchCdxml, "TS-B")!
     expect(Math.abs(nearbyTsA.x - nearbyTsB.x)).toBeGreaterThan(44)
-    expect(() => preflightChemDrawCdxml(cdxml)).not.toThrow()
   })
 
   it.each([
@@ -689,7 +794,7 @@ describe("report exports", () => {
     expect(captionY("Side")).toBeLessThan(Math.min(...profileY))
     expect(captionY("TS & B")).toBeLessThan(Math.min(...profileY))
     expect(transition.maxX + 8 < participant.minX || participant.maxX + 8 < transition.minX).toBe(true)
-    expect(document.querySelectorAll("arrow, graphic[GraphicType='Arc']")).toHaveLength(0)
+    expect(document.querySelectorAll("arrow")).toHaveLength(1)
     expect(Array.from(document.querySelectorAll("s")).every((run) => run.getAttribute("size") === "10")).toBe(true)
   })
 

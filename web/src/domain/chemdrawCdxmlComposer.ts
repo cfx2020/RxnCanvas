@@ -16,6 +16,11 @@ type ChemDrawCdxmlEnergyLink = {
   }
 }
 
+export type ChemDrawCdxmlExchange = ChemDrawCdxmlEnergyLink & {
+  additions: string[]
+  releases: string[]
+}
+
 type ChemDrawCdxmlStructure = {
   label: string
   kind: string
@@ -29,6 +34,7 @@ type ChemDrawCdxmlEnergyDiagram = {
   levels: ChemDrawCdxmlEnergyLevel[]
   links: ChemDrawCdxmlEnergyLink[]
   structures: ChemDrawCdxmlStructure[]
+  exchanges: ChemDrawCdxmlExchange[]
 }
 
 type CdxmlAttributes = Record<string, string | number | boolean | null | undefined>
@@ -121,10 +127,17 @@ class CdxmlIdAllocator {
 
 export function composeChemDrawEnergyDiagramCdxml(diagram: ChemDrawCdxmlEnergyDiagram): string {
   const ids = new CdxmlIdAllocator()
+  const connectors = diagram.links.map(link => {
+    const { start, end } = connectorEndpoints(link)
+    return cdxmlBondLine(ids, start.x, start.y, end.x, end.y, "Dash")
+  })
   const levels = diagram.levels.flatMap((level) => cdxmlEnergyLevel(ids, level))
+  const occupied = levels.filter(element => element.tag === "t").map(element => coordinateBounds([element])!)
+  const exchanges = diagram.exchanges.flatMap(exchange => cdxmlExchange(ids, exchange, occupied))
   const profile = [
-    ...diagram.links.map((link) => cdxmlConnector(ids, link)),
+    ...connectors,
     ...levels,
+    ...exchanges,
   ]
   const profileBounds = coordinateBounds(profile)
   const body = profileBounds
@@ -269,11 +282,104 @@ function chemDrawRootAttributes(diagram: { title: string; width: number; height:
   }
 }
 
-function cdxmlConnector(ids: CdxmlIdAllocator, link: ChemDrawCdxmlEnergyLink): CdxmlElement {
+function connectorEndpoints(link: ChemDrawCdxmlEnergyLink) {
   const direction = link.source.x <= link.target.x ? 1 : -1
   const start = { x: link.source.x + direction * chemDrawBondLength / 2, y: link.source.y }
   const end = { x: link.target.x - direction * chemDrawBondLength / 2, y: link.target.y }
-  return cdxmlBondLine(ids, start.x, start.y, end.x, end.y, "Dash")
+  return { start, end }
+}
+
+function cdxmlExchange(
+  ids: CdxmlIdAllocator,
+  exchange: ChemDrawCdxmlExchange,
+  occupied: CoordinateBounds[],
+): CdxmlElement[] {
+  const { start, end } = connectorEndpoints(exchange)
+  const length = Math.hypot(end.x - start.x, end.y - start.y)
+  if (length < 1) return []
+  const tangent = { x: (end.x - start.x) / length, y: (end.y - start.y) / length }
+  const radius = chemDrawBondLength
+  const candidates = [0.5, 0.35, 0.65].flatMap(fraction => [1, -1].map(side => {
+    const normal = { x: tangent.y * side, y: -tangent.x * side }
+    const touch = { x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction }
+    // A radius normal to the connector gives the arc an exactly parallel tangent.
+    const center = { x: touch.x + normal.x * radius, y: touch.y + normal.y * radius }
+    const tail = exchange.additions.length
+      ? { x: center.x - tangent.x * radius, y: center.y - tangent.y * radius }
+      : touch
+    const head = exchange.releases.length
+      ? { x: center.x + tangent.x * radius, y: center.y + tangent.y * radius }
+      : touch
+    const labels = [
+      ...exchangeTermLabels(ids, exchange.additions, tail, { x: normal.x - tangent.x, y: normal.y - tangent.y }),
+      ...exchangeTermLabels(ids, exchange.releases, head, { x: normal.x + tangent.x, y: normal.y + tangent.y }),
+    ]
+    const angle = side * (exchange.additions.length && exchange.releases.length ? 180 : 90)
+    const startAngle = Math.atan2(tail.y - center.y, tail.x - center.x)
+    const arc = Array.from({ length: 17 }, (_, index) => {
+      const theta = startAngle - angle * Math.PI / 180 * index / 16
+      return { x: center.x + Math.cos(theta) * radius, y: center.y + Math.sin(theta) * radius }
+    })
+    const bounds = [
+      ...labels.map(label => coordinateBounds([label])!),
+      ...arc.slice(1).map((point, index) => ({
+        minX: Math.min(arc[index].x, point.x), minY: Math.min(arc[index].y, point.y),
+        maxX: Math.max(arc[index].x, point.x), maxY: Math.max(arc[index].y, point.y),
+      })),
+    ]
+    const overlap = bounds.reduce((sum, bounds) => sum + occupied.reduce((total, other) => total
+      + Math.max(0, Math.min(bounds.maxX, other.maxX) - Math.max(bounds.minX, other.minX) + 4)
+      * Math.max(0, Math.min(bounds.maxY, other.maxY) - Math.max(bounds.minY, other.minY) + 4), 0), 0)
+    return { center, head, tail, labels, bounds, overlap, angle }
+  }))
+  const { center, head, tail, labels, bounds, angle } = candidates.reduce((best, candidate) => (
+    candidate.overlap < best.overlap ? candidate : best
+  ))
+  occupied.push(...bounds)
+  const id = ids.next()
+  return [
+    cdxmlElement("arrow", {
+      id,
+      Z: id,
+      BoundingBox: `${round(center.x - radius)} ${round(center.y - radius)} ${round(center.x + radius)} ${round(center.y + radius)}`,
+      color: "0",
+      FillType: "None",
+      ArrowheadHead: "Full",
+      ArrowheadType: "Solid",
+      HeadSize: "800",
+      ArrowheadCenterSize: "700",
+      ArrowheadWidth: "200",
+      AngularSize: angle,
+      Head3D: `${round(head.x)} ${round(head.y)} 0`,
+      Tail3D: `${round(tail.x)} ${round(tail.y)} 0`,
+      Center3D: `${round(center.x)} ${round(center.y)} 0`,
+      MajorAxisEnd3D: `${round(center.x + radius)} ${round(center.y)} 0`,
+      MinorAxisEnd3D: `${round(center.x)} ${round(center.y + radius)} 0`,
+    }),
+    ...labels,
+  ]
+}
+
+function exchangeTermLabels(
+  ids: CdxmlIdAllocator,
+  terms: string[],
+  endpoint: { x: number; y: number },
+  direction: { x: number; y: number },
+): CdxmlElement[] {
+  if (!terms.length) return []
+  const values = terms.flatMap((term, index) => index ? ["+", shortText(term)] : [shortText(term)])
+  const texts = values.map((value, index) => cdxmlText(ids, 0, index * 12, value))
+  const bounds = coordinateBounds(texts)!
+  const width = bounds.maxX - bounds.minX
+  const height = bounds.maxY - bounds.minY
+  const length = Math.hypot(direction.x, direction.y)
+  const dx = direction.x / length
+  const dy = direction.y / length
+  const distance = 6 + Math.abs(dx) * width / 2 + Math.abs(dy) * height / 2
+  translateCoordinates(texts,
+    endpoint.x + dx * distance - (bounds.minX + bounds.maxX) / 2,
+    endpoint.y + dy * distance - (bounds.minY + bounds.maxY) / 2)
+  return texts
 }
 
 function cdxmlEnergyLevel(ids: CdxmlIdAllocator, level: ChemDrawCdxmlEnergyLevel): CdxmlElement[] {

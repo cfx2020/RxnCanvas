@@ -2,12 +2,13 @@ import {
   energyTableCellText,
   energyTableColumnSpecs,
   energyTablePlainHeaders,
+  formatCoefficientValue,
   sortedEnergyTableRows,
   visibleEnergyTableRows,
   type EnergyTableRow,
   type EnergyTableMode,
 } from "../app/energyDisplay"
-import { chemDrawBondLength, chemDrawCaptionLimit, composeChemDrawEnergyDiagramCdxml } from "./chemdrawCdxmlComposer"
+import { chemDrawBondLength, chemDrawCaptionLimit, composeChemDrawEnergyDiagramCdxml, type ChemDrawCdxmlExchange } from "./chemdrawCdxmlComposer"
 import type { EdgeStepRole, NodeKind, NodePathRole } from "./projectPackages"
 import type { ParsedEnergyTableData, ParsedEnergyUnit } from "./sourceParseTypes"
 
@@ -194,6 +195,8 @@ export function buildCdxmlReport(context: ReportExportContext): string {
   const levelById = new Map(diagram.levels.map(level => [level.nodeId, level]))
   const paths = new Map(context.edges.filter(edge => edge.stepRole !== "addition" && edge.stepRole !== "release").map(edge => [edge.id, edge]))
   const participants = new Map(context.nodes.filter(node => node.pathRole === "participant").map(node => [node.id, node]))
+  const exchanges = new Map<string, ChemDrawCdxmlExchange>()
+  const drawnParticipants = new Set<string>()
   const structures: Array<{ label: string; kind: NodeKind; x: number; above: boolean; cdxml?: string }> = diagram.levels.flatMap(level => level.node?.manualStructureCdxml ? [{
     label: level.label,
     kind: level.kind,
@@ -205,18 +208,26 @@ export function buildCdxmlReport(context: ReportExportContext): string {
     if (edge.stepRole !== "addition" && edge.stepRole !== "release") continue
     const participant = participants.get(edge.sourceId) ?? participants.get(edge.targetId)
     const path = paths.get(edge.pathEdgeId ?? "")
-    if (!participant || !path || levelById.has(participant.id)) continue
+    if (!participant || !path) continue
     const source = levelById.get(path.sourceId)
     const target = levelById.get(path.targetId)
     if (!source || !target) continue
+    const exchange = exchanges.get(path.id) ?? { source, target, additions: [], releases: [] }
+    const label = participant.label || participant.formula || "species"
+    const coefficient = formatCoefficientValue(participant.coefficient ?? 1)
+    const term = coefficient === "1" ? label : `${coefficient} ${label}`
+    const terms = edge.stepRole === "addition" ? exchange.additions : exchange.releases
+    terms.push(term)
+    exchanges.set(path.id, exchange)
+    if (levelById.has(participant.id) || drawnParticipants.has(participant.id)) continue
     structures.push({
-      label: participant.label || participant.formula || "species",
+      label,
       kind: participant.kind,
       x: (source.x + target.x) / 2,
       above: edge.stepRole === "addition",
       cdxml: participant.manualStructureCdxml,
     })
-    participants.delete(participant.id)
+    drawnParticipants.add(participant.id)
   }
   return composeChemDrawEnergyDiagramCdxml({
     title: context.title || context.projectLabel,
@@ -228,6 +239,7 @@ export function buildCdxmlReport(context: ReportExportContext): string {
     })),
     links: diagram.links,
     structures,
+    exchanges: [...exchanges.values()],
   })
 }
 
