@@ -29,8 +29,10 @@ const {
 } = require("./preferences-store.cjs")
 const {
   appLabel,
+  macApplicationIconDataUrl,
   openFileWithApp,
   resolveOpenerApp,
+  resolveSourceOpenerApps,
   sourceOpenerProfile,
 } = require("./source-openers.cjs")
 
@@ -592,7 +594,7 @@ function installRuntimeSmokeExit(window) {
             const text = document.body?.innerText || ""
             const hasWorkbench = Boolean(document.querySelector(".app-shell"))
               && Boolean(document.querySelector(".project-rail"))
-              && Boolean(document.querySelector(".floating-export-trigger"))
+              && Boolean(document.querySelector(".window-toolbar"))
             if (hasWorkbench) {
               try {
                 const lowerText = text.toLowerCase()
@@ -614,28 +616,18 @@ function installRuntimeSmokeExit(window) {
                   }
                 }
                 if (startupRestoreSmoke) {
-                  const exportTrigger = document.querySelector(".floating-export-trigger")
-                  if (!document.querySelector(".inspector-panel .node-inspector-stack") || !exportTrigger || exportTrigger.disabled) {
-                    throw new Error("restored workspace must expose the inspector and export action")
-                  }
-                  exportTrigger.click()
-                  await new Promise((resolve) => window.setTimeout(resolve, 0))
-                  const exportPanel = document.querySelector(".export-float-panel .export-panel")
-                  const exportFormats = Array.from(document.querySelectorAll(".export-menu-item"))
-                    .map((button) => button.textContent?.trim()).filter(Boolean)
-                  if (!exportPanel || exportFormats.join("|") !== "PNG|XLSX|CDXML") {
-                    throw new Error("desktop renderer export formats must be PNG, XLSX, CDXML")
+                  if (!document.querySelector(".inspector-panel .node-inspector-stack")) {
+                    throw new Error("restored workspace must expose the inspector")
                   }
                 } else {
                   const welcome = document.querySelector(".project-welcome")
                   if (!welcome?.textContent.includes("New project") || !welcome.textContent.includes("Open project")
-                    || document.querySelector(".reaction-node, .project-rail-item, .project-file-card")
-                    || !document.querySelector(".floating-export-trigger")?.disabled) {
+                    || document.querySelector(".reaction-node, .project-rail-item, .project-file-card")) {
                     throw new Error("first launch must show project guidance without sample data")
                   }
                 }
                 const desktop = window.rxncanvasDesktop
-                if (!desktop?.getEngineStatus || !desktop?.registerImportCandidates || !desktop?.createProject || !desktop?.autosaveProjectPackage) {
+                if (!desktop?.getEngineStatus || !desktop?.registerImportCandidates || !desktop?.createProject || !desktop?.autosaveProjectPackage || !desktop?.onMenuExport) {
                   reject(new Error("desktop preload engine API is unavailable"))
                   return
                 }
@@ -722,6 +714,11 @@ function installRuntimeSmokeExit(window) {
           poll()
         })
       `)
+      const exportItem = Menu.getApplicationMenu()?.getMenuItemById("export")
+      const exportFormats = exportItem?.submenu?.items.map((item) => item.label).join("|")
+      if (exportItem?.label !== "Export" || exportFormats !== "PNG|XLSX|CDXML") {
+        throw new Error("File > Export must expose native PNG, XLSX, CDXML submenu items")
+      }
       finish(0, `RXNCANVAS_DESKTOP_RUNTIME_SMOKE_OK ${result.engineVersion} ${result.runtime} cclib=${result.cclibVersion}`)
     } catch (error) {
       finish(1, `RXNCANVAS_DESKTOP_RUNTIME_SMOKE_FAILED: ${error instanceof Error ? error.message : String(error)}`)
@@ -782,6 +779,15 @@ function installApplicationMenu() {
           label: "Save As…",
           accelerator: "CmdOrCtrl+Shift+S",
           click: (_item, focusedWindow) => focusedWindow?.webContents.send("rxncanvas:menu-save-project-as"),
+        },
+        {
+          id: "export",
+          label: "Export",
+          submenu: ["png", "xlsx", "cdxml"].map((format) => ({
+            id: `export-${format}`,
+            label: format.toUpperCase(),
+            click: (_item, focusedWindow) => focusedWindow?.webContents.send("rxncanvas:menu-export", format),
+          })),
         },
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
@@ -1590,6 +1596,16 @@ ipcMain.handle("rxncanvas:get-preferences", async () => {
   return { ok: true, preferences }
 })
 
+ipcMain.handle("rxncanvas:get-source-opener-apps", async () => resolveSourceOpenerApps({
+  preferences: await loadPreferences(userDataDirectory()),
+  platform: process.platform,
+  getIconDataUrl: async (appPath) => {
+    if (process.platform === "darwin" && appPath.endsWith(".app")) return macApplicationIconDataUrl(appPath)
+    const icon = await app.getFileIcon(appPath, { size: "normal" })
+    return icon.isEmpty() ? null : icon.toDataURL()
+  },
+}))
+
 ipcMain.handle("rxncanvas:set-preferences", async (_event, patch) => {
   const preferences = await updatePreferences(patch && typeof patch === "object" ? patch : {})
   return { ok: true, preferences }
@@ -1663,13 +1679,13 @@ ipcMain.handle("rxncanvas:open-source-file", async (_event, payload) => {
       const stats = await fs.stat(filePath)
       if (!stats.isFile()) continue
       const profile = sourceOpenerProfile(payload)
-      let preferences = await loadPreferences(userDataDirectory())
+      const preferences = await loadPreferences(userDataDirectory())
       let opener = await resolveOpenerApp({ profile, preferences, platform: process.platform })
       if (!opener) {
         const selected = await chooseExternalApplication(profile)
         if (!selected) return { ok: false, canceled: true, filePath, profile }
-        preferences = await updatePreferences({ sourceOpeners: { [profile]: selected } })
-        opener = { ...selected, source: "selected" }
+        await updatePreferences({ sourceOpeners: { [profile]: selected } })
+        opener = selected
       }
       const result = await openFileWithApp({ appPath: opener.appPath, filePath, platform: process.platform })
       if (result.ok) return { ok: true, filePath, profile, appPath: opener.appPath }

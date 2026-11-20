@@ -17,11 +17,10 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react"
-import { Save, Download, Moon, PanelLeft, PanelRight, Plus, Sun, X } from "lucide-react"
+import { Moon, PanelLeft, PanelRight, Plus, Sun, X } from "lucide-react"
 import {
   defaultReportExportOptions,
   type ReportExportFormat,
-  type ReportExportOptions,
 } from "../domain/reportExports"
 import {
   normalizeSourceFileForPersistence,
@@ -146,7 +145,7 @@ import {
   type ProjectValidationPayload,
 } from "./projectPackageWorkflow"
 import { ProjectRail, type FileSelectionOptions } from "./ProjectRail"
-import { EnergyTableView, ExportDock, type ExportedReportArtifact } from "./ReportPanels"
+import { EnergyTableView, ExportDock } from "./ReportPanels"
 import { SettingsPanel } from "./SettingsPanel"
 import {
   defaultDesktopPreferences,
@@ -156,6 +155,7 @@ import {
   type AppearancePreference,
   type DesktopPreferences,
   type SourceOpenerProfile,
+  type SourceOpenerApps,
 } from "./desktopPreferences"
 import { WorkbenchToolbar } from "./WorkbenchToolbar"
 import { CommandPalette, type WorkbenchCommand } from "./CommandPalette"
@@ -395,7 +395,6 @@ export function App() {
   const appDisposedRef = useRef(false)
   const projectDirectoriesRef = useRef<Record<string, string>>({})
   const exportPanelRef = useRef<HTMLElement | null>(null)
-  const exportTriggerRef = useRef<HTMLButtonElement | null>(null)
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null)
   const contextMenuRef = useRef<HTMLDivElement | null>(null)
   const nodeResizeCleanupRef = useRef<(() => void) | null>(null)
@@ -437,8 +436,6 @@ export function App() {
   const [canvasTabs, setCanvasTabs] = useState<CanvasTabState[]>([])
   const [activeCanvasTabId, setActiveCanvasTabId] = useState("canvas-1")
   const [keyboardEdgeSourceId, setKeyboardEdgeSourceId] = useState<string | null>(null)
-  const [exportOptions] = useState<ReportExportOptions>({ ...defaultReportExportOptions })
-  const [, setExportArtifacts] = useState<ExportedReportArtifact[]>([])
   const [exportBusy, setExportBusy] = useState(false)
   const [exportStatus, setExportStatus] = useState("")
   const [energyDisplayOptions, setEnergyDisplayOptions] = useState<EnergyDisplayOptions>(() => initialEnergyDisplayOptions())
@@ -459,6 +456,7 @@ export function App() {
     return window.matchMedia("(prefers-color-scheme: dark)").matches
   })
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [sourceOpenerApps, setSourceOpenerApps] = useState<SourceOpenerApps>({})
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [canvasContextMenu, setCanvasContextMenu] = useState<CanvasContextMenuRequest | null>(null)
   const [renameEditingNodeId, setRenameEditingNodeId] = useState<string | null>(null)
@@ -1603,7 +1601,6 @@ export function App() {
       const target = event.target
       if (!(target instanceof Node)) return
       if (exportPanelRef.current?.contains(target)) return
-      if (exportTriggerRef.current?.contains(target)) return
       setInspectorMode("inspector")
     }
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
@@ -2685,12 +2682,16 @@ export function App() {
     updateNodeManualStructure(nodeId, null)
   }, [updateNodeManualStructure])
 
+  const openExportPanel = useCallback(() => {
+    if (activeProject && !window.rxncanvasDesktop) setInspectorMode("export")
+  }, [activeProject])
+
   const exportReportFormat = useCallback(async (format: ReportExportFormat) => {
-    if (!activeProject) return
+    if (!activeProject || exportBusy) return
     setInspectorMode("inspector")
     const completed = await exportSelectedReportFormats({
       exportOptions: {
-        ...exportOptions,
+        ...defaultReportExportOptions,
         formats: [format],
         basename: activeCanvasLabel,
         title: activeCanvasLabel,
@@ -2704,10 +2705,11 @@ export function App() {
       desktopApi: window.rxncanvasDesktop,
       setExportBusy,
       setExportStatus,
-      setExportArtifacts,
     })
-    if (!completed) setInspectorMode("export")
-  }, [activeCanvasLabel, activeProject, desktopPreferences.abbreviateGroups, edges, energyRows, exportOptions, files, nodes])
+    if (!completed && !window.rxncanvasDesktop) setInspectorMode("export")
+  }, [activeCanvasLabel, activeProject, desktopPreferences.abbreviateGroups, edges, energyRows, exportBusy, files, nodes])
+
+  useEffect(() => window.rxncanvasDesktop?.onMenuExport?.(exportReportFormat), [exportReportFormat])
 
   const openSourceFileInSystemApp = useCallback(async (fileId: string) => {
     const file = files.find((item) => item.id === fileId)
@@ -2801,14 +2803,16 @@ export function App() {
     })
   }, [])
 
-  const clearSourceOpener = useCallback((profile: SourceOpenerProfile) => {
-    const sourceOpeners = {
-      ...desktopPreferences.sourceOpeners,
-      [profile]: { appPath: null, label: null },
-    }
-    setDesktopPreferences((current) => normalizeDesktopPreferences({ ...current, sourceOpeners }))
-    void window.rxncanvasDesktop?.setPreferences?.({ sourceOpeners })
-  }, [desktopPreferences.sourceOpeners])
+  useEffect(() => {
+    if (!settingsOpen) return
+    let disposed = false
+    void window.rxncanvasDesktop?.getSourceOpenerApps?.().then((apps) => {
+      if (!disposed) setSourceOpenerApps(apps)
+    }).catch(() => {
+      if (!disposed) setSourceOpenerApps({})
+    })
+    return () => { disposed = true }
+  }, [settingsOpen, desktopPreferences.sourceOpeners])
 
   const clearCanvasSelection = useCallback(() => {
     clearCanvasSelectionAction(appStateSetters)
@@ -3048,12 +3052,18 @@ export function App() {
     { id: "toggle-inspector", label: rightSidebarOpen ? "Hide Inspector" : "Show Inspector", group: "View", run: () => setRightSidebarOpen((current) => !current) },
     { id: "save", label: "Save Project", group: "Project", shortcut: "⌘S", run: saveProjectPackage },
     { id: "save-as", label: "Save Project As…", group: "Project", shortcut: "⇧⌘S", run: saveProjectAs },
+    ...(window.rxncanvasDesktop
+      ? (["png", "xlsx", "cdxml"] as const).map((format) => ({
+        id: `export-${format}`, label: `Export ${format.toUpperCase()}`, group: "Project" as const,
+        run: () => void exportReportFormat(format), enabled: !exportBusy,
+      }))
+      : [{ id: "export", label: "Export…", group: "Project" as const, run: openExportPanel }]),
     { id: "open-project", label: "Open Project…", group: "Project", shortcut: "⌘O", run: () => void openProjectPackage() },
     { id: "import", label: "Import Calculation Files", group: "Project", shortcut: "⇧⌘I", run: () => openImportPicker() },
     { id: "settings", label: "Open Settings", group: "Project", run: () => openSettings() },
     { id: "undo", label: "Undo Canvas Edit", group: "Edit", shortcut: "⌘Z", run: undoEdit, enabled: historyPast.length > 0 },
     { id: "redo", label: "Redo Canvas Edit", group: "Edit", shortcut: "⇧⌘Z", run: redoEdit, enabled: historyFuture.length > 0 },
-  ] satisfies WorkbenchCommand[]).filter((command) => activeProject || command.id === "settings"), [activeProject, applyAutoLayout, fitCanvasViewport, historyFuture.length, historyPast.length, leftSidebarOpen, nodes.length, openImagePicker, openSettings, redoEdit, rightSidebarOpen, tableDrawerOpen, undoEdit, saveProjectPackage, saveProjectAs, openProjectPackage, openImportPicker])
+  ] satisfies WorkbenchCommand[]).filter((command) => activeProject || command.id === "settings"), [activeProject, applyAutoLayout, exportBusy, exportReportFormat, fitCanvasViewport, historyFuture.length, historyPast.length, leftSidebarOpen, nodes.length, openExportPanel, openImagePicker, openSettings, redoEdit, rightSidebarOpen, tableDrawerOpen, undoEdit, saveProjectPackage, saveProjectAs, openProjectPackage, openImportPicker])
 
   useEffect(() => {
     if (appModalOpen) setCommandPaletteOpen(false)
@@ -3164,11 +3174,6 @@ export function App() {
           onCloseTab={closeCanvasTab}
         /> : <span className="welcome-window-title">RxnCanvas</span>}
         <div className="window-toolbar-actions" aria-label="Window actions">
-          <button type="button" className={`window-toolbar-button${saving.isDirty(activeProjectId) ? " is-unsaved" : ""}`}
-            aria-label="Save project" title={saving.savingIds.includes(activeProjectId) ? "Saving…" : saving.isDirty(activeProjectId) ? "Save project — unsaved changes (⌘/Ctrl+S)" : "Save project (⌘/Ctrl+S)"}
-            disabled={!activeProject || saving.savingIds.includes(activeProjectId)} onClick={saveProjectPackage}>
-            <Save size={16} />
-          </button>
           <button
             type="button"
             className="window-toolbar-button"
@@ -3177,18 +3182,6 @@ export function App() {
             onClick={() => setAppearancePreference(theme === "dark" ? "light" : "dark")}
           >
             {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
-          <button
-            ref={exportTriggerRef}
-            disabled={!activeProject}
-            type="button"
-            className="window-toolbar-button floating-export-trigger"
-            aria-label="Export"
-            title="Export"
-            aria-pressed={inspectorMode === "export"}
-            onClick={() => setInspectorMode((current) => current === "export" ? "inspector" : "export")}
-          >
-            <Download size={16} />
           </button>
           <button
             type="button"
@@ -3208,6 +3201,7 @@ export function App() {
       {settingsOpen ? (
         <SettingsPanel
           preferences={desktopPreferences}
+          sourceOpenerApps={sourceOpenerApps}
           desktopAvailable={Boolean(window.rxncanvasDesktop?.getPreferences)}
           onAutosaveChange={(enabled) => {
             setDesktopPreferences((current) => ({ ...current, autosaveEnabled: enabled }))
@@ -3226,7 +3220,6 @@ export function App() {
             void window.rxncanvasDesktop?.setPreferences?.({ abbreviateGroups: enabled })
           }}
           onChooseOpener={chooseSourceOpener}
-          onClearOpener={clearSourceOpener}
           onClose={() => setSettingsOpen(false)}
           returnFocusTo={settingsReturnFocusRef.current}
         />
@@ -3311,7 +3304,7 @@ export function App() {
               toolbarRef={toolbarRef}
               style={toolbarStyle}
             />
-            {inspectorMode === "export" ? (
+            {!window.rxncanvasDesktop && inspectorMode === "export" ? (
               <aside className="export-float-panel" aria-label="Export panel" ref={exportPanelRef}>
                 <ExportDock
                   busy={exportBusy}
@@ -3319,6 +3312,16 @@ export function App() {
                   onExportFormat={exportReportFormat}
                 />
               </aside>
+            ) : null}
+            {window.rxncanvasDesktop && (exportBusy || exportStatus.startsWith("Export failed:")) ? (
+              <div className={`export-result-notice${exportBusy ? "" : " is-error"}`} role={exportBusy ? "status" : "alert"}>
+                <span>{exportStatus}</span>
+                {!exportBusy ? (
+                  <button type="button" aria-label="Dismiss export error" title="Dismiss" onClick={() => setExportStatus("")}>
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
             ) : null}
 
             <div className="workbench-view-track" data-view-mode="canvas">

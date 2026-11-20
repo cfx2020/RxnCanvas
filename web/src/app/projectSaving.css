@@ -30,7 +30,6 @@
 }
 .project-save-actions .is-primary { background: #226c86; color: #fff; border-color: #226c86; }
 .theme-dark .project-save-dialog { background: #202629; color: #e5edef; border-color: #465055; }
-.window-toolbar-button.is-unsaved { color: #bc7627; }
 @media (max-width: 430px) {
   .project-save-dialog { padding: 20px; }
   .project-save-actions { justify-content: stretch; }

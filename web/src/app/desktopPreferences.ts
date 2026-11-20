@@ -9,6 +9,12 @@ export type SourceOpenerPreference = {
   label?: string | null
 }
 
+export type SourceOpenerApps = Partial<Record<SourceOpenerProfile, {
+  appPath: string
+  label: string
+  iconDataUrl?: string
+} | null>>
+
 export type DesktopPreferences = {
   schemaVersion: 1
   autosaveEnabled: boolean

@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("rxncanvasDesktop", {
   forgetProject: (payload) => ipcRenderer.invoke("rxncanvas:forget-project", payload),
   openSourceFile: (payload) => ipcRenderer.invoke("rxncanvas:open-source-file", payload),
   getPreferences: () => ipcRenderer.invoke("rxncanvas:get-preferences"),
+  getSourceOpenerApps: () => ipcRenderer.invoke("rxncanvas:get-source-opener-apps"),
   setPreferences: (payload) => ipcRenderer.invoke("rxncanvas:set-preferences", payload),
   chooseExternalApp: (payload) => ipcRenderer.invoke("rxncanvas:choose-external-app", payload),
   readChemicalClipboard: () => ipcRenderer.invoke("rxncanvas:read-chemical-clipboard"),
@@ -69,6 +70,11 @@ contextBridge.exposeInMainWorld("rxncanvasDesktop", {
     const listener = () => callback()
     ipcRenderer.on("rxncanvas:menu-save-project", listener)
     return () => ipcRenderer.removeListener("rxncanvas:menu-save-project", listener)
+  },
+  onMenuExport: (callback) => {
+    const listener = (_event, format) => callback(format)
+    ipcRenderer.on("rxncanvas:menu-export", listener)
+    return () => ipcRenderer.removeListener("rxncanvas:menu-export", listener)
   },
   onOpenProjectContent: (callback) => {
     const listener = (_event, payload) => callback(payload)

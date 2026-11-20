@@ -25,6 +25,7 @@ function desktopApi(overrides: Partial<RxnCanvasDesktopApi> = {}): RxnCanvasDesk
     onMenuImportFiles: vi.fn(() => vi.fn()),
     onMenuOpenProject: vi.fn(() => vi.fn()),
     onMenuSaveProject: vi.fn(() => vi.fn()),
+    onMenuExport: vi.fn(() => vi.fn()),
     onOpenProjectContent: vi.fn(() => vi.fn()),
     ...overrides,
   }

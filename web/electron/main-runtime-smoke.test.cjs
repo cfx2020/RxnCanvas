@@ -26,6 +26,14 @@ async function runSmoke(t, { delayMs, response, rendererHangs = false }) {
     runtimeSmokeTimeoutMs: 45000,
     runtimeStartupRestoreSmoke: false,
     app: { getPath: () => "/tmp", exit: (code) => exits.push(code) },
+    Menu: {
+      getApplicationMenu: () => ({
+        getMenuItemById: () => ({
+          label: "Export",
+          submenu: { items: ["PNG", "XLSX", "CDXML"].map((label) => ({ label })) },
+        }),
+      }),
+    },
     path,
     fs: {
       mkdtemp: async () => "/tmp/runtime-source",

@@ -73,21 +73,27 @@ describe("first launch", () => {
     expect(document.querySelectorAll(".project-rail-item")).toHaveLength(0)
   })
 
-  it("does not import or autosave before a project is created", async () => {
+  it("does not import, export, or autosave before a project is created", async () => {
     vi.useFakeTimers()
     const autosaveProjectPackage = vi.fn()
     const chooseFiles = vi.fn()
     const menuImport = vi.fn()
+    const menuExport = vi.fn()
     Object.defineProperty(window, "rxncanvasDesktop", { configurable: true, value: {
       platform: "darwin", autosaveProjectPackage, chooseFiles,
       onMenuImportFiles: (handler: () => void) => { menuImport.mockImplementation(handler) },
+      onMenuExport: (handler: () => void) => { menuExport.mockImplementation(handler) },
     } })
     try {
       render(<App />)
       expect(screen.getByRole("button", { name: "Import files" })).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Export" })).toBeDisabled()
+      expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument()
       act(() => menuImport())
+      await act(async () => menuExport("png"))
       await act(async () => vi.advanceTimersByTimeAsync(1000))
+      expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
+      fireEvent.keyDown(window, { key: "k", metaKey: true })
+      expect(within(screen.getByRole("dialog", { name: "Command palette" })).queryByRole("button", { name: /Export/ })).not.toBeInTheDocument()
       expect(chooseFiles).not.toHaveBeenCalled()
       expect(autosaveProjectPackage).not.toHaveBeenCalled()
     } finally {
@@ -130,6 +136,9 @@ describe("first launch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create project" }))
     await waitFor(() => expect(createProject).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("heading", { name: "Welcome to RxnCanvas" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Save project" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: "Save project" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    expect(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("button", { name: /Save Project⌘S$/ })).toBeEnabled()
   })
 })

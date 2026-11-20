@@ -127,40 +127,6 @@
   backdrop-filter: blur(30px);
 }
 
-.export-float-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--rxn-space-3);
-}
-
-.export-float-header span {
-  display: block;
-  color: #75899a;
-  font-size: var(--rxn-font-small);
-  font-weight: 850;
-  letter-spacing: 0;
-  text-transform: uppercase;
-}
-
-.export-float-header strong {
-  display: block;
-  margin-top: 5px;
-  color: #1f2f42;
-  font-size: 20px;
-}
-
-.export-float-header button {
-  width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: 14px;
-  background: rgba(228, 240, 244, 0.86);
-  color: #40566b;
-  font-size: var(--rxn-font-display);
-  line-height: 1;
-}
-
 .export-float-panel .export-panel {
   padding: 0;
   border: 0;

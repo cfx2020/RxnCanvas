@@ -4,6 +4,7 @@ import type {
   SourceFile,
 } from "../domain/projectPackages"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
+import type { ReportExportFormat } from "../domain/reportExports"
 import type { StructurePerceptionInput, StructurePerceptionResponse } from "../domain/structurePerception"
 import { saveBrowserProject } from "./browserProjectDocuments"
 import {
@@ -13,6 +14,7 @@ import {
 import { getBrowserEngineStatus } from "./browserEngine"
 import type {
   DesktopPreferences,
+  SourceOpenerApps,
   SourceOpenerProfile,
 } from "./desktopPreferences"
 import type {
@@ -110,6 +112,7 @@ export type RxnCanvasDesktopApi = {
     parserId?: string | null
   }) => Promise<{ ok: boolean; filePath?: string; appPath?: string; profile?: SourceOpenerProfile; canceled?: boolean; error?: string }>
   getPreferences?: () => Promise<{ ok: boolean; preferences?: DesktopPreferences; error?: string }>
+  getSourceOpenerApps?: () => Promise<SourceOpenerApps>
   setPreferences?: (patch: Partial<DesktopPreferences>) => Promise<{ ok: boolean; preferences?: DesktopPreferences; error?: string }>
   chooseExternalApp?: (payload: { profile: SourceOpenerProfile }) => Promise<{
     canceled: boolean
@@ -146,6 +149,7 @@ export type RxnCanvasDesktopApi = {
   onMenuImportFiles: (callback: () => void) => () => void
   onMenuOpenProject: (callback: () => void) => () => void
   onMenuSaveProject: (callback: () => void) => () => void
+  onMenuExport: (callback: (format: ReportExportFormat) => void) => () => void
   onOpenProjectContent: (callback: (payload: ProjectPackageOpenPayload) => void) => () => void
 }
 

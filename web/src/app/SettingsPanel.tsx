@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Atom, Check, ChevronRight, FileText, FlaskConical, Monitor, Moon, Ruler, Sun, Save } from "lucide-react"
-import type { AppearancePreference, DesktopPreferences, EnergyOutputUnitPreference, SourceOpenerProfile } from "./desktopPreferences"
+import { AppWindow, Atom, Check, ChevronRight, FileText, FlaskConical, FolderOpen, Monitor, Moon, Ruler, Sun, Save } from "lucide-react"
+import type { AppearancePreference, DesktopPreferences, EnergyOutputUnitPreference, SourceOpenerApps, SourceOpenerProfile } from "./desktopPreferences"
 import "./settings.css"
 
 const themes = [
@@ -23,15 +23,15 @@ const categories = [
 ] as const
 type Category = typeof categories[number]["id"]
 
-export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange, onAppearanceChange, onEnergyUnitChange, onAbbreviateGroupsChange, onChooseOpener, onClearOpener, onClose, returnFocusTo }: {
+export function SettingsPanel({ preferences, sourceOpenerApps, desktopAvailable, onAutosaveChange, onAppearanceChange, onEnergyUnitChange, onAbbreviateGroupsChange, onChooseOpener, onClose, returnFocusTo }: {
   preferences: DesktopPreferences
+  sourceOpenerApps: SourceOpenerApps
   desktopAvailable: boolean
   onAutosaveChange: (enabled: boolean) => void
   onAppearanceChange: (appearance: AppearancePreference) => void
   onEnergyUnitChange: (unit: EnergyOutputUnitPreference) => void
   onAbbreviateGroupsChange: (enabled: boolean) => void
   onChooseOpener: (profile: SourceOpenerProfile) => void
-  onClearOpener: (profile: SourceOpenerProfile) => void
   onClose: () => void
   returnFocusTo?: HTMLElement | null
 }) {
@@ -70,8 +70,7 @@ export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange,
     setActive(null)
   }
   const profile = active === "gaussian" || active === "text" ? active : null
-  const opener = profile ? preferences.sourceOpeners[profile] : undefined
-
+  const opener = profile ? sourceOpenerApps[profile] : null
 
   return (
     <div className="settings-dismiss" onPointerDown={onClose}>
@@ -127,18 +126,23 @@ export function SettingsPanel({ preferences, desktopAvailable, onAutosaveChange,
               <span>Abbreviate groups</span>{preferences.abbreviateGroups && <Check size={14} />}
             </button>
           )}
-          {active === "saving" && <div className="settings-menu-opener">
+          {active === "saving" && (
             <button className="settings-menu-option" role="switch" aria-checked={preferences.autosaveEnabled}
               disabled={!desktopAvailable} onClick={() => onAutosaveChange(!preferences.autosaveEnabled)}>
               <span>Autosave</span>{preferences.autosaveEnabled && <Check size={14} />}
             </button>
-            <p>{desktopAvailable ? "Automatically save changes after the first Save. Off by default." : "Autosave is available in the desktop app. Use Save to download a complete project."}</p>
-          </div>}
+          )}
           {profile && <div className="settings-menu-opener">
-            <p>Open {profile === "gaussian" ? "Gaussian log files" : "text output files"} with</p>
-            <strong title={opener?.appPath ?? undefined}>{opener?.label ?? opener?.appPath ?? "Automatic"}</strong>
-            <button className="settings-menu-option" disabled={!desktopAvailable} onClick={() => onChooseOpener(profile)}>Choose application…</button>
-            <button className="settings-menu-option" disabled={!desktopAvailable || !opener} onClick={() => onClearOpener(profile)}>Use automatic selection</button>
+            {opener ? <>
+              <span className="settings-opener-application" title={opener.label}>
+                {opener.iconDataUrl ? <img src={opener.iconDataUrl} alt={opener.label} /> : <AppWindow size={20} aria-hidden="true" />}
+                <span>{opener.label}</span>
+              </span>
+              <button className="settings-opener-change" aria-label="Change application" title="Change application"
+                disabled={!desktopAvailable} onClick={() => onChooseOpener(profile)}>
+                <FolderOpen size={16} />
+              </button>
+            </> : <button className="settings-menu-option" disabled={!desktopAvailable} onClick={() => onChooseOpener(profile)}>Choose application</button>}
           </div>}
         </section>}
       </div>

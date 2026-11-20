@@ -26,7 +26,6 @@ export function useProjectSaving(options: {
   const promptResolve = useRef<((choice: SaveChoice) => void) | null>(null)
   const [confirmation, setConfirmation] = useState<{ label: string } | null>(null)
   const [revision, setRevision] = useState(0)
-  const [savingIds, setSavingIds] = useState<string[]>([])
 
   const inputFor = useCallback((id: string) => latest.current.inputs.find((input) => input.project.id === id), [])
   const isDirty = useCallback((id: string) => {
@@ -96,11 +95,9 @@ export function useProjectSaving(options: {
         return false
       } finally {
         pending.current.delete(id)
-        setSavingIds((ids) => ids.filter((item) => item !== id))
       }
     })()
     pending.current.set(id, operation)
-    setSavingIds((ids) => [...ids, id])
     return operation
   }, [inputFor, isDirty])
 
@@ -180,5 +177,5 @@ export function useProjectSaving(options: {
     for (const input of latest.current.inputs) forgetBrowserProject(input.project.id)
   }, [])
 
-  return { save, isDirty, dirtyIds, savingIds, markOpened, forget, guardProjects, cancelClose, confirmation, choose }
+  return { save, isDirty, dirtyIds, markOpened, forget, guardProjects, cancelClose, confirmation, choose }
 }

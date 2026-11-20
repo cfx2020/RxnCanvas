@@ -6,7 +6,6 @@ import type { ReactionBond } from "../domain/structurePerception"
 import { automaticStructure } from "./automaticStructure"
 import { chemicalMimeTypes, withIndigo } from "./indigoService"
 import { preserveCdxmlValences } from "./structureCdxml"
-import type { ExportedReportArtifact } from "./ReportPanels"
 import {
   createAndSaveReportArtifacts,
   saveReportArtifactToDestination,
@@ -24,7 +23,6 @@ export async function exportSelectedReportFormats({
   desktopApi,
   setExportBusy,
   setExportStatus,
-  setExportArtifacts,
   onError = console.error,
 }: {
   exportOptions: ReportExportOptions
@@ -37,7 +35,6 @@ export async function exportSelectedReportFormats({
   desktopApi: RxnCanvasDesktopApi | undefined
   setExportBusy: (busy: boolean) => void
   setExportStatus: (status: string) => void
-  setExportArtifacts: (artifacts: ExportedReportArtifact[]) => void
   onError?: (error: unknown) => void
 }): Promise<boolean> {
   if (exportOptions.formats.length === 0) return true
@@ -52,7 +49,6 @@ export async function exportSelectedReportFormats({
       files,
       rows,
     }, (artifact) => saveReportArtifactToDestination(artifact, desktopApi))
-    setExportArtifacts(result.artifacts)
     setExportStatus(result.status)
     return true
   } catch (error) {

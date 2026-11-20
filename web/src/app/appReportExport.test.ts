@@ -67,20 +67,18 @@ describe("appReportExport", () => {
       desktopApi: undefined,
       setExportBusy,
       setExportStatus: vi.fn(),
-      setExportArtifacts: vi.fn(),
     })
     expect(setExportBusy).not.toHaveBeenCalled()
     expect(createAndSaveReportArtifactsMock).not.toHaveBeenCalled()
   })
 
-  it("updates busy/status/artifacts for a successful export", async () => {
+  it("updates busy and status for a successful export", async () => {
     createAndSaveReportArtifactsMock.mockResolvedValue({
       artifacts: [{ format: "png", destination: "browser-download" }],
       status: "Exported 1 file.",
     })
     const setExportBusy = vi.fn()
     const setExportStatus = vi.fn()
-    const setExportArtifacts = vi.fn()
     await exportSelectedReportFormats({
       exportOptions: { ...defaultReportExportOptions, formats: ["png"] },
       projectLabel: "Project",
@@ -91,11 +89,9 @@ describe("appReportExport", () => {
       desktopApi: undefined,
       setExportBusy,
       setExportStatus,
-      setExportArtifacts,
     })
     expect(setExportBusy).toHaveBeenNthCalledWith(1, true)
     expect(setExportStatus).toHaveBeenCalledWith("Preparing export...")
-    expect(setExportArtifacts).toHaveBeenCalledWith([{ format: "png", destination: "browser-download" }])
     expect(setExportStatus).toHaveBeenCalledWith("Exported 1 file.")
     expect(setExportBusy).toHaveBeenLastCalledWith(false)
     expect(ketcherMocks.createStructService).not.toHaveBeenCalled()
@@ -116,7 +112,6 @@ describe("appReportExport", () => {
       desktopApi: undefined,
       setExportBusy: vi.fn(),
       setExportStatus,
-      setExportArtifacts: vi.fn(),
       onError,
     })
 
@@ -198,7 +193,6 @@ describe("appReportExport", () => {
       desktopApi: undefined,
       setExportBusy: vi.fn(),
       setExportStatus: vi.fn(),
-      setExportArtifacts: vi.fn(),
     })
 
     const context = createAndSaveReportArtifactsMock.mock.calls[0][1]
@@ -242,7 +236,6 @@ describe("appReportExport", () => {
       desktopApi: undefined,
       setExportBusy: vi.fn(),
       setExportStatus: vi.fn(),
-      setExportArtifacts: vi.fn(),
     }
 
     await exportSelectedReportFormats(request)
@@ -272,7 +265,7 @@ describe("appReportExport", () => {
           atoms: [{ element: "N", x: 0, y: 0, z: 0 }], vibrationModes: [mode],
         } }] },
       }] as any,
-      desktopApi: undefined, setExportBusy: vi.fn(), setExportStatus: vi.fn(), setExportArtifacts: vi.fn(),
+      desktopApi: undefined, setExportBusy: vi.fn(), setExportStatus: vi.fn(),
     }
     await exportSelectedReportFormats(request)
     expect(ketcherMocks.automatic.mock.lastCall?.[3]).toBe(mode)

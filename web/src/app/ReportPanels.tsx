@@ -3,7 +3,6 @@ import { FileCode2, FileImage, Table2, X } from "lucide-react"
 import type { FlowEdge, FlowNode } from "../domain/projectPackages"
 import {
   reportExportCapability,
-  type ReportExportArtifact,
   type ReportExportFormat,
 } from "../domain/reportExports"
 import {
@@ -16,10 +15,6 @@ import {
   type EnergyTableMode,
   type EnergyTableRow,
 } from "./energyDisplay"
-
-export type ExportedReportArtifact = ReportExportArtifact & {
-  destination?: string
-}
 
 export function ExportDock({
   busy,

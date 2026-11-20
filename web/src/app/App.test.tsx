@@ -64,6 +64,15 @@ async function renderWorkbench(allProjects = false) {
   return result
 }
 
+function openExportFromCommandPalette(format?: string) {
+  fireEvent.keyDown(window, { key: "k", metaKey: true })
+  const palette = screen.getByRole("dialog", { name: "Command palette" })
+  fireEvent.change(within(palette).getByRole("searchbox", { name: "Search commands" }), {
+    target: { value: "Export" },
+  })
+  fireEvent.click(within(palette).getByRole("button", { name: format ? new RegExp(`Export ${format}$`) : /Export/ }))
+}
+
 function transformScale(transform: string): number {
   const match = transform.match(/scale\(([^)]+)\)/)
   return match ? Number(match[1]) : Number.NaN
@@ -470,7 +479,7 @@ describe("App", () => {
     expect(within(toolbar).queryByRole("button", { name: "Export project" })).not.toBeInTheDocument()
     expect(within(toolbar).queryByRole("button", { name: "Compute" })).not.toBeInTheDocument()
     expect(within(toolbar).queryByRole("button", { name: "More canvas actions" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Workspace actions" })).toBeInTheDocument()
     expect(screen.getByRole("region", { name: "Reaction flow workspace" })).toBeInTheDocument()
     expect(screen.queryByLabelText(/Engine status:/)).not.toBeInTheDocument()
@@ -565,8 +574,7 @@ describe("App", () => {
       expect(activeText).not.toMatch(new RegExp(forbidden, "i"))
     }
 
-    const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
-    fireEvent.click(screen.getByRole("button", { name: "Export" }))
+    openExportFromCommandPalette()
     const exportPanel = screen.getByRole("region", { name: "Export panel" })
     for (const format of ["CSV", "SVG", "PDF", "PPTX", "CDX", "JSON"]) {
       expect(within(exportPanel).queryByRole("checkbox", { name: format })).not.toBeInTheDocument()
@@ -918,6 +926,55 @@ describe("App", () => {
     expect(screen.getByRole("switch", { name: "Abbreviate groups" })).not.toBeChecked()
   })
 
+  it("shows available opener apps and lets users choose or replace them without explanatory text", async () => {
+    const preferences = {
+      schemaVersion: 1 as const, appearance: "system" as const, energyOutputUnit: "kcal/mol" as const,
+      abbreviateGroups: true, autosaveEnabled: true, sourceOpeners: {},
+    }
+    const iconDataUrl = "data:image/png;base64,aWNvbg=="
+    const apps = {
+      gaussian: null as { appPath: string; label: string; iconDataUrl: string } | null,
+      text: { appPath: "/System/Applications/TextEdit.app", label: "TextEdit", iconDataUrl },
+    }
+    const getSourceOpenerApps = vi.fn(async () => ({ ...apps }))
+    const chooseExternalApp = vi.fn(async () => {
+      apps.gaussian = { appPath: "/Applications/gview.app", label: "gview", iconDataUrl }
+      return { canceled: false, preferences: { ...preferences, sourceOpeners: { gaussian: apps.gaussian } } }
+    })
+    const setPreferences = vi.fn(async () => ({ ok: true }))
+    Object.defineProperty(window, "rxncanvasDesktop", { configurable: true, value: {
+      platform: "darwin", getPreferences: async () => ({ ok: true, preferences }),
+      getSourceOpenerApps, chooseExternalApp, setPreferences,
+    } })
+    render(<App />)
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(screen.getByRole("button", { name: "Saving" }))
+    const autosave = screen.getByRole("switch", { name: "Autosave" })
+    await waitFor(() => expect(autosave).toBeChecked())
+    expect(screen.getByRole("region", { name: "Saving" }).textContent).toBe("Autosave")
+    fireEvent.click(autosave)
+    expect(setPreferences).toHaveBeenCalledWith({ autosaveEnabled: false })
+
+    fireEvent.click(screen.getByRole("button", { name: "Gaussian logs" }))
+    fireEvent.click(screen.getByRole("button", { name: "Choose application" }))
+    expect(chooseExternalApp).toHaveBeenCalledWith({ profile: "gaussian" })
+    expect(await screen.findByText("gview")).toBeInTheDocument()
+    expect(screen.getByRole("img", { name: "gview" })).toHaveAttribute("src", iconDataUrl)
+    expect(screen.queryByText("Use automatic selection")).not.toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Gaussian logs" }).textContent).toBe("gview")
+    fireEvent.click(screen.getByRole("button", { name: "Change application" }))
+    expect(chooseExternalApp).toHaveBeenCalledTimes(2)
+
+    fireEvent.click(screen.getByRole("button", { name: "Text outputs" }))
+    expect(screen.getByRole("img", { name: "TextEdit" })).toHaveAttribute("src", iconDataUrl)
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Settings" }), { key: "Escape" })
+    apps.gaussian = null
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(screen.getByRole("button", { name: "Gaussian logs" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choose application" })).toBeInTheDocument())
+    expect(screen.queryByText("gview")).not.toBeInTheDocument()
+  })
+
   it("restores command palette focus and hands it through to settings", async () => {
     await renderWorkbench()
     const settingsTrigger = screen.getByRole("button", { name: "Settings" })
@@ -975,13 +1032,18 @@ describe("App", () => {
     expect(headerText.join(" ")).not.toContain("627.5095")
     expect(headerText.join(" ").toLowerCase()).not.toContain("shermo")
 
-    fireEvent.click(screen.getByRole("button", { name: "Export" }))
+    openExportFromCommandPalette()
     const exportPanel = screen.getByRole("region", { name: "Export panel" })
     expect(within(exportPanel).getByRole("menuitem", { name: "PNG" })).toBeInTheDocument()
     expect(within(exportPanel).getByRole("menuitem", { name: "XLSX" })).toBeInTheDocument()
     expect(within(exportPanel).getByRole("menuitem", { name: "CDXML" })).toBeInTheDocument()
     expect(within(exportPanel).queryByRole("checkbox", { name: "JSON" })).not.toBeInTheDocument()
     expect(within(exportPanel).queryByRole("checkbox", { name: "CSV" })).not.toBeInTheDocument()
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
+    openExportFromCommandPalette()
+    fireEvent.pointerDown(screen.getByLabelText("Graph canvas surface"))
+    expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: fileButtonName("gaussian.log", "Gaussian") }))
     expect(screen.getByRole("region", { name: "Source inspector" })).toBeInTheDocument()
@@ -4106,6 +4168,8 @@ describe("App", () => {
   })
 
   it("uses Electron desktop APIs for native import and report export", async () => {
+    let menuExport!: (format: "png" | "xlsx" | "cdxml") => void
+    const unsubscribeExport = vi.fn()
     const chooseFiles = vi.fn().mockResolvedValue({
       canceled: false,
       files: [{
@@ -4151,10 +4215,14 @@ describe("App", () => {
         onMenuImportFiles: vi.fn(() => vi.fn()),
         onMenuOpenProject: vi.fn(() => vi.fn()),
         onMenuSaveProject: vi.fn(() => vi.fn()),
+        onMenuExport: (handler: typeof menuExport) => {
+          menuExport = handler
+          return unsubscribeExport
+        },
       },
     })
 
-    await renderWorkbench()
+    const view = await renderWorkbench()
 
     await waitFor(() => expect(getEngineStatus).toHaveBeenCalledTimes(1))
 
@@ -4170,19 +4238,14 @@ describe("App", () => {
     expect(await screen.findByRole("button", { name: "Node engine-preview" })).toHaveTextContent("ΔG")
     expect(chooseFiles).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole("button", { name: "Export" }))
-    let exportPanel = screen.getByRole("region", { name: "Export panel" })
-    fireEvent.click(within(exportPanel).getByRole("menuitem", { name: "PNG" }))
+    await act(async () => menuExport("png"))
+    expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
     await waitFor(() => expect(saveReportArtifact).toHaveBeenCalledTimes(1))
 
-    fireEvent.click(screen.getByRole("button", { name: "Export" }))
-    exportPanel = screen.getByRole("region", { name: "Export panel" })
-    fireEvent.click(within(exportPanel).getByRole("menuitem", { name: "XLSX" }))
+    await act(async () => menuExport("xlsx"))
     await waitFor(() => expect(saveReportArtifact).toHaveBeenCalledTimes(2))
 
-    fireEvent.click(screen.getByRole("button", { name: "Export" }))
-    exportPanel = screen.getByRole("region", { name: "Export panel" })
-    fireEvent.click(within(exportPanel).getByRole("menuitem", { name: "CDXML" }))
+    await act(async () => menuExport("cdxml"))
     await waitFor(() => expect(saveReportArtifact).toHaveBeenCalledTimes(3))
     expect(saveReportArtifact.mock.calls.map((call) => call[0].defaultName)).toEqual([
       "diels-alder-study.png",
@@ -4190,15 +4253,23 @@ describe("App", () => {
       "diels-alder-study.cdxml",
     ])
     expect(saveReportArtifact.mock.calls[2][0].content).toContain("engine-preview")
+    unsubscribeExport.mockClear()
+    view.unmount()
+    expect(unsubscribeExport).toHaveBeenCalledOnce()
   })
 
   it("shows CDXML generation failures without opening the save dialog and allows retrying another format", async () => {
+    let menuExport!: (format: "png" | "xlsx" | "cdxml") => void
     const saveReportArtifact = vi.fn().mockResolvedValue({ canceled: false, filePath: "/tmp/report.png" })
     Object.defineProperty(window, "rxncanvasDesktop", {
       configurable: true,
       value: {
         platform: "darwin",
         saveReportArtifact,
+        onMenuExport: (handler: typeof menuExport) => {
+          menuExport = handler
+          return vi.fn()
+        },
         getEngineStatus: vi.fn().mockResolvedValue({
           ok: true,
           data: { status: "ready", engineVersion: "test", capabilities: [] },
@@ -4228,18 +4299,18 @@ describe("App", () => {
         fireEvent.change(projectInput, { target: { files: [projectArchiveFile(content)] } })
       })
 
-      fireEvent.click(screen.getByRole("button", { name: "Export" }))
-      fireEvent.click(screen.getByRole("menuitem", { name: "CDXML" }))
+      await act(async () => menuExport("cdxml"))
 
       const failure = await screen.findByRole("alert")
       expect(failure).toHaveTextContent("Export failed: CDXML preflight failed:")
       expect(failure).not.toHaveClass("visually-hidden")
       expect(failure).toBeVisible()
-      expect(screen.getByRole("region", { name: "Export panel" })).toBeVisible()
+      expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
       expect(saveReportArtifact).not.toHaveBeenCalled()
 
-      fireEvent.click(screen.getByRole("menuitem", { name: "PNG" }))
+      await act(async () => menuExport("png"))
       await waitFor(() => expect(saveReportArtifact).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
       expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
     } finally {
       consoleError.mockRestore()
@@ -4378,10 +4449,7 @@ describe("App", () => {
 
     await renderWorkbench()
 
-    const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
-    fireEvent.click(screen.getByRole("button", { name: "Export" }))
-    const exportPanel = screen.getByRole("region", { name: "Export panel" })
-    fireEvent.click(within(exportPanel).getByRole("menuitem", { name: "PNG" }))
+    openExportFromCommandPalette("PNG")
 
     await waitFor(() => expect(saveReportArtifact).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
