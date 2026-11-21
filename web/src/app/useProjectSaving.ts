@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { parseProjectPackage } from "../domain/projectPackages"
+import { parseProjectPackage, type SourceFile } from "../domain/projectPackages"
 import { autosaveProjectPackageToRuntime, saveProjectPackageToRuntime, type ProjectPackageSaveResult } from "./appRuntimeEffects"
 import { forgetBrowserProject } from "./browserProjectDocuments"
 import { projectDocumentState, sameProjectDocumentState, sourceFilesWithSavedMetadata, type ProjectDocumentState } from "./projectDocumentState"
@@ -13,7 +13,7 @@ export function useProjectSaving(options: {
   inputs: ProjectSaveInput[]
   autosaveEnabled: boolean
   imports: Map<string, number>
-  onSaved: (input: ProjectSaveInput, result: ProjectPackageSaveResult) => void
+  onSaved: (input: ProjectSaveInput, result: ProjectPackageSaveResult, savedFiles: SourceFile[] | null) => void
   onValidation: (projectId: string, validation: ProjectValidationPayload | null) => void
 }) {
   const latest = useRef(options)
@@ -80,7 +80,7 @@ export function useProjectSaving(options: {
         const persistedInput = saved ? { ...input, files: sourceFilesWithSavedMetadata(input.files, saved.files, input.files) } : input
         savedStates.current.set(id, projectDocumentState(persistedInput))
         destinations.current.set(id, result.filePath ?? destinations.current.get(id) ?? null)
-        latest.current.onSaved(input, result)
+        latest.current.onSaved(input, result, saved?.files ?? null)
         setRevision((value) => value + 1)
         return true
       } catch (error) {

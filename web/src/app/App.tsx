@@ -587,17 +587,16 @@ export function App() {
     inputs: documentInputs,
     autosaveEnabled: desktopPreferences.autosaveEnabled,
     imports: autosaveImportDepthRef.current,
-    onSaved: (input, result) => {
+    onSaved: (input, result, savedFiles) => {
       rememberProjectDirectory(input.project.id, result.projectDirectory)
-      const saved = result.content ? parseProjectPackage(result.content) : null
-      if (!saved) return
+      if (!savedFiles) return
       if (activeProjectIdRef.current === input.project.id) {
-        setFiles((current) => sourceFilesWithSavedMetadata(current, saved.files, input.files))
+        setFiles((current) => sourceFilesWithSavedMetadata(current, savedFiles, input.files))
       } else {
         setProjectWorkspaces((current) => {
           const workspace = current[input.project.id]
           if (!workspace) return current
-          return { ...current, [input.project.id]: { ...workspace, files: sourceFilesWithSavedMetadata(workspace.files, saved.files, input.files) } }
+          return { ...current, [input.project.id]: { ...workspace, files: sourceFilesWithSavedMetadata(workspace.files, savedFiles, input.files) } }
         })
       }
     },

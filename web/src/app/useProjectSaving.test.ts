@@ -52,6 +52,22 @@ describe("project saving", () => {
     expect(saveProjectPackage).toHaveBeenCalledTimes(1)
   })
 
+  it("provides saved source metadata to the completion handler", async () => {
+    const original = input()
+    original.files = [{ id: "source", name: "source.log", kind: "Gaussian", size: 20, status: "staged", preview: "original" }]
+    saveProjectPackage.mockImplementationOnce(async (payload) => {
+      const saved = JSON.parse(payload.content)
+      saved.files[0].storedPath = "sources/source.log"
+      saved.files[0].checksum = `sha256:${"a".repeat(64)}`
+      return { canceled: false, filePath: "/Study.rxncanvas", content: JSON.stringify(saved) }
+    })
+    const hook = harness([original])
+    await act(() => hook.result.current.save("study"))
+    expect(hook.onSaved).toHaveBeenCalledWith(original, expect.objectContaining({ filePath: "/Study.rxncanvas" }), [
+      expect.objectContaining({ id: "source", storedPath: "sources/source.log", checksum: `sha256:${"a".repeat(64)}` }),
+    ])
+  })
+
   it("autosaves only after a destination exists and stops when disabled", async () => {
     const hook = harness([input()], true)
     await act(() => vi.advanceTimersByTimeAsync(1500))

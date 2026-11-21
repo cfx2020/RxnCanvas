@@ -58,7 +58,24 @@ Ni-fxc 原始归档 94,904,012 B，154 个来源共 398,117,893 B，状态 JSON 
 
 相关回归在 `web/electron/project-archive.test.cjs`、`project-documents.test.cjs`、`project-store.test.cjs` 及 `web/scripts/perf-project-storage.test.cjs`。开发测试与桌面 smoke 命令见 [工作台验证](desktop-rebuild-verification.md)。
 
-## 本轮验证
+## 保存回执与状态数据
+
+保存完成后，`useProjectSaving` 解析返回的项目内容，并将已解析的来源元数据交给 `App`；`App` 不再重复解析整份项目。保存期间的后续编辑仍按提交快照核对，迟到回执仍先检查项目生命周期，再回填到原项目。
+
+同一 Ni-fxc 数据在本机 Node/Vite SSR 下，各做 5 次同步采样，比较调用两次 `parseProjectPackage` 与调用一次并共用结果的模型，中位数如下：
+
+| 保存回执解析模型 | 两次解析 | 共用一次解析 |
+|---|---:|---:|
+| 原规模，154 个来源 | 82.8 ms | 42.0 ms |
+| 双倍来源，308 个来源 | 169.8 ms | 93.1 ms |
+
+模块初始化与显式 GC 不计入计时。模型不包含归档、IPC、元数据合并、脏状态计算、React 更新或画布绘制，不能据此推导端到端保存时间或应用总内存下降。双倍样本只复制来源登记数据，不增加图谱节点或原始文件字节。本机脚本与完整报告分别为 `/tmp/rxncanvas-large-project-20261121/profile-project-state.mjs` 和 `project-state-profile.json`，可用 `node --expose-gc /tmp/rxncanvas-large-project-20261121/profile-project-state.mjs` 重跑；脚本固定使用本机 Ni-fxc 路径，未加入仓库。
+
+该样本的 154 个来源摘要坐标预览均与其唯一候选预览相同，单份序列化对象合计 4,957,149 B，约占状态 JSON 的 47%。这只是后续去重的测量依据，本轮没有修改项目格式、候选对应关系或科学数据，也没有引入数据库；不能将本样本的唯一候选关系推广到多候选文件。
+
+保存回执改动通过 132 项工作台与保存相关回归、TypeScript/Vite/bundle budget 构建及独立审查。Ego Lite 验证覆盖真实 Gaussian 夹具导入、保存下载、重开和再次编辑保存，并核对归档内原始来源字节；1440 × 900 与 390 × 844 下检查恢复后的画布。本轮未重新打包或替换已安装应用。
+
+## 归档复用验证
 
 - 532 项 Vitest、28 项脚本测试、105 项 Electron 回归通过；Electron 自带 Node 下 61 项存储与基准定向测试通过。
 - TypeScript/Vite/bundle budget、`desktop:smoke` 与本文 frontmatter 校验通过。没有为存储改动启动额外浏览器或替换已安装应用。
