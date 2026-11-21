@@ -106,6 +106,7 @@ async function saveProjectDirectory(projectPath, content, options = {}) {
 
 async function saveProjectDirectoryUnlocked(projectDirectory, content, options = {}) {
   const projectPackage = parseProjectPackageContent(content)
+  const files = projectPackage.files.map(slimSourceFileForPersistence)
   let previousFiles = []
   try {
     const statePath = await resolveProjectStatePath(projectDirectory)
@@ -120,7 +121,6 @@ async function saveProjectDirectoryUnlocked(projectDirectory, content, options =
   await fs.mkdir(path.join(projectDirectory, sourcesDirectory), { recursive: true })
   await fs.mkdir(path.join(projectDirectory, exportsDirectory), { recursive: true })
 
-  const files = Array.isArray(projectPackage.files) ? projectPackage.files : []
   const persistedFiles = []
   const usedStoredPaths = new Set()
   for (const [index, file] of files.entries()) {
@@ -130,7 +130,7 @@ async function saveProjectDirectoryUnlocked(projectDirectory, content, options =
     }))
   }
 
-  const savedPackage = slimProjectPackageForPersistence({
+  const savedPackage = stripSessionSourcePaths({
     ...projectPackage,
     files: persistedFiles,
   })
@@ -784,15 +784,34 @@ function slimSourceFileForPersistence(file) {
 
 function slimParseForPersistence(parse) {
   if (!parse || typeof parse !== "object") return parse
+  const preview = parse.coordinatePreview
+  const candidates = Array.isArray(parse.candidates) ? parse.candidates : []
+  const isReference = preview && typeof preview === "object" && Object.hasOwn(preview, "candidateIndex")
+  if (isReference) {
+    const index = preview.candidateIndex
+    const target = candidates[index]?.coordinatePreview
+    if (Array.isArray(preview) || Object.keys(preview).length !== 1
+      || !Number.isSafeInteger(index) || index < 0 || index >= candidates.length
+      || !target || typeof target !== "object" || Array.isArray(target)
+      || Object.hasOwn(target, "candidateIndex") || !Number.isFinite(target.atomCount)) {
+      throw new Error("Invalid coordinate preview candidate reference")
+    }
+  }
+  const slimmedCandidates = candidates.map((candidate) => ({
+    ...candidate,
+    coordinatePreview: slimCoordinatePreviewForPersistence(candidate?.coordinatePreview),
+  }))
+  let coordinatePreview = isReference ? preview : slimCoordinatePreviewForPersistence(preview)
+  if (!isReference && coordinatePreview && typeof coordinatePreview === "object"
+    && !Array.isArray(coordinatePreview) && Number.isFinite(coordinatePreview.atomCount)) {
+    const serializedPreview = JSON.stringify(coordinatePreview)
+    const candidateIndex = slimmedCandidates.findIndex((candidate) => JSON.stringify(candidate.coordinatePreview) === serializedPreview)
+    if (candidateIndex >= 0) coordinatePreview = { candidateIndex }
+  }
   return {
     ...parse,
-    coordinatePreview: slimCoordinatePreviewForPersistence(parse.coordinatePreview),
-    candidates: Array.isArray(parse.candidates)
-      ? parse.candidates.map((candidate) => ({
-          ...candidate,
-          coordinatePreview: slimCoordinatePreviewForPersistence(candidate?.coordinatePreview),
-        }))
-      : [],
+    coordinatePreview,
+    candidates: slimmedCandidates,
   }
 }
 

@@ -2,6 +2,7 @@ import {
   buildProjectPackage,
   parseProjectPackage,
   safeProjectFileStem,
+  stringifyProjectPackage,
   type ProjectSummary,
   type ProjectEnergySettings,
   type RxnCanvasProjectCanvas,
@@ -81,7 +82,7 @@ export function serializeProjectPackage(
   )
   return {
     defaultName: projectPackageDefaultName(input.project.label, runtime),
-    content: `${JSON.stringify(projectPackage)}\n`,
+    content: `${stringifyProjectPackage(projectPackage)}\n`,
   }
 }
 

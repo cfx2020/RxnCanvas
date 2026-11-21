@@ -864,6 +864,116 @@ test("source file disk metadata returns the current size and checksum", async (t
   })
 })
 
+test("project persistence replaces an identical summary with a second-candidate reference", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-preview-reference-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const preview = {
+    atomCount: 1,
+    has3d: true,
+    elements: ["H"],
+    atoms: [{ element: "H", x: 1, y: 0, z: 0 }],
+    vibrationModes: [0, 1].map((modeIndex) => ({
+      modeIndex,
+      frequencyCm1: modeIndex + 10,
+      displacements: [{ atomIndex: 0, dx: 0.1, dy: 0, dz: 0 }],
+    })),
+    previewKind: "text",
+  }
+  const file = {
+    id: "source", name: "source.log", kind: "Gaussian", status: "staged", size: 0, preview: "",
+    parse: {
+      coordinatePreview: preview,
+      candidates: [
+        { candidateId: "duplicate", objectIndex: 7, coordinatePreview: { ...preview, atoms: [{ element: "H", x: 0, y: 0, z: 0 }] } },
+        { candidateId: "duplicate", objectIndex: 11, coordinatePreview: preview },
+      ],
+    },
+  }
+  for (const target of [path.join(root, "project.json"), path.join(root, "workspace")]) {
+    const saved = JSON.parse((await saveProjectContent(target, projectContent(file))).content)
+    assert.deepEqual(saved.files[0].parse.coordinatePreview, { candidateIndex: 1 })
+    assert.deepEqual(saved.files[0].parse.candidates[1].coordinatePreview, {
+      ...preview,
+      vibrationModes: [preview.vibrationModes[0], { ...preview.vibrationModes[1], displacements: [] }],
+    })
+    assert.equal(saved.files[0].parse.candidates[0].coordinatePreview.atoms[0].x, 0)
+  }
+  assert.equal(file.parse.coordinatePreview.vibrationModes[1].displacements.length, 1)
+})
+
+test("project persistence retains null and independent coordinate summaries", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-preview-independent-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const preview = { atomCount: 1, has3d: true, elements: ["H"], atoms: [{ element: "H", x: 0, y: 0, z: 0 }] }
+  const independent = { ...preview, atoms: [{ element: "H", x: 2, y: 0, z: 0 }] }
+  const files = [null, independent].map((coordinatePreview, index) => ({
+    id: `source-${index}`, name: `source-${index}.log`, status: "staged", preview: "",
+    parse: { coordinatePreview, candidates: [{ candidateId: "candidate", coordinatePreview: preview }] },
+  }))
+  const saved = JSON.parse((await saveProjectContent(path.join(root, "project.json"), projectContentForFiles(files))).content)
+  assert.equal(saved.files[0].parse.coordinatePreview, null)
+  assert.deepEqual(saved.files[1].parse.coordinatePreview, independent)
+  assert.deepEqual(saved.files.map((file) => file.parse.candidates[0].coordinatePreview), [preview, preview])
+})
+
+test("project persistence preserves an existing coordinate reference across repeated saves", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-preview-idempotent-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const target = path.join(root, "project.json")
+  const preview = { atomCount: 1, has3d: true, elements: ["H"], atoms: [{ element: "H", x: 0, y: 0, z: 0 }] }
+  const file = {
+    id: "source", name: "source.log", status: "staged", preview: "",
+    parse: { coordinatePreview: { candidateIndex: 0 }, candidates: [{ coordinatePreview: preview }] },
+  }
+  const first = await saveProjectContent(target, projectContent(file))
+  const second = await saveProjectContent(target, first.content)
+  assert.equal(second.content, first.content)
+  assert.deepEqual(JSON.parse(second.content).files[0].parse.coordinatePreview, { candidateIndex: 0 })
+  assert.deepEqual(JSON.parse(second.content).files[0].parse.candidates[0].coordinatePreview, preview)
+})
+
+test("invalid coordinate references reject saves without replacing saved state", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-preview-invalid-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const sourcePath = path.join(root, "original.log")
+  const editedSourcePath = path.join(root, "edited.log")
+  fs.writeFileSync(sourcePath, "saved source", "utf8")
+  fs.writeFileSync(editedSourcePath, "edited source", "utf8")
+  const preview = { atomCount: 1, has3d: true, elements: ["H"], atoms: [{ element: "H", x: 0, y: 0, z: 0 }] }
+  const cases = [
+    [{ candidateIndex: -1 }, preview],
+    [{ candidateIndex: 0.5 }, preview],
+    [{ candidateIndex: 1 }, preview],
+    [{ candidateIndex: Number.MAX_SAFE_INTEGER + 1 }, preview],
+    [{ candidateIndex: "0" }, preview],
+    [{ candidateIndex: null }, preview],
+    [{ candidateIndex: 0, atomCount: 1 }, preview],
+    [{ candidateIndex: 0 }, null],
+    [{ candidateIndex: 0 }, { candidateIndex: 0 }],
+    [{ candidateIndex: 0 }, []],
+    [{ candidateIndex: 0 }, { atomCount: "1" }],
+    [{ candidateIndex: 0 }, { atomCount: Infinity }],
+  ]
+  for (const target of [path.join(root, "project.json"), path.join(root, "workspace")]) {
+    const original = await saveProjectContent(target, projectContent({
+      id: "saved-source", name: "original.log", status: "parsed", preview: "", sourcePath,
+    }))
+    const savedSource = JSON.parse(original.content).files[0]
+    for (const [coordinatePreview, candidatePreview] of cases) {
+      const file = {
+        id: "source", name: "source.log", status: "staged", preview: "",
+        parse: { coordinatePreview, candidates: [{ coordinatePreview: candidatePreview }] },
+      }
+      const invalid = projectContentForFiles([{ ...savedSource, sourcePath: editedSourcePath }, file])
+      await assert.rejects(saveProjectContent(target, invalid), /Invalid coordinate preview candidate reference/)
+      assert.equal(await readProjectContent(target), original.content)
+      if (original.projectDirectory) {
+        assert.equal(fs.readFileSync(path.join(original.projectDirectory, savedSource.storedPath), "utf8"), "saved source")
+      }
+    }
+  }
+})
+
 function rematerialize(projectDirectory, sourcePath, storedPath) {
   return materializeImportSourceFile(projectDirectory, {
     id: path.basename(sourcePath),

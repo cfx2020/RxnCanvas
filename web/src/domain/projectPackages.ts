@@ -277,6 +277,23 @@ export function normalizeSourceFileForPersistence(file: SourceFile): SourceFile 
   return normalizeProjectFile(file, 0)
 }
 
+export function stringifyProjectPackage(projectPackage: RxnCanvasProjectPackage): string {
+  return JSON.stringify({
+    ...projectPackage,
+    files: projectPackage.files.map((file) => {
+      const parse = file.parse
+      if (!parse?.coordinatePreview) return file
+      const summary = JSON.stringify(parse.coordinatePreview)
+      const candidateIndex = parse.candidates.findIndex((candidate) =>
+        candidate.coordinatePreview !== null && JSON.stringify(candidate.coordinatePreview) === summary)
+      return candidateIndex < 0 ? file : {
+        ...file,
+        parse: { ...parse, coordinatePreview: { candidateIndex } },
+      }
+    }),
+  })
+}
+
 export function parseProjectPackage(content: string): RxnCanvasProjectPackage | null {
   try {
     const value = JSON.parse(content) as Record<string, unknown>
@@ -737,14 +754,30 @@ function normalizeSourceParseResult(value: unknown, compactVibrations: boolean):
   const parse = value as SourceParseResult
   const payloadWarnings = Array.isArray(parse.warnings) ? parse.warnings : []
   const warnings = [...payloadWarnings]
+  let summary = value.coordinatePreview
+  let summaryCandidateIndex: number | undefined
+  if (isObject(summary) && "candidateIndex" in summary) {
+    const index = summary.candidateIndex
+    if (Object.keys(summary).length !== 1 || typeof index !== "number" || !Number.isSafeInteger(index)
+      || index < 0 || !Array.isArray(parse.candidates) || index >= parse.candidates.length) {
+      throw new Error("Invalid coordinate preview reference")
+    }
+    summary = parse.candidates[index]?.coordinatePreview
+    if (!isObject(summary) || "candidateIndex" in summary || finiteNumberOrUndefined(summary.atomCount) === undefined) {
+      throw new Error("Invalid coordinate preview reference target")
+    }
+    summaryCandidateIndex = index
+  }
   const candidates = Array.isArray(parse.candidates)
     ? parse.candidates.map((candidate) => normalizeParseCandidate(candidate, warnings, compactVibrations))
     : []
+  // Validate both roles so persisted references retain the existing warning semantics.
+  const coordinatePreview = normalizeCoordinatePreview(summary as CoordinatePreview | null | undefined, warnings, compactVibrations)
   return {
     ...parse,
     warnings,
     candidates,
-    coordinatePreview: normalizeCoordinatePreview(parse.coordinatePreview, warnings, compactVibrations),
+    coordinatePreview: summaryCandidateIndex === undefined ? coordinatePreview : candidates[summaryCandidateIndex].coordinatePreview,
   }
 }
 

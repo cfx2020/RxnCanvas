@@ -1,4 +1,4 @@
-import { parseProjectPackage } from "../domain/projectPackages"
+import { parseProjectPackage, stringifyProjectPackage } from "../domain/projectPackages"
 import { downloadData } from "./browserDownloads"
 
 const maxExpandedBytes = 512 * 1024 * 1024
@@ -30,7 +30,7 @@ export async function browserProjectArchive(content: string): Promise<{ bytes: U
     const { sourcePath: _sourcePath, ...persisted } = file
     return { ...persisted, storedPath, size: original.size }
   }))
-  const savedContent = `${JSON.stringify(project)}\n`
+  const savedContent = `${stringifyProjectPackage(project)}\n`
   entries[".rxncanvas/project.json"] = strToU8(savedContent)
   entries[".rxncanvas/manifest.json"] = strToU8(JSON.stringify({ schemaVersion: 1, projectId: project.project.id, files: project.files.map(({ id, name, storedPath, size, checksum }) => ({ id, name, path: storedPath, size, checksum })) }))
   const bytes = await new Promise<Uint8Array>((resolve, reject) => zip(entries, { level: 6 }, (error, data) => error ? reject(error) : resolve(data)))
@@ -71,7 +71,7 @@ export async function openBrowserProjectArchive(file: File): Promise<string> {
     sources.set(source.id, new Blob([new Uint8Array(data).buffer]))
   }
   sourceBlobs.set(project.project.id, sources)
-  return JSON.stringify(project)
+  return stringifyProjectPackage(project)
 }
 
 export async function saveBrowserProject(content: string, defaultName: string) {

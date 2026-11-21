@@ -142,18 +142,14 @@ function verifyVibrationPayloadSlimming() {
       },
     }],
   })
-  const previews = [
-    slimmed.files?.[0]?.parse?.coordinatePreview,
-    slimmed.files?.[0]?.parse?.candidates?.[0]?.coordinatePreview,
-  ]
-  for (const slimmedPreview of previews) {
-    const modes = slimmedPreview?.vibrationModes ?? []
-    if (JSON.stringify(modes[0]?.displacements) !== JSON.stringify(firstDisplacements)) {
-      throw new Error("RxnCanvas project persistence did not retain the first vibration mode")
-    }
-    if (!Array.isArray(modes[1]?.displacements) || modes[1].displacements.length !== 0) {
-      throw new Error("RxnCanvas project persistence retained non-primary vibration displacements")
-    }
+  const parse = slimmed.files[0].parse
+  assert.deepEqual(parse.coordinatePreview, { candidateIndex: 0 })
+  const modes = parse.candidates[0].coordinatePreview.vibrationModes
+  if (JSON.stringify(modes[0]?.displacements) !== JSON.stringify(firstDisplacements)) {
+    throw new Error("RxnCanvas project persistence did not retain the first vibration mode")
+  }
+  if (!Array.isArray(modes[1]?.displacements) || modes[1].displacements.length !== 0) {
+    throw new Error("RxnCanvas project persistence retained non-primary vibration displacements")
   }
 }
 
