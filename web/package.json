@@ -30,7 +30,8 @@
     "perf:e2e": "npm run build && node scripts/perf-e2e.cjs",
     "perf:engine": "node scripts/perf-engine.cjs",
     "perf:desktop": "node scripts/perf-desktop.cjs",
-    "test": "vitest run && node --test scripts/check-bundle-budgets.test.cjs scripts/browser-engine.test.cjs scripts/perf-e2e.test.cjs scripts/perf-trace.test.cjs scripts/generate-release-notes.test.cjs"
+    "perf:storage": "node scripts/perf-project-storage.cjs",
+    "test": "vitest run && node --test scripts/check-bundle-budgets.test.cjs scripts/browser-engine.test.cjs scripts/perf-e2e.test.cjs scripts/perf-trace.test.cjs scripts/generate-release-notes.test.cjs scripts/perf-project-storage.test.cjs"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
@@ -120,7 +121,6 @@
     }
   },
   "dependencies": {
-    "archiver": "7.0.1",
     "fflate": "0.8.3",
     "yauzl": "3.4.0"
   }

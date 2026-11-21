@@ -834,9 +834,9 @@ test("project source hashes use a shared bounded fingerprint cache with safe inv
     assert.equal(streamCount(storedSourcePath) - before, 1)
   })
 
-  await t.test("the LRU evicts the least recently used entry after 256 files", async () => {
+  await t.test("projects exceeding 256 sources keep unchanged hashes between saves", async () => {
     const paths = []
-    for (let index = 0; index < 257; index += 1) {
+    for (let index = 0; index < 320; index += 1) {
       const storedPath = `sources/cache-${index}.log`
       const sourcePath = path.join(projectDirectory, storedPath)
       fs.writeFileSync(sourcePath, String(index), "utf8")
@@ -844,13 +844,11 @@ test("project source hashes use a shared bounded fingerprint cache with safe inv
       await rematerialize(projectDirectory, sourcePath, storedPath)
     }
 
-    const lastBefore = streamCount(paths[256].sourcePath)
-    await rematerialize(projectDirectory, paths[256].sourcePath, paths[256].storedPath)
-    assert.equal(streamCount(paths[256].sourcePath), lastBefore)
-
-    const firstBefore = streamCount(paths[0].sourcePath)
-    await rematerialize(projectDirectory, paths[0].sourcePath, paths[0].storedPath)
-    assert.equal(streamCount(paths[0].sourcePath), firstBefore + 1)
+    const before = streamedFiles.length
+    for (const { sourcePath, storedPath } of paths) {
+      await rematerialize(projectDirectory, sourcePath, storedPath)
+    }
+    assert.equal(streamedFiles.length, before)
   })
 })
 

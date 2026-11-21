@@ -2,9 +2,11 @@ const crypto = require("node:crypto")
 const fsSync = require("node:fs")
 const fs = require("node:fs/promises")
 const path = require("node:path")
+const { Transform } = require("node:stream")
 const { pipeline } = require("node:stream/promises")
-const archiver = require("archiver")
+const { crc32 } = require("node:zlib")
 const yauzl = require("yauzl")
+const { archiveSourceEntries, fileFingerprint, verifiedArchiveFingerprint, writeWorkspaceArchive } = require("./project-archive.cjs")
 
 const projectDirectoryExtension = ".rxncanvas"
 const projectMetadataDirectory = ".rxncanvas"
@@ -23,7 +25,7 @@ const maxArchiveEntries = 20_000
 const unixFileTypeMask = 0o170000
 const unixRegularFileType = 0o100000
 const unixDirectoryType = 0o040000
-const maxFileHashCacheEntries = 256
+const maxFileHashCacheEntries = maxArchiveEntries
 const maxFileHashAttempts = 3
 const rejectedSourceParseWarningCodes = new Set([
   "unsupported_format",
@@ -247,7 +249,7 @@ async function exportProjectWorkspaceArchive(projectDirectory, targetArchivePath
     }
 
     const archivePath = normalizeProjectArchivePath(targetArchivePath)
-    await writeProjectWorkspaceArchiveAtomically(workspaceDirectory, archivePath)
+    await writeProjectWorkspaceArchiveAtomically(workspaceDirectory, archivePath, options.archive)
     return {
       canceled: false,
       filePath: archivePath,
@@ -256,8 +258,9 @@ async function exportProjectWorkspaceArchive(projectDirectory, targetArchivePath
   })
 }
 
-async function importProjectWorkspaceArchive(sourceArchivePath, targetProjectDirectory) {
+async function importProjectWorkspaceArchive(sourceArchivePath, targetProjectDirectory, options = {}) {
   const archivePath = path.resolve(sourceArchivePath)
+  const fingerprint = await fileFingerprint(archivePath)
   const archiveStats = await fs.stat(archivePath)
   if (!archiveStats.isFile()) throw new Error(`RxnCanvas project archive is not a file: ${archivePath}`)
   if (archiveStats.size > maxProjectArchiveBytes) {
@@ -270,12 +273,14 @@ async function importProjectWorkspaceArchive(sourceArchivePath, targetProjectDir
   await fs.mkdir(temporaryDirectory, { recursive: true })
 
   try {
-    await extractProjectWorkspaceArchive(archivePath, temporaryDirectory)
+    const entries = await extractProjectWorkspaceArchive(archivePath, temporaryDirectory)
+    if (await fileFingerprint(archivePath) !== fingerprint) throw new Error("The project archive changed while opening. Try opening it again.")
 
     const statePath = await resolveProjectStatePath(temporaryDirectory)
     await readUtf8FileWithLimit(statePath, maxProjectStateBytes, "RxnCanvas imported project state")
     await fs.mkdir(path.dirname(projectDirectory), { recursive: true })
     await fs.rename(temporaryDirectory, projectDirectory)
+    if (options.archive) Object.assign(options.archive, { path: archivePath, entries, fingerprint })
     return {
       filePath: archivePath,
       projectDirectory,
@@ -294,6 +299,7 @@ async function extractProjectWorkspaceArchive(archivePath, destinationDirectory)
     validateEntrySizes: true,
   })
   const extractedPaths = new Set()
+  const sources = new Map()
   let entryCount = 0
   let expandedBytes = 0
 
@@ -320,8 +326,20 @@ async function extractProjectWorkspaceArchive(archivePath, destinationDirectory)
     await fs.mkdir(path.dirname(targetPath), { recursive: true })
     const readStream = await zipFile.openReadStreamPromise(entry)
     const writeStream = fsSync.createWriteStream(targetPath, { flags: "wx", mode: 0o600 })
-    await pipeline(readStream, writeStream)
+    let crc = 0
+    const meter = new Transform({
+      transform(chunk, _encoding, callback) {
+        crc = crc32(chunk, crc)
+        callback(null, chunk)
+      },
+    })
+    await pipeline(readStream, meter, writeStream)
+    if (crc !== entry.crc32) throw new Error(`RxnCanvas project archive has a CRC mismatch: ${entry.fileName}`)
+    if (entry.fileName.startsWith("sources/")) {
+      sources.set(entry.fileName, { entry, fingerprint: await fileFingerprint(targetPath) })
+    }
   }
+  return sources
 }
 
 function assertSupportedArchiveEntryType(entry, directory) {
@@ -876,13 +894,13 @@ async function readExportArtifactRecords(projectDirectory) {
   }
 }
 
-async function writeProjectWorkspaceArchiveAtomically(projectDirectory, archivePath) {
+async function writeProjectWorkspaceArchiveAtomically(projectDirectory, archivePath, archive) {
   return withArchiveDestinationLock(archivePath, () => (
-    writeProjectWorkspaceArchiveAtomicallyUnlocked(projectDirectory, archivePath)
+    writeProjectWorkspaceArchiveAtomicallyUnlocked(projectDirectory, archivePath, archive)
   ))
 }
 
-async function writeProjectWorkspaceArchiveAtomicallyUnlocked(projectDirectory, archivePath) {
+async function writeProjectWorkspaceArchiveAtomicallyUnlocked(projectDirectory, archivePath, archive) {
   const targetDirectory = path.dirname(archivePath)
   const temporaryPath = path.join(
     targetDirectory,
@@ -890,51 +908,28 @@ async function writeProjectWorkspaceArchiveAtomicallyUnlocked(projectDirectory, 
   )
   await fs.mkdir(targetDirectory, { recursive: true })
   try {
-    await writeProjectWorkspaceArchive(projectDirectory, temporaryPath, [archivePath])
+    const project = parseProjectPackageContent(await fs.readFile(await resolveProjectStatePath(projectDirectory), "utf8"))
+    const sources = new Map(project.files.filter((file) => file.storedPath).map((file) => [file.storedPath, file]))
+    const { fingerprints, checksum } = await writeWorkspaceArchive(projectDirectory, temporaryPath, new Set([temporaryPath, archivePath]), sources, archive)
+    const entries = new Map()
+    if (archive) {
+      for (const [name, entry] of await archiveSourceEntries(temporaryPath)) {
+        entries.set(name, { entry, fingerprint: fingerprints.get(name) })
+      }
+    }
     await fs.rename(temporaryPath, archivePath)
+    if (archive) {
+      try {
+        // Only bind entry offsets to the exact bytes we wrote, including after external in-place edits.
+        const fingerprint = await verifiedArchiveFingerprint(archivePath, checksum)
+        if (fingerprint) Object.assign(archive, { path: archivePath, entries, fingerprint })
+        else archive.path = null
+      }
+      catch { archive.path = null }
+    }
   } finally {
     await fs.rm(temporaryPath, { force: true })
   }
-}
-
-async function writeProjectWorkspaceArchive(projectDirectory, archivePath, additionalExcludedPaths = []) {
-  const excludedPathKeys = new Set([archivePath, ...additionalExcludedPaths].map((filePath) => path.resolve(filePath)))
-  const project = parseProjectPackageContent(await fs.readFile(await resolveProjectStatePath(projectDirectory), "utf8"))
-  const sourcePaths = new Set(project.files.map((file) => file.storedPath).filter(Boolean))
-  return new Promise((resolve, reject) => {
-    const output = fsSync.createWriteStream(archivePath)
-    const archive = archiver("zip", { zlib: { level: 6 } })
-    let settled = false
-    const succeed = () => {
-      if (settled) return
-      settled = true
-      resolve()
-    }
-    const fail = (error) => {
-      if (settled) return
-      settled = true
-      archive.abort()
-      if (output.closed) {
-        reject(error)
-        return
-      }
-      output.once("close", () => reject(error))
-      output.destroy()
-    }
-
-    output.on("close", succeed)
-    output.on("error", fail)
-    archive.on("warning", fail)
-    archive.on("error", fail)
-    archive.pipe(output)
-    archive.directory(projectDirectory, false, (entry) => {
-      const absolutePath = path.resolve(projectDirectory, entry.name)
-      if (excludedPathKeys.has(absolutePath)) return false
-      if (entry.name.startsWith("sources/") && entry.type !== "directory" && !sourcePaths.has(entry.name)) return false
-      return entry
-    })
-    archive.finalize().catch(fail)
-  })
 }
 
 function safeSourceFileName(file, index) {

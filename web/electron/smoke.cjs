@@ -1,7 +1,7 @@
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const archiver = require("archiver")
+const { strToU8, zipSync } = require("fflate")
 const assert = require("node:assert/strict")
 const { getEngineStatus, runEngineRequest, shutdownEngineWorkers } = require("./engine-bridge.cjs")
 const {
@@ -543,7 +543,10 @@ async function verifyProjectDirectoryStore() {
     }
 
     const symlinkArchivePath = path.join(tempDir, "symlink-escape.rxncanvas.zip")
-    await writeSymlinkArchive(symlinkArchivePath, projectContent)
+    fs.writeFileSync(symlinkArchivePath, zipSync({
+      [projectStateFile.split(path.sep).join("/")]: strToU8(projectContent),
+      "sources/escape.log": [strToU8("../../outside-project.log"), { os: 3, attrs: 0o120777 << 16 }],
+    }))
     const symlinkImportPath = path.join(tempDir, "Symlink Escape")
     const escapedFilePath = path.join(tempDir, "outside-project.log")
     let symlinkArchiveRejected = false
@@ -561,28 +564,6 @@ async function verifyProjectDirectoryStore() {
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true })
   }
-}
-
-function writeSymlinkArchive(archivePath, projectContent) {
-  return new Promise((resolve, reject) => {
-    const output = fs.createWriteStream(archivePath)
-    const archive = archiver("zip")
-    let settled = false
-    const finish = (error) => {
-      if (settled) return
-      settled = true
-      if (error) reject(error)
-      else resolve()
-    }
-    output.on("close", () => finish())
-    output.on("error", finish)
-    archive.on("warning", finish)
-    archive.on("error", finish)
-    archive.pipe(output)
-    archive.append(projectContent, { name: projectStateFile })
-    archive.symlink("sources/escape.log", "../../outside-project.log")
-    archive.finalize().catch(finish)
-  })
 }
 
 async function verifyEngineProjectCommands() {

@@ -33,7 +33,7 @@ class ProjectDocuments {
     try {
       const saved = await saveProjectContent(projectDirectory, content)
       if (this.disposed) throw new Error("The project window is closed.")
-      const session = { projectDirectory, filePath: null }
+      const session = { projectDirectory, filePath: null, archive: {} }
       this.sessions.set(project.id, session)
       return { ...saved, filePath: null }
     } catch (error) {
@@ -50,7 +50,7 @@ class ProjectDocuments {
     for (const session of this.sessions.values()) {
       if (documentPathKey(session.filePath) === key) {
         if (session.closing) throw new Error("That project is closing.")
-        return { ...session, content: await readProjectContent(session.projectDirectory), alreadyOpen: true }
+        return { projectDirectory: session.projectDirectory, filePath: session.filePath, content: await readProjectContent(session.projectDirectory), alreadyOpen: true }
       }
     }
     const opening = this.openDocument(documentPath)
@@ -63,7 +63,8 @@ class ProjectDocuments {
     await fs.mkdir(this.root, { recursive: true })
     const projectDirectory = path.join(this.root, `project-${crypto.randomUUID()}`)
     try {
-      await importProjectWorkspaceArchive(documentPath, projectDirectory)
+      const archive = {}
+      await importProjectWorkspaceArchive(documentPath, projectDirectory, { archive })
       let content = await readProjectContent(projectDirectory)
       const value = JSON.parse(content)
       if (value?.packageKind !== "rxncanvas-project" || !value.project?.id) throw new Error("Invalid RxnCanvas project.")
@@ -82,7 +83,7 @@ class ProjectDocuments {
       content = JSON.stringify(value)
       await saveProjectContent(projectDirectory, content)
       if (this.disposed) throw new Error("The project window is closed.")
-      this.sessions.set(value.project.id, { projectDirectory, filePath: documentPath })
+      this.sessions.set(value.project.id, { projectDirectory, filePath: documentPath, archive })
       return { content, projectDirectory, filePath: documentPath }
     } catch (error) {
       await fs.rm(projectDirectory, { recursive: true, force: true })
@@ -117,7 +118,7 @@ class ProjectDocuments {
       }
       this.targets.set(key, projectId)
       try {
-        await exportProjectWorkspaceArchive(session.projectDirectory, filePath, { content, requireSources: true })
+        await exportProjectWorkspaceArchive(session.projectDirectory, filePath, { content, requireSources: true, archive: session.archive })
         const savedContent = await readProjectContent(session.projectDirectory)
         session.filePath = filePath
         return { canceled: false, filePath, projectDirectory: session.projectDirectory, content: savedContent }
