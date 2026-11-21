@@ -94,6 +94,21 @@ Ni-fxc 原始归档 94,904,012 B，154 个来源共 398,117,893 B，状态 JSON 
 
 本机脚本为 `/tmp/rxncanvas-large-project-20261121/profile-preview-dedup.mjs`，运行 `node --expose-gc <脚本> baseline` 或 `candidate`；完整报告是同目录的 `preview-baseline-benchmark.json`、`preview-candidate-benchmark.json` 与 `preview-archive-verification.json`。脚本固定本机输入路径；baseline 必须在基线代码运行。临时证据可能随系统清理。
 
+## 无变化保存回执
+
+`sourceFilesWithSavedMetadata` 仍先按提交内容核对当前来源，防止迟到回执覆盖保存期间的编辑。确认来源未改后，先比较实际会回填的大小、预览文本、路径、校验值和有效 `parseChecksum`；这些字段都未变时直接保留当前来源，不再为这个判断规范化和编码回执中的整份解析结果。原有内容键和规范化等价判断保留，没有新增解析缓存或改变项目格式。
+
+以 `1eeb159` 为基线，同一 Ni-fxc 紧凑状态在 Node/Vite SSR 下各采样 9 次，取中位数：
+
+| 回执处理模型 | 154 来源基线 | 优化后 | 308 来源基线 | 优化后 |
+|---|---:|---:|---:|---:|
+| 来源元数据未变 | 21.97 ms | 0.26 ms | 41.93 ms | 0.40 ms |
+| 所有来源路径变化（对照） | 40.78 ms | 38.79 ms | 77.04 ms | 72.12 ms |
+
+模型包含 `useProjectSaving` 和 `App` 两次元数据合并及相应脏状态检查；提交内容键已缓存，回执是新解析的对象。回执解析、模块初始化、显式 GC、ZIP、I/O、IPC、React 与画布不计时。无变化回执减少了这一模型中约 10.3 MB / 20.4 MB 的额外保留堆，不能推导整个应用内存或端到端保存时间。首次脏状态计算仍需遍历完整解析数据；路径真正变化时仍按原流程处理，不能声称这些场景获得同等收益。双倍样本只复制来源登记，不增加图谱节点或源文件字节。
+
+脚本为 `/tmp/rxncanvas-large-project-20261121/profile-dirty-state.mjs`，运行 `node --expose-gc <脚本> baseline` 或 `candidate`；基线必须在对应代码运行。报告是同目录的 `dirty-baseline-benchmark.json` 与 `dirty-candidate-benchmark.json`。原始归档只读且 SHA-256 前后相同。
+
 ## 归档复用验证
 
 - 532 项 Vitest、28 项脚本测试、105 项 Electron 回归通过；Electron 自带 Node 下 61 项存储与基准定向测试通过。

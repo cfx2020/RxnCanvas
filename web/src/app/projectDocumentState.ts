@@ -68,7 +68,9 @@ export function sourceFilesWithSavedMetadata(files: SourceFile[], savedFiles: So
     const previous = submitted.get(file.id)
     if (!next || !previous || sourceDocumentKey(file) !== sourceDocumentKey(previous)) return file
     if (file.storedPath === next.storedPath && file.sourcePath === next.sourcePath
-      && sourceDocumentKey(file) === sourceDocumentKey(next)) return file
+      && ((file.size === next.size && file.preview === next.preview && file.checksum === next.checksum
+        && file.parseChecksum === (file.parseChecksum ?? next.parseChecksum))
+        || sourceDocumentKey(file) === sourceDocumentKey(next))) return file
     changed = true
     return {
       ...file,
