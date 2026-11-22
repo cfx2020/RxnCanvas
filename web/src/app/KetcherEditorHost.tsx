@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { Scale } from "ketcher-core"
 import type { Ketcher, StructServiceOptions } from "ketcher-core"
 import { Editor } from "ketcher-react"
 import { StandaloneStructServiceProvider } from "ketcher-standalone"
@@ -32,6 +33,7 @@ type KetcherEditorHostProps = {
 
 export function KetcherEditorHost({ initialStructure, onReady, onError }: KetcherEditorHostProps) {
   const initializedKetcher = useRef<Ketcher | null>(null)
+  const [readyKetcher, setReadyKetcher] = useState<Ketcher | null>(null)
   const structServiceProvider = useMemo(() => {
     const provider = new StandaloneStructServiceProvider()
     return {
@@ -71,6 +73,45 @@ export function KetcherEditorHost({ initialStructure, onReady, onError }: Ketche
     }
   }, [onError])
 
+  useEffect(() => {
+    if (!readyKetcher) return
+    const editor = readyKetcher.editor
+    const render = editor.render
+    const clientArea = render.clientArea
+    let width = clientArea.clientWidth
+    let height = clientArea.clientHeight
+    let frame: number | null = null
+    const observer = new ResizeObserver(() => {
+      const nextWidth = clientArea.clientWidth
+      const nextHeight = clientArea.clientHeight
+      if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return
+      width = nextWidth
+      height = nextHeight
+      if (frame !== null) return
+      frame = window.requestAnimationFrame(() => {
+        frame = null
+        if (!clientArea.clientWidth || !clientArea.clientHeight) return
+        render.resizeViewBox()
+        const struct = editor.struct()
+        if (struct.isBlank()) return
+        editor.zoomAccordingContent(struct)
+        // centerStruct() moves atoms and would change saved coordinates.
+        const bounds = struct.getCoordBoundingBox()
+        const center = Scale.modelToCanvas(bounds.min.add(bounds.max).scaled(0.5), render.options)
+        render.setViewBox((viewBox) => ({
+          ...viewBox,
+          minX: center.x - viewBox.width / 2,
+          minY: center.y - viewBox.height / 2,
+        }))
+      })
+    })
+    observer.observe(clientArea)
+    return () => {
+      observer.disconnect()
+      if (frame !== null) window.cancelAnimationFrame(frame)
+    }
+  }, [readyKetcher])
+
   if (!stylesReady) return <div className="molecule-editor-status">Loading Ketcher editor…</div>
 
   return (
@@ -93,6 +134,7 @@ export function KetcherEditorHost({ initialStructure, onReady, onError }: Ketche
             onError("Ketcher loaded, but the initial structure could not be opened.")
             onReady(ketcher)
           })
+          .finally(() => setReadyKetcher(ketcher))
       }}
     />
   )
