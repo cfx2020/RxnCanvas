@@ -1,0 +1,14 @@
+diff --git a/packages/ketcher-standalone/rollup.config.js b/packages/ketcher-standalone/rollup.config.js
+--- a/packages/ketcher-standalone/rollup.config.js
++++ b/packages/ketcher-standalone/rollup.config.js
+@@ -62,9 +62,9 @@ const baseConfig = {
+   },
+   external: ['ketcher-core', /@babel\/runtime/],
+   plugins: [
++    commonjs(),
+     nodePolyfills(),
+     resolve({ extensions }),
+-    commonjs(),
+     typescript(),
+     babel({
+       extensions,

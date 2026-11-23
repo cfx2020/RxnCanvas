@@ -58,6 +58,7 @@ export default defineConfig(({ mode }) => {
       environment: "jsdom",
       exclude: [
         "**/node_modules/**",
+        "**/.indigo-build/**",
         "**/dist/**",
         "**/e2e/**",
         "**/electron/**/*.test.cjs",

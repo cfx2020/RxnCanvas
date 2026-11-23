@@ -1,0 +1,59 @@
+diff --git a/core/indigo-core/layout/src/molecule_layout_graph_assign.cpp b/core/indigo-core/layout/src/molecule_layout_graph_assign.cpp
+index c97ff20..b633ef0 100644
+--- a/core/indigo-core/layout/src/molecule_layout_graph_assign.cpp
++++ b/core/indigo-core/layout/src/molecule_layout_graph_assign.cpp
+@@ -1092,7 +1092,7 @@ void MoleculeLayoutGraph::_buildOutline(void)
+             if (min_dist < 10000.f)
+             {
+                 if (min_dist > EPSILON)
+-                    _outline->push(v);
++                    _outline->push(inter);
+ 
+                 const Edge& edge = getEdge(int_edge);
+                 const Vec2f& cur_v3 = getPos(edge.beg);
+diff --git a/core/indigo-core/layout/src/molecule_layout_graph_geom.cpp b/core/indigo-core/layout/src/molecule_layout_graph_geom.cpp
+index 68b35bb..419d431 100644
+--- a/core/indigo-core/layout/src/molecule_layout_graph_geom.cpp
++++ b/core/indigo-core/layout/src/molecule_layout_graph_geom.cpp
+@@ -16,6 +16,8 @@
+  * limitations under the License.
+  ***************************************************************************/
+ 
++#include <cmath>
++
+ #include "layout/metalayout.h"
+ #include "layout/molecule_layout_graph.h"
+ 
+@@ -375,17 +377,27 @@ bool MoleculeLayoutGraph::_isVertexOnSomeEdge(int vert_idx) const
+ // Translate edge by delta orthogonally
+ void MoleculeLayoutGraph::_shiftEdge(int edge_idx, float delta)
+ {
+-    float norm;
+     const Edge& edge = getEdge(edge_idx);
+     Vec2f& pos1 = getPos(edge.beg);
+     Vec2f& pos2 = getPos(edge.end);
+ 
+-    norm = Vec2f::dist(pos1, pos2);
++    const float norm = Vec2f::dist(pos1, pos2);
++    if (!(norm > 0.f) || !std::isfinite(norm))
++        throw Error("_shiftEdge: invalid edge length");
++
++    const Vec2f a(delta * (pos2.y - pos1.y) / norm, delta * (pos1.x - pos2.x) / norm);
++    Vec2f shifted1 = pos1;
++    Vec2f shifted2 = pos2;
++    shifted1.add(a);
++    shifted2.add(a);
+ 
+-    Vec2f a(delta * (pos2.y - pos1.y) / norm, delta * (pos1.x - pos2.x) / norm);
++    if (!std::isfinite(shifted1.x) || !std::isfinite(shifted1.y) || !std::isfinite(shifted2.x) || !std::isfinite(shifted2.y))
++        throw Error("_shiftEdge: non-finite shifted coordinates");
++    if (shifted1.x == pos1.x && shifted1.y == pos1.y && shifted2.x == pos2.x && shifted2.y == pos2.y)
++        throw Error("_shiftEdge: shift did not move the edge");
+ 
+-    pos1.add(a);
+-    pos2.add(a);
++    pos1 = shifted1;
++    pos2 = shifted2;
+ }
+ 
+ // Calculate angle v1vv2 such the edge (v,v1) is on the right and (v,v2) is on the left

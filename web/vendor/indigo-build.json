@@ -1,0 +1,17 @@
+{
+  "indigoRevision": "cef4a114566e1c0d1d9909768954c3d73f656319",
+  "indigoPackageVersion": "1.43.0-2",
+  "ketcherRevision": "c9ec64c2151ef36b2b10863e6a243b87cd1b7d12",
+  "sdkRevision": "a7c808831a666cc903fedb906c171a718cd97341",
+  "sdkVersion": "3.1.60",
+  "patchSha256": "481decc46a05d2e6613b80f18e2d015c2a2d581724a9c7ebe3e51f204d92e1bf",
+  "regressionSha256": "7529a0cc0685d30840f9c593d2465bd630be45a6682eb9e3756191378749b2e4",
+  "ketcherPatchSha256": "64e5d67ff5340dd31b04d5c990bc9976fb2c5326e76c2a56a5cef85097d0eb86",
+  "indigoPackageSha256": "4ed2b881f8627b61fb1f46db84b58fbffc3b44bcb6ec7f2c5189aa0a2d09584c",
+  "standalonePackageSha256": "3cbbf94eab85cfd4926c381e73b59d847f0564329eb9364d8b64cb78c0887883",
+  "assets": {
+    "main.js": "32e92233e55d41faca39d4eb7cd341ecc24ae13e83e22f6847c74a8a476792e3",
+    "binaryWasm/indigo-ketcher-1.43.0-2.wasm": "778d7a517dccc4567ff978b8b7d468a92609e0e38d27b725c63c331f6049d53c",
+    "binaryWasmNoRender/indigo-ketcher-norender-1.43.0-2.wasm": "3d2f4ab4aa4c7788738b140fb03a74a8cd27bf4a8f37e17a9736bc2bdde48290"
+  }
+}
