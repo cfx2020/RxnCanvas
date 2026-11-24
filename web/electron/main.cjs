@@ -78,7 +78,7 @@ const closeReadyWindows = new WeakSet()
 const closeRequestSentWindows = new WeakSet()
 
 function createMainWindow() {
-  projectDocuments = new ProjectDocuments(path.join(app.getPath("temp"), `rxncanvas-documents-${process.pid}-${crypto.randomUUID()}`))
+  projectDocuments = new ProjectDocuments(path.join(userDataDirectory(), "document-workspaces", `rxncanvas-documents-${process.pid}-${crypto.randomUUID()}`))
   const window = new BrowserWindow({
     width: 1440,
     height: 940,
