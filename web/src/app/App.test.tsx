@@ -1260,17 +1260,31 @@ describe("App", () => {
     expect(screen.queryByText("No local files")).not.toBeInTheDocument()
   })
 
-  it("renames a canvas tab in place", async () => {
+  it("marks edited canvas tabs until Cmd+S saves the project", async () => {
+    const saveProjectPackage = vi.fn().mockResolvedValue({ canceled: false, filePath: "/Study.rxncanvas" })
+    installDesktopImportRuntime({ saveProjectPackage })
     await renderWorkbench()
+    expect(screen.queryByRole("img", { name: /Unsaved changes in/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
 
     const tabList = screen.getByRole("tablist", { name: "Project canvases" })
+    expect(within(tabList).getByRole("img", { name: "Unsaved changes in Diels-Alder Study 1" })).toBeInTheDocument()
+    expect(within(tabList).queryByRole("img", { name: "Unsaved changes in Diels-Alder Study" })).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: "s", metaKey: true })
+    await waitFor(() => expect(saveProjectPackage).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(within(tabList).queryByRole("img")).not.toBeInTheDocument())
     fireEvent.doubleClick(within(tabList).getByRole("tab", { name: "Diels-Alder Study 1" }))
     const input = screen.getByRole("textbox", { name: "Rename canvas Diels-Alder Study 1" })
     fireEvent.change(input, { target: { value: "Alternative route" } })
     fireEvent.blur(input)
 
     expect(within(tabList).getByRole("tab", { name: "Alternative route" })).toHaveAttribute("aria-selected", "true")
+    expect(within(tabList).getByRole("img", { name: "Unsaved changes in Alternative route" })).toBeInTheDocument()
+    fireEvent.click(within(tabList).getByRole("tab", { name: "Diels-Alder Study" }))
+    expect(within(tabList).getByRole("img", { name: "Unsaved changes in Alternative route" })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: "s", metaKey: true })
+    await waitFor(() => expect(saveProjectPackage).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(within(tabList).queryByRole("img")).not.toBeInTheDocument())
   })
 
   it("pastes copied nodes with project-wide unique ids across canvases", async () => {

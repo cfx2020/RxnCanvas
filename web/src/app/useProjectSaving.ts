@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { parseProjectPackage, type SourceFile } from "../domain/projectPackages"
 import { autosaveProjectPackageToRuntime, saveProjectPackageToRuntime, type ProjectPackageSaveResult } from "./appRuntimeEffects"
 import { forgetStorageSession } from "./projectStorage"
-import { projectDocumentState, sameProjectDocumentState, sourceFilesWithSavedMetadata, type ProjectDocumentState } from "./projectDocumentState"
+import { projectDocumentState, sameProjectDocumentState, sourceFilesWithSavedMetadata, unsavedCanvasIds, type ProjectDocumentState } from "./projectDocumentState"
 import type { ProjectPackageSerializationInput, ProjectValidationPayload } from "./projectPackageWorkflow"
 
 export type ProjectSaveInput = ProjectPackageSerializationInput & { lifecycleGeneration: number }
@@ -164,7 +164,14 @@ export function useProjectSaving(options: {
     resolve?.(choice)
   }, [])
 
-  const dirtyIds = options.inputs.filter((input) => isDirty(input.project.id)).map((input) => input.project.id)
+  const dirtyIds: string[] = []
+  const dirtyCanvasIds = new Map<string, string[]>()
+  for (const input of options.inputs) {
+    const current = projectDocumentState(input)
+    const saved = savedStates.current.get(input.project.id)
+    if (!sameProjectDocumentState(current, saved)) dirtyIds.push(input.project.id)
+    dirtyCanvasIds.set(input.project.id, unsavedCanvasIds(current, saved))
+  }
 
   useEffect(() => {
     if (!options.autosaveEnabled || !window.rxncanvasDesktop?.autosaveProjectPackage) return
@@ -199,5 +206,5 @@ export function useProjectSaving(options: {
     for (const input of latest.current.inputs) forgetStorageSession(input.project.id)
   }, [])
 
-  return { save, isDirty, dirtyIds, markOpened, forget, guardProjects, cancelClose, confirmation, choose }
+  return { save, isDirty, dirtyCanvasIds, markOpened, forget, guardProjects, cancelClose, confirmation, choose }
 }

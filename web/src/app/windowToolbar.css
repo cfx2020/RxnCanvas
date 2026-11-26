@@ -189,6 +189,25 @@
   font-weight: var(--rxn-weight-strong);
 }
 
+.canvas-tab-unsaved {
+  position: absolute;
+  right: 33px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+}
+
+.canvas-tab-shell.is-dirty .canvas-tab {
+  padding-right: 47px;
+}
+
+.canvas-tab-shell.is-dirty .canvas-tab-input {
+  width: calc(100% - 49px);
+  margin-right: 43px;
+}
+
 .canvas-tab-add {
   display: grid;
   flex: 0 0 30px;

@@ -46,10 +46,12 @@ describe("project saving", () => {
   it("starts unsaved, leaves autosave off, and makes ordinary Save the baseline", async () => {
     const hook = harness()
     expect(hook.result.current.isDirty("study")).toBe(true)
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1"])
     await act(() => vi.advanceTimersByTimeAsync(2000))
     expect(autosaveProjectPackage).not.toHaveBeenCalled()
     await act(() => hook.result.current.save("study"))
     expect(hook.result.current.isDirty("study")).toBe(false)
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual([])
     expect(saveProjectPackage).toHaveBeenCalledTimes(1)
   })
 
@@ -81,14 +83,44 @@ describe("project saving", () => {
     const job = deferred<any>()
     saveProjectPackage.mockImplementationOnce(() => job.promise)
     const original = input()
+    original.canvases.push({ ...original.canvases[0], id: "canvas-2", label: "Other path" })
     const hook = harness([original])
     let saving!: Promise<boolean>
     act(() => { saving = hook.result.current.save("study") })
-    hook.rerender({ items: [input("study", "Changed while saving")], automatic: false })
+    const edited = structuredClone(original)
+    edited.canvases[1].label = "Changed while saving"
+    hook.rerender({ items: [edited], automatic: false })
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1", "canvas-2"])
     await act(async () => { job.resolve({ canceled: false, filePath: "/Study.rxncanvas" }); await saving })
     expect(hook.result.current.isDirty("study")).toBe(true)
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-2"])
     hook.rerender({ items: [original], automatic: false })
     expect(hook.result.current.isDirty("study")).toBe(false)
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual([])
+  })
+
+  it("tracks each canvas against the saved document and keeps its marker after canceled or failed saves", async () => {
+    const original = input()
+    original.canvases.push({ ...original.canvases[0], id: "canvas-2", label: "Other path" })
+    const hook = harness([original])
+    act(() => hook.result.current.markOpened(original, "/Study.rxncanvas"))
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual([])
+    const edited = structuredClone(original)
+    edited.canvases[0].annotations = [{ id: "text", type: "text", text: "Edited", position: { x: 20, y: 30 } }]
+    edited.activeCanvasId = "canvas-2"
+    edited.canvases[1].viewport = { x: 100, y: 50, zoom: 2 }
+    hook.rerender({ items: [edited], automatic: false })
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1"])
+    saveProjectPackage.mockResolvedValueOnce({ canceled: true })
+    await act(() => hook.result.current.save("study"))
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1"])
+    saveProjectPackage.mockRejectedValueOnce(new Error("disk full"))
+    await act(() => hook.result.current.save("study"))
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1"])
+    await act(() => hook.result.current.save("study"))
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual([])
+    hook.rerender({ items: [{ ...edited, energySettings: { baselineNodeId: null, energySource: "gas" } }], automatic: false })
+    expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1", "canvas-2"])
   })
 
   it("detects content edits across the document and recognizes an equivalent reopened baseline", () => {

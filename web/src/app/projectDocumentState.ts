@@ -21,21 +21,34 @@ export function projectDocumentState(input: ProjectPackageSerializationInput) {
 }
 
 export type ProjectDocumentState = ReturnType<typeof projectDocumentState>
+type CanvasDocumentState = ProjectDocumentState["canvases"][number]
 
 export function sameProjectDocumentState(current: ProjectDocumentState, saved: ProjectDocumentState | undefined): boolean {
   return saved !== undefined
-    && current.project.id === saved.project.id
+    && sameSharedDocumentState(current, saved)
+    && current.canvases.length === saved.canvases.length
+    && current.canvases.every((canvas, index) => sameCanvasDocumentState(canvas, saved.canvases[index]))
+}
+
+export function unsavedCanvasIds(current: ProjectDocumentState, saved: ProjectDocumentState | undefined): string[] {
+  if (!saved || !sameSharedDocumentState(current, saved)) return current.canvases.map((canvas) => canvas.id)
+  const savedCanvases = new Map(saved.canvases.map((canvas) => [canvas.id, canvas]))
+  return current.canvases.filter((canvas) => !sameCanvasDocumentState(canvas, savedCanvases.get(canvas.id))).map((canvas) => canvas.id)
+}
+
+function sameSharedDocumentState(current: ProjectDocumentState, saved: ProjectDocumentState): boolean {
+  return current.project.id === saved.project.id
     && current.project.label === saved.project.label
     && current.energySettings === saved.energySettings
     && current.files.length === saved.files.length
     && current.files.every((file, index) => file === saved.files[index])
-    && current.canvases.length === saved.canvases.length
-    && current.canvases.every((canvas, index) => {
-      const previous = saved.canvases[index]
-      return canvas.id === previous.id && canvas.label === previous.label
-        && canvas.nodes === previous.nodes && canvas.edges === previous.edges
-        && canvas.barriers === previous.barriers && canvas.annotations === previous.annotations
-    })
+}
+
+function sameCanvasDocumentState(current: CanvasDocumentState, saved: CanvasDocumentState | undefined): boolean {
+  return saved !== undefined
+    && current.id === saved.id && current.label === saved.label
+    && current.nodes === saved.nodes && current.edges === saved.edges
+    && current.barriers === saved.barriers && current.annotations === saved.annotations
 }
 
 const emptyAnnotations: never[] = []
