@@ -1,0 +1,16 @@
+const assert = require("node:assert/strict")
+const fs = require("node:fs/promises")
+const path = require("node:path")
+const os = require("node:os")
+const test = require("node:test")
+const { localWorkspace } = require("./local-workspace.cjs")
+
+test("workspace checks the real location behind a symlink before opening a database", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "rxncanvas-local-test-"))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const cloud = path.join(root, "OneDrive - Test")
+  await fs.mkdir(cloud)
+  await fs.symlink(cloud, path.join(root, "application-data"), "junction")
+  assert.throws(() => localWorkspace(path.join(root, "application-data", "sessions")), /outside synchronized folders/)
+  assert.equal(localWorkspace(path.join(root, "local")), await fs.realpath(path.join(root, "local")))
+})

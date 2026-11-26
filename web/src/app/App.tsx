@@ -1,8 +1,10 @@
 import { useProjectSaving, type ProjectSaveInput } from "./useProjectSaving"
 import { sourceFilesWithSavedMetadata } from "./projectDocumentState"
-import { openBrowserProjectArchive, rememberBrowserProjectSource } from "./browserProjectDocuments"
+import { openBrowserProjectArchive } from "./browserProjectDocuments"
+import { createStoredProject, stageStoredSource, loadSourceDetails, loadProjectImage, auditStoredProject } from "./projectStorage"
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog"
 import { ProjectWelcome } from "./ProjectWelcome"
+import { ProjectValidationNotice } from "./ProjectValidationNotice"
 import { useCanvasPreview } from "./useCanvasPreview"
 import {
   useCallback,
@@ -140,7 +142,6 @@ import { type DesktopEngineStatus } from "./desktopRuntime"
 import { Molecule2DEditorDialog } from "./Molecule2DEditorDialog"
 import {
   projectPackageRestoreTransitionFromContent,
-  serializeProjectPackage,
   type ProjectPackageRestoreTransition,
   type ProjectValidationPayload,
 } from "./projectPackageWorkflow"
@@ -160,11 +161,7 @@ import {
 import { WorkbenchToolbar } from "./WorkbenchToolbar"
 import { CommandPalette, type WorkbenchCommand } from "./CommandPalette"
 import { loadWorkbenchLayoutPreference, saveWorkbenchLayoutPreference } from "./workbenchLayoutPreferences"
-import {
-  projectWorkspaceWithRefreshedSourceFiles,
-  refreshProjectSourceFiles,
-  sourceFileGroupIds,
-} from "./sourceFileRefresh"
+import { sourceFileGroupIds } from "./fileDisplay"
 import {
   clampToolbarPlacement,
   defaultFloatingToolbarPlacement,
@@ -438,6 +435,9 @@ export function App() {
   const [keyboardEdgeSourceId, setKeyboardEdgeSourceId] = useState<string | null>(null)
   const [exportBusy, setExportBusy] = useState(false)
   const [exportStatus, setExportStatus] = useState("")
+  const exportFailure = useMemo<ProjectValidationPayload | null>(() => exportStatus.startsWith("Export failed:")
+    ? { title: "Could not export report", valid: false, summary: {}, issues: [{ severity: "error", code: "export_failed", message: exportStatus }] }
+    : null, [exportStatus])
   const [energyDisplayOptions, setEnergyDisplayOptions] = useState<EnergyDisplayOptions>(() => initialEnergyDisplayOptions())
   const [engineStatus, setEngineStatus] = useState<DesktopEngineStatus | null>(null)
   const [engineStartupAttempt, setEngineStartupAttempt] = useState(0)
@@ -464,6 +464,50 @@ export function App() {
   const [toolbarPlacement, setToolbarPlacement] = useState<ToolbarPlacement>(() => initialToolbarPlacement())
   const [toolbarMetrics, setToolbarMetrics] = useState<ToolbarMetrics | null>(null)
   const [startupRestorePending, setStartupRestorePending] = useState(() => Boolean(window.rxncanvasDesktop?.getStartupProjectContent))
+
+  useEffect(() => {
+    if (!activeProjectId) return
+    let canceled = false
+    void auditStoredProject(activeProjectId, () => canceled).then(issues => {
+      if (!canceled && issues.length) setProjectValidation(current => ({ valid: false, summary: {}, issues: [...(current?.issues ?? []).filter(issue => issue.code !== "embedded_file_damaged"), ...issues] }))
+    }).catch(error => {
+      if (!canceled) setProjectValidation({ valid: false, summary: {}, issues: [{ severity: "error", code: "project_audit_failed", message: error.message }] })
+    })
+    return () => { canceled = true }
+  }, [activeProjectId])
+
+  useEffect(() => {
+    if (!activeProjectId) return
+    let canceled = false
+    const ids = new Set(nodes.filter(node => !node.manualStructureMolfile).map(node => node.sourceFileId))
+    const missing = files.filter(file => ids.has(file.id) && file.parse && [file.parse.coordinatePreview, ...file.parse.candidates.map(candidate => candidate.coordinatePreview)]
+      .some(preview => preview?.structureIndex !== undefined && !preview.atoms))
+    if (missing.length) void loadSourceDetails(activeProjectId, missing, ["atoms"]).then(loaded => {
+      if (canceled) return
+      const replacements = new Map(loaded.map(file => [file.id, file]))
+      setFiles(current => current.map(file => replacements.get(file.id)?.checksum === file.checksum ? replacements.get(file.id)! : file))
+    }).catch(error => {
+      if (!canceled) setProjectValidation({ valid: false, summary: {}, issues: [{ severity: "error", code: "source_details_failed", message: error.message }] })
+    })
+    return () => { canceled = true }
+  }, [activeProjectId, activeCanvasTabId, nodes, files])
+
+  useEffect(() => {
+    if (!activeProjectId) return
+    let canceled = false
+    const missing = annotations.filter((item): item is Extract<CanvasAnnotation, { type: "image" }> => item.type === "image" && Boolean(item.imageFile) && !item.dataUrl)
+    if (missing.length) void Promise.all(missing.map(async item => ({ ...item, dataUrl: await loadProjectImage(activeProjectId, item.imageFile!, item.imageMediaType!) }))).then(loaded => {
+      if (canceled) return
+      const replacements = new Map(loaded.map(item => [item.id, item]))
+      setAnnotations(current => current.map(item => {
+        const replacement = replacements.get(item.id)
+        return item.type === "image" && replacement && replacement.imageFile === item.imageFile ? { ...item, dataUrl: replacement.dataUrl } : item
+      }))
+    }).catch(error => {
+      if (!canceled) setProjectValidation({ valid: false, summary: {}, issues: [{ severity: "error", code: "image_load_failed", message: error.message }] })
+    })
+    return () => { canceled = true }
+  }, [activeProjectId, activeCanvasTabId, annotations])
 
   const beginAutosaveImportGate = useCallback((projectId: string) => {
     autosaveImportDepthRef.current.set(
@@ -914,14 +958,6 @@ export function App() {
     applyProjectWorkspaceSnapshotState(appStateSetters, reconciledSnapshot, clearEditHistory)
   }, [appStateSetters, clearEditHistory])
 
-  const applySourceRefreshSnapshot = useCallback((snapshot: ProjectWorkspaceSnapshot) => {
-    setFiles(snapshot.files)
-    setNodes(snapshot.nodes)
-    setCanvasTabs((current) => current.map((tab) => {
-      const canvas = snapshot.canvases.find((item) => item.id === tab.id)
-      return canvas ? { ...tab, snapshot: canvasTabSnapshotFromState(canvas) } : tab
-    }))
-  }, [])
 
   const applyProjectTransition = useCallback((transition: ProjectTransitionApplication) => {
     const reconciledWorkspaces = Object.fromEntries(Object.entries(transition.workspaces).map(([projectId, snapshot]) => [
@@ -1362,6 +1398,7 @@ export function App() {
         nodes,
         edges,
         barriers,
+        annotations,
         reservedIds: projectGraphIds,
         screenToWorld,
         appStateSetters,
@@ -1371,6 +1408,7 @@ export function App() {
     },
     [
       appStateSetters,
+      annotations,
       barriers,
       startNodeDragPreview,
       edges,
@@ -1662,48 +1700,13 @@ export function App() {
       projectLabel,
       now: Date.now(),
     })
-    const desktopApi = window.rxncanvasDesktop
-    if (!desktopApi?.createProject) {
-      applyProjectTransition(transition)
-      return true
-    }
-
     const emptySnapshot = transition.activeSnapshot
-    const serialized = serializeProjectPackage({
-      project: transition.project,
-      files: emptySnapshot.files,
-      canvases: emptySnapshot.canvases,
-      activeCanvasId: emptySnapshot.activeCanvasId,
-    }, "desktop")
-
-    return desktopApi.createProject({
-      projectLabel: transition.project.label,
-      defaultName: serialized.defaultName,
-      content: serialized.content,
-    }).then((result) => {
-      if (!result || result.canceled) return false
-      if (!result.content) {
-        rememberProjectDirectory(transition.activeProjectId, result.projectDirectory)
-        applyProjectTransition({
-          ...transition,
-          validation: result.validation ?? null,
-        })
-        return true
-      }
-      const restored = projectPackageRestoreTransitionFromContent({
-        content: result.content,
-        validation: result.validation,
-        projects,
-        workspaces: projectWorkspaces,
-        activeProjectId,
-        currentSnapshot: currentProjectWorkspaceSnapshot(),
-      })
-      if (!restored.ok) {
-        setProjectValidation(restored.validation)
-        return false
-      }
-      rememberProjectDirectory(restored.activeProjectId, result.projectDirectory)
-      applyProjectTransition(restored)
+    return createStoredProject({
+      project: transition.project, files: emptySnapshot.files,
+      canvases: emptySnapshot.canvases, activeCanvasId: emptySnapshot.activeCanvasId,
+    }).then(() => {
+      if (appDisposedRef.current) return false
+      applyProjectTransition(transition)
       return true
     }).catch((error: unknown) => {
       setProjectValidation(projectCreationFailureValidation(error))
@@ -1850,56 +1853,6 @@ export function App() {
     stageSourceFilesForProjectRef.current = stageSourceFilesForProject
   }, [stageSourceFilesForProject])
 
-  const refreshActiveProjectSourceSnapshot = useCallback(async (
-    forceFileIds: ReadonlySet<string> = new Set(),
-  ): Promise<{ snapshot: ProjectWorkspaceSnapshot; refreshedFileIds: Set<string> } | null> => {
-    const initialState = projectRestoreStateRef.current
-    if (!initialState) return null
-    const projectId = initialState.activeProjectId
-    const initialSnapshot = initialState.activeSnapshot
-    const refreshed = await refreshProjectSourceFiles({
-      desktopApi: window.rxncanvasDesktop,
-      projectId,
-      projectDirectory: projectDirectoriesRef.current[projectId] ?? null,
-      files: initialSnapshot.files,
-      forceFileIds,
-    })
-    if (activeProjectIdRef.current !== projectId) return null
-    const latestState = projectRestoreStateRef.current
-    if (!latestState || latestState.activeProjectId !== projectId) return null
-    const snapshot = projectWorkspaceWithRefreshedSourceFiles(
-      latestState.activeSnapshot,
-      refreshed.files,
-      refreshed.refreshedFileIds,
-    )
-    if (snapshot !== latestState.activeSnapshot) {
-      projectRestoreStateRef.current = { ...latestState, activeSnapshot: snapshot }
-    }
-    return { snapshot, refreshedFileIds: refreshed.refreshedFileIds }
-  }, [])
-
-  useEffect(() => {
-    if (startupRestorePending || !window.rxncanvasDesktop?.inspectProjectSourceFiles) return
-    let disposed = false
-    const refresh = () => {
-      void refreshActiveProjectSourceSnapshot().then((result) => {
-        if (disposed || !result || result.refreshedFileIds.size === 0) return
-        applySourceRefreshSnapshot(result.snapshot)
-      })
-    }
-    refresh()
-    window.addEventListener("focus", refresh)
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") refresh()
-    }
-    document.addEventListener("visibilitychange", handleVisibilityChange)
-    return () => {
-      disposed = true
-      window.removeEventListener("focus", refresh)
-      document.removeEventListener("visibilitychange", handleVisibilityChange)
-    }
-  }, [activeProjectId, applySourceRefreshSnapshot, refreshActiveProjectSourceSnapshot, startupRestorePending])
-
   useEffect(() => {
     appDisposedRef.current = false
     return () => {
@@ -1998,12 +1951,6 @@ export function App() {
       projectDirectory,
       importedFiles: replacementPlan.files,
       rawFiles,
-      referencedStoredPaths: referencedStoredPathsForProject({
-        projectId,
-        activeProjectId,
-        currentSnapshot: currentProjectWorkspaceSnapshot(),
-        workspaces: projectWorkspaces,
-      }),
       onFileParsed: async (parsedFile, index) => {
         if (appDisposedRef.current) return
         const replacementTarget = replacementPlan.replacementsByImportId.get(parsedFile.id)
@@ -2032,11 +1979,13 @@ export function App() {
           }
           return
         }
-        const resolvedFile = desktopImportFileWithReplacementIdentity(
+        let resolvedFile = desktopImportFileWithReplacementIdentity(
           parsedFile,
           replacementTarget,
         )
-        if (!desktopApi && rawFiles[index]) rememberBrowserProjectSource(projectId, resolvedFile.id, rawFiles[index])
+        if (resolvedFile.parse?.parsed && !desktopImportParseRejectionWarning(resolvedFile)) {
+          resolvedFile = await stageStoredSource(projectId, resolvedFile, desktopApi ? undefined : rawFiles[index])
+        }
         if (frameBatcher) {
           frameBatcher.enqueue(resolvedFile, index)
           return
@@ -2248,8 +2197,7 @@ export function App() {
       return
     }
     const groupFileIds = sourceFileGroupIds(files, drop.fileIds)
-    const refreshed = await refreshActiveProjectSourceSnapshot(groupFileIds)
-    const refreshedSnapshot = refreshed?.snapshot ?? currentProjectWorkspaceSnapshot()
+    const refreshedSnapshot = currentProjectWorkspaceSnapshot()
     await handleCanvasProjectFileDropAction({
       drop: { ...drop, fileIds: Array.from(groupFileIds) },
       files: refreshedSnapshot.files,
@@ -2262,7 +2210,6 @@ export function App() {
     beginAutosaveImportGate,
     currentProjectWorkspaceSnapshot,
     files,
-    refreshActiveProjectSourceSnapshot,
     runImportParseJob,
     stageSourceFiles,
   ])
@@ -2393,7 +2340,7 @@ export function App() {
       activeProjectId,
       activeSnapshot: currentProjectWorkspaceSnapshot(),
     }
-    const openedId = options?.alreadyOpen ? parseProjectPackage(content)?.project.id : null
+    const openedId = options?.alreadyOpen ? options.projectId : null
     if (openedId && restoreState.projects.some((project) => project.id === openedId)) {
       const existing = openProjectAction({
         workspaces: restoreState.workspaces, activeProjectId: restoreState.activeProjectId,
@@ -2499,11 +2446,17 @@ export function App() {
   }, [restoreProjectPackage])
 
   const openProjectPackage = useCallback(async () => {
-    await openProjectPackageFromRuntime({
-      desktopApi: window.rxncanvasDesktop,
-      projectInput: projectInputRef.current,
-      restoreProjectPackage,
-    })
+    try {
+      await openProjectPackageFromRuntime({
+        desktopApi: window.rxncanvasDesktop,
+        projectInput: projectInputRef.current,
+        restoreProjectPackage,
+      })
+    } catch (error) {
+      setProjectValidation({ title: "Could not open project", valid: false, summary: {}, issues: [{
+        severity: "error", code: "project_open_failed", message: error instanceof Error ? error.message : String(error),
+      }] })
+    }
   }, [restoreProjectPackage])
 
   const saveProjectPackage = useCallback(() => {
@@ -2688,6 +2641,8 @@ export function App() {
   const exportReportFormat = useCallback(async (format: ReportExportFormat) => {
     if (!activeProject || exportBusy) return
     setInspectorMode("inspector")
+    const exportSources = await loadSourceDetails(activeProjectId, files.filter(file => nodes.some(node => node.sourceFileId === file.id)), ["atoms", "modes", "displacements"])
+    const sourceById = new Map(exportSources.map(file => [file.id, file]))
     const completed = await exportSelectedReportFormats({
       exportOptions: {
         ...defaultReportExportOptions,
@@ -2699,7 +2654,7 @@ export function App() {
       abbreviateGroups: desktopPreferences.abbreviateGroups,
       nodes,
       edges,
-      files,
+      files: files.map(file => sourceById.get(file.id) ?? file),
       rows: energyRows,
       desktopApi: window.rxncanvasDesktop,
       setExportBusy,
@@ -2716,6 +2671,8 @@ export function App() {
     try {
       const result = await window.rxncanvasDesktop?.openSourceFile?.({
         projectId: activeProjectId,
+        sourceId: file.id,
+        checksum: file.checksum,
         storedPath: file.storedPath,
         sourcePath: file.sourcePath,
         name: file.name,
@@ -2739,30 +2696,8 @@ export function App() {
 
 
   const hydrateSourceParseForStructure = useCallback(async (file: SourceFile): Promise<SourceParseResult | null> => {
-    const desktopParser = window.rxncanvasDesktop?.parseSourcePreview
-    if (desktopParser) {
-      try {
-        const result = await desktopParser({
-          projectId: activeProjectId,
-          name: file.name,
-          size: file.size,
-          preview: file.preview,
-          storedPath: file.storedPath,
-          sourcePath: file.sourcePath,
-        })
-        const parse = result.ok ? result.data?.parse ?? null : null
-        if (parse) {
-          setFiles((current) => current.map((item) => item.id === file.id
-            ? normalizeSourceFileForPersistence({ ...item, parse, kind: parse.sourceKind, status: parse.parsed ? "parsed" : item.status })
-            : item,
-          ))
-          return parse
-        }
-      } catch {
-        return null
-      }
-    }
-    return null
+    const [loaded] = await loadSourceDetails(activeProjectId, [file], ["atoms", "modes", "displacements"])
+    return loaded?.parse ?? null
   }, [activeProjectId])
 
   const setRelativeEnergyZeroFromNode = useCallback((nodeId: string) => {
@@ -3141,7 +3076,7 @@ export function App() {
         ref={projectInputRef}
         className="visually-hidden"
         type="file"
-        accept=".rxncanvas,application/zip"
+        accept=".rxncanvas,application/vnd.sqlite3"
         onChange={handleProjectInputChange}
         aria-label="Open project package"
       />
@@ -3281,7 +3216,8 @@ export function App() {
         {renderProjectRail()}
 
         <section className={`workbench-shell view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`} aria-label="Reaction flow workspace">
-          <ProjectValidationNotice validation={projectValidation} />
+          <ProjectValidationNotice key={activeProjectId} validation={projectValidation} onDismiss={dismissed => setProjectValidation(current => current === dismissed ? null : current)} />
+          {window.rxncanvasDesktop ? <ProjectValidationNotice validation={exportFailure} onDismiss={dismissed => setExportStatus(current => current === dismissed.issues[0].message ? "" : current)} /> : null}
 
           {!activeProject ? <ProjectWelcome onCreate={createProject} onOpen={openProjectPackage} /> : <div ref={canvasStageRef} className={`canvas-stage view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`}>
             <WorkbenchToolbar
@@ -3312,14 +3248,9 @@ export function App() {
                 />
               </aside>
             ) : null}
-            {window.rxncanvasDesktop && (exportBusy || exportStatus.startsWith("Export failed:")) ? (
-              <div className={`export-result-notice${exportBusy ? "" : " is-error"}`} role={exportBusy ? "status" : "alert"}>
+            {window.rxncanvasDesktop && exportBusy ? (
+              <div className="export-result-notice" role="status">
                 <span>{exportStatus}</span>
-                {!exportBusy ? (
-                  <button type="button" aria-label="Dismiss export error" title="Dismiss" onClick={() => setExportStatus("")}>
-                    <X size={16} aria-hidden="true" />
-                  </button>
-                ) : null}
               </div>
             ) : null}
 
@@ -3928,25 +3859,6 @@ function buildEnergyRowsSignature(
   return `${options.baselineNodeId ?? ""}#${options.energySource}#${options.outputUnit}#${edgeSignature}#${nodeSignature}`
 }
 
-function referencedStoredPathsForProject({
-  projectId,
-  activeProjectId,
-  currentSnapshot,
-  workspaces,
-}: {
-  projectId: string
-  activeProjectId: string
-  currentSnapshot: ProjectWorkspaceSnapshot
-  workspaces: Record<string, ProjectWorkspaceSnapshot>
-}): string[] {
-  const files = projectId === activeProjectId
-    ? currentSnapshot.files
-    : workspaces[projectId]?.files ?? []
-  return Array.from(new Set(files
-    .map((file) => file.storedPath)
-    .filter((storedPath): storedPath is string => Boolean(storedPath))))
-}
-
 function desktopImportFailureShouldRemovePlaceholder(file: ImportSourceFile): boolean {
   return file.projectSourceReparse !== true && Boolean(desktopImportParseRejectionWarning(file))
 }
@@ -3981,38 +3893,4 @@ function sameSourceFileReplacementTarget(file: SourceFile, importedFile: ImportS
 
 function normalizedSourceFileName(name: string): string {
   return name.trim().toLowerCase()
-}
-
-function ProjectValidationNotice({ validation }: { validation: ProjectValidationPayload | null }) {
-  const issues = (validation?.issues ?? []).filter((issue) => issue.severity === "error")
-  if (issues.length === 0) return null
-
-  const errorCount = issues.length
-  const title = "Project needs repair"
-  const countLabel = `${errorCount} error${errorCount === 1 ? "" : "s"}`
-
-  return (
-    <section
-      className="project-validation-notice has-errors"
-      role="alert"
-      aria-label="Project validation"
-      aria-live="polite"
-    >
-      <div className="project-validation-head">
-        <strong>{title}</strong>
-        <span>{countLabel}</span>
-      </div>
-      <ul>
-        {issues.slice(0, 3).map((issue, index) => (
-          <li key={`${issue.code}-${index}`}>
-            <em>{issue.severity}</em>
-            <span>{issue.message}</span>
-          </li>
-        ))}
-      </ul>
-      {issues.length > 3 ? (
-        <span className="project-validation-more">+{issues.length - 3} more</span>
-      ) : null}
-    </section>
-  )
 }

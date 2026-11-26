@@ -3,6 +3,7 @@ import type { ParseCandidate, ParsedEnergyTableData, ParsedEnergyUnit, SourcePar
 import type { ProjectWorkspaceSnapshot } from "./projectWorkspace"
 
 export type DesktopSourceFile = {
+  storageToken?: string
   id?: string
   name: string
   size: number
@@ -17,7 +18,6 @@ export type DesktopSourceFile = {
 export type DesktopImportSourceFilesPayload = {
   projectId?: string
   projectDirectory?: string | null
-  referencedStoredPaths?: string[]
   files: Array<{
     id: string
     name: string
@@ -33,6 +33,7 @@ export type DesktopImportSourceFilesResponse =
       ok: true
       data: {
         files: Array<{
+          storageToken?: string
           id: string
           name: string
           size: number
@@ -121,6 +122,7 @@ export type DesktopImportRegistrationResponse =
 export type RegisterImportCandidates = (payload: DesktopImportRegistrationPayload) => Promise<DesktopImportRegistrationResponse>
 
 export type ImportSourceFile = SourceFile & {
+  storageToken?: string
   parse?: SourceParseResult
   projectSourceReparse?: boolean
 }

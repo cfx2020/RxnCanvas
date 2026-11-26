@@ -35,6 +35,7 @@ export type VibrationalMode = {
 }
 
 export type CoordinatePreview = {
+  structureIndex?: number
   atomCount: number
   has3d: boolean
   elements: string[]
@@ -48,14 +49,8 @@ export type ParsedEnergyTableData = {
   gasBasisFunctions?: number | null
   ggasHartree?: number | null
   ggas1mHartree?: number | null
-  ggasShermoHartree?: number | null
-  ggasShermo1mHartree?: number | null
   esolHartree?: number | null
   solBasisFunctions?: number | null
-  sgauTran?: number | null
-  swhitTran?: number | null
-  entropyDelta?: number | null
-  entropyCorrectionHartree?: number | null
   standardStateCorrectionHartree?: number | null
   gsolHartree?: number | null
 }

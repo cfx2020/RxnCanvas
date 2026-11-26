@@ -19,9 +19,9 @@ test("startup restore registers every project directory in final payload order",
   )(projectDirectoriesById, projectIdentityFromContent)
 
   register([
-    { projectDirectory: "/projects/older", content: JSON.stringify({ project: { id: "shared" } }) },
-    { projectDirectory: "/projects/other", content: JSON.stringify({ project: { id: "other" } }) },
-    { projectDirectory: "/projects/active", content: JSON.stringify({ project: { id: "shared" } }) },
+    { projectDirectory: "/projects/older", projectId: "shared" },
+    { projectDirectory: "/projects/other", projectId: "other" },
+    { projectDirectory: "/projects/active", projectId: "shared" },
   ])
 
   assert.deepEqual([...projectDirectoriesById], [

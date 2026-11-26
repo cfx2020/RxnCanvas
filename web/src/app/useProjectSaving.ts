@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { parseProjectPackage, type SourceFile } from "../domain/projectPackages"
 import { autosaveProjectPackageToRuntime, saveProjectPackageToRuntime, type ProjectPackageSaveResult } from "./appRuntimeEffects"
-import { forgetBrowserProject } from "./browserProjectDocuments"
+import { forgetStorageSession } from "./projectStorage"
 import { projectDocumentState, sameProjectDocumentState, sourceFilesWithSavedMetadata, type ProjectDocumentState } from "./projectDocumentState"
 import type { ProjectPackageSerializationInput, ProjectValidationPayload } from "./projectPackageWorkflow"
 
@@ -21,6 +21,7 @@ export function useProjectSaving(options: {
   const savedStates = useRef(new Map<string, ProjectDocumentState>())
   const destinations = useRef(new Map<string, string | null>())
   const pending = useRef(new Map<string, Promise<boolean>>())
+  const failedAutosaves = useRef(new Set<string>())
   const closingIds = useRef(new Set<string>())
   const guarding = useRef(false)
   const promptResolve = useRef<((choice: SaveChoice) => void) | null>(null)
@@ -33,20 +34,22 @@ export function useProjectSaving(options: {
     return Boolean(input && !sameProjectDocumentState(projectDocumentState(input), savedStates.current.get(id)))
   }, [inputFor])
   const markOpened = useCallback((input: ProjectSaveInput, filePath?: string | null) => {
+    failedAutosaves.current.delete(input.project.id)
     closingIds.current.delete(input.project.id)
     savedStates.current.set(input.project.id, projectDocumentState(input))
     destinations.current.set(input.project.id, filePath ?? null)
     setRevision((value) => value + 1)
   }, [])
   const forget = useCallback((id: string) => {
+    failedAutosaves.current.delete(id)
     closingIds.current.delete(id)
     savedStates.current.delete(id)
     destinations.current.delete(id)
-    forgetBrowserProject(id)
+    forgetStorageSession(id)
     setRevision((value) => value + 1)
   }, [])
 
-  const save = useCallback(async (id: string, saveOptions: SaveOptions = {}): Promise<boolean> => {
+  const save = useCallback(async function save(id: string, saveOptions: SaveOptions = {}): Promise<boolean> {
     if (closingIds.current.has(id) || (guarding.current && !saveOptions.fromClose)) return false
     const existing = pending.current.get(id)
     if (existing) {
@@ -58,7 +61,8 @@ export function useProjectSaving(options: {
     const input = inputFor(id)
     if (!input) return false
     if (saveOptions.automatic && (guarding.current || !latest.current.autosaveEnabled
-      || !destinations.current.get(id) || !isDirty(id))) return false
+      || failedAutosaves.current.has(id) || !destinations.current.get(id) || !isDirty(id))) return false
+    let retryAs = false
     const operation = (async () => {
       await Promise.resolve()
       try {
@@ -80,15 +84,29 @@ export function useProjectSaving(options: {
         const persistedInput = saved ? { ...input, files: sourceFilesWithSavedMetadata(input.files, saved.files, input.files) } : input
         savedStates.current.set(id, projectDocumentState(persistedInput))
         destinations.current.set(id, result.filePath ?? destinations.current.get(id) ?? null)
+        failedAutosaves.current.delete(id)
         latest.current.onSaved(input, result, saved?.files ?? null)
         setRevision((value) => value + 1)
         return true
       } catch (error) {
         if (inputFor(id)?.lifecycleGeneration === input.lifecycleGeneration) {
+          const title = `Could not save ${input.project.label}`
+          const code = error && typeof error === "object" && "code" in error ? error.code : undefined
+          const allowSaveAs = code === "document_conflict" || code === "publish_uncertain"
+          if (saveOptions.automatic || allowSaveAs) failedAutosaves.current.add(id)
+          const message = (error instanceof Error ? error.message : String(error))
+            + (failedAutosaves.current.has(id) ? "\n\nAutomatic saving is paused for this project. Save manually to retry." : "")
+          if (window.rxncanvasDesktop?.showProjectNotice) {
+            try {
+              const choice = await window.rxncanvasDesktop.showProjectNotice({ title, message, allowSaveAs })
+              retryAs = allowSaveAs && choice.action === "saveAs"
+              return false
+            } catch { /* Keep the error visible if the native dialog is unavailable. */ }
+          }
           latest.current.onValidation(id, {
-            valid: false, summary: {}, issues: [{
+            title, valid: false, summary: {}, issues: [{
               severity: "error", code: "project_save_failed",
-              message: `Could not save project: ${error instanceof Error ? error.message : String(error)}`,
+              message,
             }],
           })
         }
@@ -98,14 +116,18 @@ export function useProjectSaving(options: {
       }
     })()
     pending.current.set(id, operation)
-    return operation
+    const saved = await operation
+    if (retryAs && inputFor(id)?.lifecycleGeneration === input.lifecycleGeneration) {
+      return save(id, { ...saveOptions, saveAs: true, automatic: false, fromClose: saveOptions.fromClose || guarding.current })
+    }
+    return saved
   }, [inputFor, isDirty])
 
   const guardProjects = useCallback(async (ids?: string[]): Promise<boolean> => {
     if (guarding.current) return false
     guarding.current = true
     try {
-      await Promise.allSettled(pending.current.values())
+      while (pending.current.size) await Promise.allSettled(pending.current.values())
       const discarded = new Set<string>()
       while (true) {
         const input = latest.current.inputs.find((item) => (!ids || ids.includes(item.project.id))
@@ -174,7 +196,7 @@ export function useProjectSaving(options: {
 
   useEffect(() => () => {
     promptResolve.current?.("cancel")
-    for (const input of latest.current.inputs) forgetBrowserProject(input.project.id)
+    for (const input of latest.current.inputs) forgetStorageSession(input.project.id)
   }, [])
 
   return { save, isDirty, dirtyIds, markOpened, forget, guardProjects, cancelClose, confirmation, choose }

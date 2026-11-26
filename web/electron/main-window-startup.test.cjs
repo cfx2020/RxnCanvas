@@ -5,7 +5,8 @@ const os = require("node:os")
 const path = require("node:path")
 const test = require("node:test")
 const { ProjectDocuments } = require("./project-documents.cjs")
-const { materializeImportSourceFile } = require("./project-store.cjs")
+const { project, initialChanges, stageSource } = require("./test-fixtures/project.cjs")
+const { graphRows, diffRows } = require("../shared/project-rows.mjs")
 
 const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8")
 
@@ -29,12 +30,12 @@ test("main window is maximized before it is first shown", () => {
   assert.doesNotMatch(body, /setFullScreen/)
 })
 
-test("editing workspaces survive OS temp cleanup under the default or overridden user data directory", async (t) => {
+test("editing workspaces use local app data and survive OS temp cleanup", async (t) => {
   const initialization = mainSource.match(/function createMainWindow\(\) \{([\s\S]*?)\n  const window = new BrowserWindow/)?.[1]
   const userDataBody = mainSource.match(/function userDataDirectory\(\) \{([\s\S]*?)\n\}/)?.[1]
   assert.ok(initialization, "document workspace initialization missing")
   assert.ok(userDataBody, "user data directory helper missing")
-  const createDocuments = new Function("ProjectDocuments", "path", "app", "process", "crypto", "userDataDirectoryOverride", `
+  const createDocuments = new Function("ProjectDocuments", "path", "app", "process", "crypto", "userDataDirectoryOverride", "os", `
     let projectDocuments
     function userDataDirectory() {${userDataBody}\n}
     ${initialization}
@@ -52,32 +53,33 @@ test("editing workspaces survive OS temp cleanup under the default or overridden
         assert.ok(name === "userData" || name === "temp")
         return name === "temp" ? temporary : userData
       } }
-      const documents = createDocuments(ProjectDocuments, path, app, process, crypto, overriddenUserData)
-      const reopenedDocuments = createDocuments(ProjectDocuments, path, app, process, crypto, overriddenUserData)
+      const runtime = { platform: "darwin", pid: process.pid, env: {} }
+      const home = { homedir: () => root }
+      const documents = createDocuments(ProjectDocuments, path, app, runtime, crypto, overriddenUserData, home)
+      const reopenedDocuments = createDocuments(ProjectDocuments, path, app, runtime, crypto, overriddenUserData, home)
+      t.after(async () => { await documents.dispose(); await reopenedDocuments.dispose() })
       assert.notEqual(documents.root, reopenedDocuments.root)
-      const snapshot = {
-        schemaVersion: 2, packageKind: "rxncanvas-project",
-        project: { id: "study", label: "Study" }, files: [],
-        canvases: [{ id: "path", label: "Path", nodes: [], edges: [], barriers: [] }],
-      }
-      const session = await documents.create(JSON.stringify(snapshot))
+      const snapshot = project()
+      const rows = graphRows(snapshot)
+      await documents.create("study", initialChanges(snapshot))
       fs.mkdirSync(temporary, { recursive: true })
       const raw = Buffer.from([0, 255, 10, 13, 97, 98, 99])
       const originalPath = path.join(temporary, "original.log")
       fs.writeFileSync(originalPath, raw)
-      const source = await materializeImportSourceFile(session.projectDirectory, { id: "source", name: "original.log", sourcePath: originalPath }, 0)
-      snapshot.files = [{ ...source, kind: "Gaussian", status: "parsed", parse: { parsed: true } }]
-      await documents.save(JSON.stringify(snapshot), path.join(root, "Study.rxncanvas"))
+      const source = await stageSource(documents, "study", originalPath)
+      const sources = [{ id: source.id, sha256: source.checksum.slice(7), position: 0 }]
+      await documents.save("study", { tables: {}, sources, images: [] }, 0, path.join(root, "Study.rxncanvas"))
 
       fs.rmSync(temporary, { recursive: true, force: true })
-      assert.deepEqual(fs.readFileSync(path.join(session.projectDirectory, source.storedPath)), raw)
-      assert.equal(path.dirname(documents.root), path.join(overriddenUserData ?? userData, "document-workspaces"))
+      const original = await documents.request("study", "materialize", { sourceId: source.id, sha256: source.checksum.slice(7) })
+      assert.deepEqual(fs.readFileSync(original.filePath), raw)
+      assert.equal(path.dirname(documents.root), fs.realpathSync(path.join(overriddenUserData ?? path.join(root, "Library", "Application Support"), "RxnCanvas", "document-workspaces")))
       snapshot.canvases[0].label = "Edited after cleanup"
-      const saved = await documents.save(JSON.stringify(snapshot))
+      const saved = await documents.save("study", { tables: diffRows(rows, graphRows(snapshot, rows)), sources, images: [] }, 1)
       const opened = await reopenedDocuments.open(saved.filePath)
-      const project = JSON.parse(opened.content)
-      assert.equal(project.canvases[0].label, "Edited after cleanup")
-      assert.deepEqual(fs.readFileSync(path.join(opened.projectDirectory, project.files[0].storedPath)), raw)
+      assert.equal(opened.overview.canvases[0].label, "Edited after cleanup")
+      const extracted = await reopenedDocuments.request(opened.projectId, "materialize", { sourceId: source.id, sha256: source.checksum.slice(7) })
+      assert.deepEqual(fs.readFileSync(extracted.filePath), raw)
       await documents.dispose()
       assert.equal(fs.existsSync(documents.root), false)
       assert.equal(fs.existsSync(opened.projectDirectory), true)

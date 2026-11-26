@@ -6,8 +6,8 @@ const { performance } = require("node:perf_hooks")
 const { setTimeout: delay } = require("node:timers/promises")
 const { parseArgs } = require("node:util")
 const { _electron } = require("playwright")
-const { strToU8 } = require("fflate")
-const { createProjectArchive, syntheticProjectFixture, syntheticSourcePayload, interactionOptions, measureCanvasInteractions, assertBudgets } = require("./perf-e2e.cjs")
+const { graphRows, diffRows } = require("../shared/project-rows.mjs")
+const { createProjectDocument, syntheticProjectFixture, syntheticSourcePayload, interactionOptions, measureCanvasInteractions, assertBudgets } = require("./perf-e2e.cjs")
 const { traceCategories } = require("./perf-trace.cjs")
 
 const webRoot = path.resolve(__dirname, "..")
@@ -93,14 +93,20 @@ async function measure(executablePath, profile, projects, label, includeInteract
     if (options.parseSource) {
       const parseStarted = performance.now()
       timeline.push({ event: "first-log-parse-start", sinceLaunchMs: parseStarted - started })
-      firstParse = await page.evaluate(async (source) => {
-        const response = await window.rxncanvasDesktop.parseSourcePreview(source)
-        return {
-          ok: response.ok, error: response.error, parsed: response.data?.parse?.parsed,
-          scope: response.data?.parse?.parseScope, kind: response.data?.parse?.sourceKind,
-          atomCount: response.data?.parse?.coordinatePreview?.atomCount, bytes: response.data?.size,
-        }
-      }, { name: path.basename(options.parseSource), sourcePath: options.parseSource })
+      const parseProjectId = "perf-source-import"
+      const rows = graphRows({ project: { id: parseProjectId, label: "Parse measurement" }, activeCanvasId: "c", canvases: [{ id: "c", label: "Canvas", nodes: [], edges: [], barriers: [], viewport: { x: 0, y: 0, zoom: 1 } }] })
+      firstParse = await page.evaluate(async ({ source, project }) => {
+        await window.rxncanvasDesktop.createProject(project)
+        try {
+          const response = await window.rxncanvasDesktop.importSourceFiles({ projectId: project.projectId, files: [source] })
+          const file = response.data?.files?.[0]
+          return {
+            ok: response.ok, error: response.error ?? file?.error, parsed: file?.parse?.parsed,
+            scope: file?.parse?.parseScope, kind: file?.parse?.sourceKind,
+            atomCount: file?.parse?.coordinatePreview?.atomCount, bytes: file?.size,
+          }
+        } finally { await window.rxncanvasDesktop.forgetProject({ projectId: project.projectId }) }
+      }, { source: { id: "perf-source", name: path.basename(options.parseSource), sourcePath: options.parseSource }, project: { projectId: parseProjectId, changes: { tables: diffRows(undefined, rows), sources: [], images: [] } } })
       timeline.push({ event: "first-log-parse-complete", sinceLaunchMs: performance.now() - started })
       assert.equal(firstParse.ok, true, JSON.stringify(firstParse))
       assert.equal(firstParse.parsed, true, JSON.stringify(firstParse))
@@ -183,10 +189,10 @@ async function main() {
       "Usage: node scripts/perf-desktop.cjs [--interactions] [project.rxncanvas ...]",
       "Build the app first. The first project is active; every supplied document is restored.",
       "Without arguments, use the dense synthetic workspace and enforce 5 s fresh / 3 s reused budgets.",
-      "Custom documents include real source extraction and validation I/O; their timings are reported without a size-independent budget.",
+      "Custom documents include complete SQLite copy and overview I/O; their timings are reported without a size-independent budget.",
       "--interactions also measures drag, continuous/sparse wheel pan and Ctrl+wheel zoom using the browser frame budgets.",
       "Use --idle-ms <milliseconds> and --drag-repeats <count> with --interactions for idle and repeated-drag measurements.",
-      "Use --parse-source <real.log> to time the first full-file parse after workspace readiness in the same launch timeline.",
+      "Use --parse-source <real.log> to time the first full-file import, including original-byte staging, after workspace readiness.",
       "Use --samples <1..20> for independent fresh/reused profile pairs, or --executable <path> to select a specific packaged build.",
       "--disable-features <Chromium-feature> is a diagnostic launch experiment; the result records actual GPU feature status.",
       "--fresh-only omits the reused launch when a single fresh-profile diagnostic run is needed.",
@@ -229,7 +235,7 @@ async function main() {
     let projects = customProjects
     if (projects.length === 0) {
       const fixture = syntheticProjectFixture()
-      const archive = createProjectArchive(JSON.stringify(fixture), strToU8(syntheticSourcePayload()))
+      const archive = await createProjectDocument(JSON.stringify(fixture), Buffer.from(syntheticSourcePayload()))
       const project = path.join(temporary, "Performance test.rxncanvas")
       fs.writeFileSync(project, archive.bytes)
       projects = [project]

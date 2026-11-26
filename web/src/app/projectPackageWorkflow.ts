@@ -1,8 +1,5 @@
 import {
-  buildProjectPackage,
   parseProjectPackage,
-  safeProjectFileStem,
-  stringifyProjectPackage,
   type ProjectSummary,
   type ProjectEnergySettings,
   type RxnCanvasProjectCanvas,
@@ -16,6 +13,7 @@ import {
 } from "./projectWorkspace"
 
 export type ProjectValidationPayload = {
+  title?: string
   valid: boolean
   summary: Record<string, unknown>
   issues: ProjectValidationIssue[]
@@ -27,19 +25,12 @@ export type ProjectValidationIssue = {
   message: string
 }
 
-export type ProjectPackageRuntime = "desktop" | "browser"
-
 export type ProjectPackageSerializationInput = {
   project: ProjectSummary
   files: SourceFile[]
   canvases: RxnCanvasProjectCanvas[]
   activeCanvasId: string
   energySettings?: ProjectEnergySettings
-}
-
-export type SerializedProjectPackage = {
-  defaultName: string
-  content: string
 }
 
 export type ProjectPackageOpenRuntimeTransition = {
@@ -69,26 +60,6 @@ export type ProjectPackageRestoreTransition =
       ok: false
       validation: ProjectValidationPayload
     }
-
-export function serializeProjectPackage(
-  input: ProjectPackageSerializationInput,
-  runtime: ProjectPackageRuntime,
-): SerializedProjectPackage {
-  const projectPackage = buildProjectPackage(
-    input.project,
-    input.files,
-    input.canvases,
-    { activeCanvasId: input.activeCanvasId, energySettings: input.energySettings },
-  )
-  return {
-    defaultName: projectPackageDefaultName(input.project.label, runtime),
-    content: `${stringifyProjectPackage(projectPackage)}\n`,
-  }
-}
-
-export function projectPackageDefaultName(projectLabel: string, _runtime: ProjectPackageRuntime): string {
-  return `${safeProjectFileStem(projectLabel)}.rxncanvas`
-}
 
 export function projectPackageOpenRuntimeTransition(hasDesktopOpen: boolean): ProjectPackageOpenRuntimeTransition {
   return {

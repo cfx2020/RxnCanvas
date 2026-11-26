@@ -6,6 +6,9 @@ const test = require("node:test")
 
 const { recordRecentProjectState } = require("./recent-projects.cjs")
 const { ProjectDocuments } = require("./project-documents.cjs")
+const { projectDocumentPath } = require("./project-documents.cjs")
+const { fileVersion } = require("./project-publication.cjs")
+const { initialChanges } = require("./test-fixtures/project.cjs")
 
 const mainPath = path.join(__dirname, "main.cjs")
 const mainSource = fs.readFileSync(mainPath, "utf8")
@@ -25,45 +28,67 @@ function documentSaveHandler(dependencies) {
   return new Function(...Object.keys(dependencies), `return async function saveProjectDocument(payload, automatic = false) {${body}\n}`)(...Object.values(dependencies))
 }
 
+test("project error dialogs belong to their window and return an explicit recovery choice", async () => {
+  const source = handlerSource("rxncanvas:show-project-notice", "rxncanvas:import-source-files")
+  let handler
+  const calls = []
+  const window = { isDestroyed: () => false }
+  let response = 0
+  new Function("ipcMain", "BrowserWindow", "dialog", source)(
+    { handle: (_channel, callback) => { handler = callback } },
+    { fromWebContents: () => window },
+    { showMessageBox: async (...args) => { calls.push(args); return { response } } },
+  )
+  const payload = { title: "Could not save Study", message: "Changed externally", allowSaveAs: true }
+  assert.deepEqual(await handler({ sender: {} }, payload), { action: "saveAs" })
+  assert.equal(calls[0][0], window)
+  assert.deepEqual(calls[0][1].buttons, ["Save As…", "Keep Editing"])
+  assert.equal(calls[0][1].cancelId, 1)
+  response = 1
+  assert.deepEqual(await handler({ sender: {} }, payload), { action: "dismiss" })
+  response = 0
+  assert.deepEqual(await handler({ sender: {} }, { ...payload, allowSaveAs: false }), { action: "dismiss" })
+  assert.deepEqual(calls[2][1].buttons, ["OK"])
+})
+
 test("manual save chooses a location once, Save As switches it, and auto save does not open dialogs", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-save-ipc-"))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const documents = new ProjectDocuments(path.join(root, "sessions"))
-  const content = JSON.stringify({ schemaVersion: 2, packageKind: "rxncanvas-project", project: { id: "study", label: "Study" }, files: [], canvases: [] })
-  await documents.create(content)
+  t.after(async () => { await documents.dispose(); fs.rmSync(root, { recursive: true, force: true }) })
+  await documents.create("study", initialChanges())
   let dialogs = 0
   const recent = []
   const save = documentSaveHandler({
-    projectDocuments: documents, projectIdentityFromContent: (content) => JSON.parse(content).project,
+    projectDocuments: documents, projectDocumentPath, fileVersion,
     projectLifecycleGeneration: () => 0, currentProjectId: "other",
     app: { getPath: () => root }, path,
     dialog: { showSaveDialog: async () => ({ canceled: false, filePath: path.join(root, `save-${++dialogs}.rxncanvas`) }) },
     rememberRecentProject: async (filePath, options) => recent.push({ filePath, options }),
   })
-  assert.equal((await save({ content }, true)).canceled, true)
+  const payload = () => ({ projectId: "study", revision: documents.get("study").revision, changes: { tables: {}, sources: [], images: [] } })
+  assert.equal((await save(payload(), true)).canceled, true)
   assert.equal(dialogs, 0)
-  const first = await save({ content })
+  const first = await save(payload())
   assert.equal(dialogs, 1)
-  assert.equal((await save({ content })).filePath, first.filePath)
-  const second = await save({ content, saveAs: true })
+  assert.equal((await save(payload())).filePath, first.filePath)
+  const second = await save({ ...payload(), saveAs: true })
   assert.equal(dialogs, 2)
-  assert.equal((await save({ content }, true)).filePath, second.filePath)
+  assert.equal((await save(payload(), true)).filePath, second.filePath)
   assert.equal(dialogs, 2)
   assert.ok(recent.every((entry) => entry.options.active === false))
 })
 
 test("save cancellation keeps the document untitled and never creates a visible file", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-cancel-save-"))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const documents = new ProjectDocuments(path.join(root, "sessions"))
-  const content = JSON.stringify({ schemaVersion: 2, packageKind: "rxncanvas-project", project: { id: "study" }, files: [], canvases: [] })
-  await documents.create(content)
+  t.after(async () => { await documents.dispose(); fs.rmSync(root, { recursive: true, force: true }) })
+  await documents.create("study", initialChanges())
   const save = documentSaveHandler({
-    projectDocuments: documents, projectIdentityFromContent: (content) => JSON.parse(content).project,
+    projectDocuments: documents, projectDocumentPath, fileVersion,
     projectLifecycleGeneration: () => 0, app: { getPath: () => root }, path,
     dialog: { showSaveDialog: async () => ({ canceled: true }) },
   })
-  assert.equal((await save({ content })).canceled, true)
+  assert.equal((await save({ projectId: "study", revision: 0, changes: { tables: {}, sources: [], images: [] } })).canceled, true)
   assert.equal(documents.get("study").filePath, null)
   assert.deepEqual(fs.readdirSync(root), ["sessions"])
 })
@@ -179,37 +204,10 @@ test("project lifecycle generations invalidate only the deleted project", () => 
   assert.equal(lifecycle.projectLifecycleGeneration("project-b"), 0)
 })
 
-test("project source inspection returns project-owned file metadata", () => {
-  const inspectionBody = handlerSource(
-    "rxncanvas:inspect-project-source-files",
-    "rxncanvas:save-report-artifact",
-  )
-
-  assert.match(inspectionBody, /projectDirectoriesById\.get\(projectId\)/)
-  assert.match(inspectionBody, /isSafeProjectRelativePath\(storedPath\)/)
-  assert.match(inspectionBody, /sourceFileDiskMetadata\(path\.join\(projectDirectory, storedPath\)\)/)
-  assert.match(inspectionBody, /return \{ id, storedPath, \.\.\.metadata \}/)
-})
-
-test("source preview parsing prefers the project copy and returns its checksum", () => {
-  const previewBody = handlerSource(
-    "rxncanvas:parse-source-preview",
-    "rxncanvas:inspect-project-source-files",
-  )
-  const storedPathIndex = previewBody.indexOf("candidates.push(path.join(projectDirectory, storedPath))")
-  const sourcePathIndex = previewBody.indexOf("candidates.push(sourcePath)")
-
-  assert.notEqual(storedPathIndex, -1)
-  assert.notEqual(sourcePathIndex, -1)
-  assert.ok(storedPathIndex < sourcePathIndex)
-  assert.match(previewBody, /sourceFileDiskMetadata\(sourceFilePath\)/)
-  assert.match(previewBody, /parseChecksum: metadata\.checksum/)
-})
-
-test("preload exposes project source inspection to the renderer", () => {
+test("preload exposes database requests and the native close handshake", () => {
   assert.match(
     preloadSource,
-    /inspectProjectSourceFiles: \(payload\) => ipcRenderer\.invoke\("rxncanvas:inspect-project-source-files", payload\)/,
+    /projectRequest: \(payload\) => ipcRenderer\.invoke\("rxncanvas:project-request", payload\)/,
   )
   const closeSubscription = preloadSource.match(/onRequestClose: \(callback\) => \{([\s\S]*?)\n  \}/)?.[1]
   assert.match(closeSubscription ?? "", /ipcRenderer\.on\("rxncanvas:request-close", listener\)/)

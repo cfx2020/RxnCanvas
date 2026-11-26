@@ -151,4 +151,4 @@ function send(response, status, payload) {
   response.end(JSON.stringify(payload))
 }
 
-module.exports = { createBrowserEngineMiddleware }
+module.exports = { createBrowserEngineMiddleware, assertLocalRequest }

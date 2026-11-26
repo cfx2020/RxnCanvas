@@ -208,7 +208,6 @@ export async function parsedImportSourceFiles({
   importedFiles,
   rawFiles = [],
   concurrency = defaultImportConcurrency,
-  referencedStoredPaths = [],
   onFileParsed,
 }: {
   desktopApi: RxnCanvasDesktopApi | undefined
@@ -217,7 +216,6 @@ export async function parsedImportSourceFiles({
   importedFiles: ImportSourceFile[]
   rawFiles?: File[]
   concurrency?: number
-  referencedStoredPaths?: string[]
   onFileParsed?: (parsedFile: ImportSourceFile, index: number) => void | Promise<void>
 }): Promise<ImportSourceFile[]> {
   if (importedFiles.length === 0) return []
@@ -252,7 +250,6 @@ export async function parsedImportSourceFiles({
               importSourceFiles: desktopApi.importSourceFiles,
               projectId,
               projectDirectory,
-              referencedStoredPaths,
               source,
               rawFile: rawFiles[index],
             })
@@ -286,7 +283,6 @@ async function desktopParsedImportSourceFile({
   importSourceFiles,
   projectId,
   projectDirectory,
-  referencedStoredPaths,
   source,
   rawFile,
 }: {
@@ -294,14 +290,13 @@ async function desktopParsedImportSourceFile({
   importSourceFiles: NonNullable<RxnCanvasDesktopApi["importSourceFiles"]>
   projectId: string
   projectDirectory?: string | null
-  referencedStoredPaths: string[]
   source: ImportSourceFile
   rawFile: File | undefined
 }): Promise<ImportSourceFile> {
   const preserveStoredPath = source.projectSourceReparse === true
   try {
     const payloadFile = await desktopImportPayloadFile(desktopApi, source, rawFile)
-    const response = await importSourceFiles({ projectId, projectDirectory, referencedStoredPaths, files: [payloadFile] })
+    const response = await importSourceFiles({ projectId, projectDirectory, files: [payloadFile] })
     if (!response.ok) {
       return importFailureResult(
         source,
@@ -454,6 +449,7 @@ function mergeDesktopImportResult(
     storedPath?: string
     checksum?: string
     parseChecksum?: string
+    storageToken?: string
     parse?: SourceParseResult | null
     error?: {
       code: string
@@ -481,6 +477,7 @@ function mergeDesktopImportResult(
     storedPath: file.storedPath ?? source?.storedPath,
     checksum: file.checksum ?? source?.checksum,
     parseChecksum: file.parseChecksum ?? (file.parse && file.checksum ? file.checksum : source?.parseChecksum),
+    storageToken: file.storageToken,
     parse,
   }
 }

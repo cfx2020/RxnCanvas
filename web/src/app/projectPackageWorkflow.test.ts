@@ -3,11 +3,9 @@ import type { ProjectSummary } from "../domain/projectPackages"
 import { emptyProjectWorkspace, type ProjectWorkspaceSnapshot } from "./projectWorkspace"
 import {
   invalidProjectPackageValidation,
-  projectPackageDefaultName,
   projectPackageOpenRuntimeTransition,
   projectPackageRestoreFromContent,
   projectPackageRestoreTransitionFromContent,
-  serializeProjectPackage,
 } from "./projectPackageWorkflow"
 
 const project: ProjectSummary = {
@@ -20,52 +18,15 @@ function currentWorkspace(): ProjectWorkspaceSnapshot {
   return emptyProjectWorkspace({ x: 1, y: 2, zoom: 0.75 })
 }
 
-function canvases() {
-  return [{
-    id: "canvas-1",
-    label: "画布 1",
-    nodes: [],
-    edges: [],
-    barriers: [{ id: "barrier-1", sourceId: "node-a", targetId: "node-b", label: "12.4" }],
-    viewport: { x: 10, y: 20, zoom: 0.8 },
-    selectedNodeIds: [],
-    selectedEdgeIds: [],
-    selectedBarrierIds: [],
-  }]
-}
-
 describe("projectPackageWorkflow", () => {
-  it("builds runtime-specific project package names and the open transition", () => {
-    expect(projectPackageDefaultName(project.label, "desktop")).toBe("ni-screen.rxncanvas")
-    expect(projectPackageDefaultName(project.label, "browser")).toBe("ni-screen.rxncanvas")
+  it("chooses the project picker for the current runtime", () => {
     expect(projectPackageOpenRuntimeTransition(true)).toEqual({ shouldOpenDesktop: true, shouldOpenBrowserPicker: false })
     expect(projectPackageOpenRuntimeTransition(false)).toEqual({ shouldOpenDesktop: false, shouldOpenBrowserPicker: true })
   })
 
-  it("serializes current project state with barriers", () => {
-    const serialized = serializeProjectPackage({
-      project,
-      files: [],
-      canvases: canvases(),
-      activeCanvasId: "canvas-1",
-    }, "desktop")
-
-    expect(serialized.defaultName).toBe("ni-screen.rxncanvas")
-    expect(JSON.parse(serialized.content)).toMatchObject({
-      schemaVersion: 2,
-      packageKind: "rxncanvas-project",
-      project,
-      canvases: [{
-        id: "canvas-1",
-        label: "画布 1",
-        barriers: [{ id: "barrier-1", sourceId: "node-a", targetId: "node-b", label: "12.4" }],
-        viewport: { x: 10, y: 20, zoom: 0.8 },
-      }],
-    })
-  })
-
   it("restores a valid package into an open project snapshot", () => {
-    const serialized = serializeProjectPackage({
+    const content = JSON.stringify({
+      schemaVersion: 2, packageKind: "rxncanvas-project",
       project: { ...project, meta: "saved" },
       files: [{
         id: "file-1",
@@ -99,9 +60,9 @@ describe("projectPackageWorkflow", () => {
         selectedBarrierIds: [],
       }],
       activeCanvasId: "canvas-1",
-    }, "browser")
+    })
 
-    const restored = projectPackageRestoreFromContent(serialized.content)
+    const restored = projectPackageRestoreFromContent(content)
 
     expect(restored.ok).toBe(true)
     if (!restored.ok) throw new Error("Expected project package to restore")
@@ -126,7 +87,8 @@ describe("projectPackageWorkflow", () => {
 
   it("builds a restore transition that replaces duplicate project summaries and saves current workspace", () => {
     const currentSnapshot = currentWorkspace()
-    const serialized = serializeProjectPackage({
+    const content = JSON.stringify({
+      schemaVersion: 2, packageKind: "rxncanvas-project",
       project: { ...project, label: "Restored Project", meta: "saved" },
       files: [],
       canvases: [{
@@ -152,10 +114,10 @@ describe("projectPackageWorkflow", () => {
         selectedBarrierIds: [],
       }],
       activeCanvasId: "canvas-1",
-    }, "browser")
+    })
 
     const transition = projectPackageRestoreTransitionFromContent({
-      content: serialized.content,
+      content,
       projects: [
         { id: "active", label: "Active", meta: "open" },
         { id: project.id, label: "Old duplicate", meta: "empty" },
@@ -181,7 +143,8 @@ describe("projectPackageWorkflow", () => {
   })
 
   it("opens a desktop workspace from an empty welcome state", () => {
-    const serialized = serializeProjectPackage({
+    const content = JSON.stringify({
+      schemaVersion: 2, packageKind: "rxncanvas-project",
       project: { id: "ir-workspace", label: "Ir", meta: "saved" },
       files: [],
       canvases: [{
@@ -207,10 +170,10 @@ describe("projectPackageWorkflow", () => {
         selectedBarrierIds: [],
       }],
       activeCanvasId: "canvas-1",
-    }, "desktop")
+    })
 
     const transition = projectPackageRestoreTransitionFromContent({
-      content: serialized.content,
+      content,
       projects: [],
       workspaces: {},
       activeProjectId: "",
@@ -239,7 +202,8 @@ describe("projectPackageWorkflow", () => {
       energyUnit: "hartree",
       position: { x: 1, y: 2 },
     }]
-    const serializedNi = serializeProjectPackage({
+    const content = JSON.stringify({
+      schemaVersion: 2, packageKind: "rxncanvas-project",
       project: { id: "ni-workspace", label: "Ni", meta: "saved" },
       files: [],
       canvases: [{
@@ -265,10 +229,10 @@ describe("projectPackageWorkflow", () => {
         selectedBarrierIds: [],
       }],
       activeCanvasId: "canvas-1",
-    }, "desktop")
+    })
 
     const transition = projectPackageRestoreTransitionFromContent({
-      content: serializedNi.content,
+      content,
       projects: [
         { id: "ir-workspace", label: "Ir", meta: "open" },
       ],

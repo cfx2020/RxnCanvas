@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { SourceFile } from "../domain/projectPackages"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
-import { sourceFilesWithSavedMetadata } from "./projectDocumentState"
+import { projectDocumentState, sameProjectDocumentState, sourceFilesWithSavedMetadata } from "./projectDocumentState"
+import { buildProjectPackage } from "../domain/projectPackages"
 
 function source(): SourceFile {
   const coordinatePreview = {
@@ -21,6 +22,22 @@ function source(): SourceFile {
 }
 
 describe("saved source metadata", () => {
+  it("opening reordered fields and loading coordinates do not dirty the document; graph edits do", () => {
+    const file = { ...source(), checksum: "sha256:original", parseChecksum: "sha256:original" }
+    const saved = buildProjectPackage({ id: "p", label: "Study", meta: "" }, [file], [{
+      id: "c", label: "Path", nodes: [], edges: [], barriers: [], viewport: { x: 0, y: 0, zoom: 1 },
+      selectedNodeIds: [], selectedEdgeIds: [], selectedBarrierIds: [],
+      annotations: [{ id: "label", type: "text", text: "saved", position: { x: 1, y: 2 } }],
+    }], { activeCanvasId: "c" })
+    const input = { ...saved, canvases: saved.canvases!, activeCanvasId: saved.activeCanvasId! }
+    const baseline = projectDocumentState(input)
+    const reordered = structuredClone(input)
+    reordered.canvases[0].annotations = [{ position: { y: 2, x: 1 }, text: "saved", type: "text", id: "label" }]
+    reordered.files[0].parse!.coordinatePreview!.atoms = undefined
+    expect(sameProjectDocumentState(projectDocumentState(reordered), baseline)).toBe(true)
+    reordered.canvases[0].annotations = [{ id: "label", type: "text", text: "edited", position: { x: 1, y: 2 } }]
+    expect(sameProjectDocumentState(projectDocumentState(reordered), baseline)).toBe(false)
+  })
   it("preserves the source when only returned parse content or an already-known parse checksum differs", () => {
     const current = { ...source(), storedPath: "sources/H.log", parseChecksum: "original" }
     const files = [current]

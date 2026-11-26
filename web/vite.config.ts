@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url)
 
 function browserEngine(): Plugin {
   const { createBrowserEngineMiddleware } = require("./scripts/browser-engine.cjs")
+  const { createBrowserProjectMiddleware } = require("./scripts/browser-projects.cjs")
   const { prepareDevEngine } = require("./scripts/dev-engine.cjs")
   const { shutdownEngineWorkers } = require("./electron/engine-bridge.cjs")
   return {
@@ -14,11 +15,17 @@ function browserEngine(): Plugin {
     configureServer(server) {
       prepareDevEngine()
       server.middlewares.use(createBrowserEngineMiddleware())
+      const projects = createBrowserProjectMiddleware()
+      server.middlewares.use(projects)
+      server.httpServer?.once("close", () => { void projects.dispose() })
       server.httpServer?.once("close", () => void shutdownEngineWorkers())
     },
     configurePreviewServer(server) {
       prepareDevEngine()
       server.middlewares.use(createBrowserEngineMiddleware())
+      const projects = createBrowserProjectMiddleware()
+      server.middlewares.use(projects)
+      server.httpServer?.once("close", () => { void projects.dispose() })
       server.httpServer.once("close", () => void shutdownEngineWorkers())
     },
   }

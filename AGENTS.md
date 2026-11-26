@@ -62,7 +62,7 @@
 ## 当前实现与文档入口
 
 - 工作台：React + TypeScript + Vite + npm；macOS/Windows：Electron；解析：Python+cclib。浏览器开发服务与桌面端使用同一 Python 引擎。
-- 项目主格式：`.rxncanvas` 单文件 ZIP 文档，包含可读的 `.rxncanvas/project.json`、manifest 与原始 `sources/` 文件；桌面编辑使用临时工作区，浏览器手动保存下载完整文档。
+- 项目主格式：`.rxncanvas` 单文件 SQLite 文档，结构化表保存图谱与解析数据，`sqlar` 内嵌完整原始文件及图片。编辑库位于非同步的本地应用目录；保存向用户位置（可为 OneDrive）发布完整关闭快照，浏览器下载同格式文档。产品不打开旧 ZIP；独立转换工具保留原文件并生成新文档。
 - 导出：renderer 生成 PNG/CDXML/XLSX，CDXML 包含 Ketcher 结构片段和项目组合逻辑。
 - 支持格式与可信边界：`docs/user/supported-import-formats.md`。
 - 架构：`.codestable/architecture/ARCHITECTURE.md`；发布验证：`docs/dev/desktop-rebuild-verification.md`。

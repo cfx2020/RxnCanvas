@@ -139,13 +139,6 @@
     width: min(360px, calc(100vw - 104px));
   }
 
-  .project-validation-notice {
-    top: 84px;
-    left: 16px;
-    right: 16px;
-    width: auto;
-  }
-
   .candidate-review-scrim {
     inset: 44px 0 0;
     align-items: start;
@@ -443,7 +436,6 @@
 .theme-dark .floating-toolbar,
 .theme-dark .export-float-panel,
 .theme-dark .reaction-node,
-.theme-dark .project-validation-notice,
 .theme-dark .zoom-controls,
 .theme-dark .workbench-energy-table-panel,
 .theme-dark .canvas-empty-state,
@@ -470,8 +462,7 @@
 .theme-dark .node-header strong,
 .theme-dark .candidate-option-main strong,
 .theme-dark .workbench-energy-table-header h2,
-.theme-dark .canvas-empty-state strong,
-.theme-dark .project-validation-head strong {
+.theme-dark .canvas-empty-state strong {
   color: #edf7ff;
 }
 
@@ -1391,16 +1382,6 @@ select,
 .canvas-stage .floating-toolbar {
   top: auto;
   width: 100%;
-}
-
-.project-validation-notice {
-  position: relative;
-  top: auto;
-  left: auto;
-  right: auto;
-  z-index: 2;
-  width: auto;
-  margin: 12px 18px 0;
 }
 
 .canvas-stage {
@@ -2363,9 +2344,6 @@ select,
     padding-inline: 12px;
   }
 
-  .project-validation-notice {
-    margin-inline: 12px;
-  }
 }
 
 /* 2026-06-22 workspace chrome, inspector and node-card polish. */
@@ -5514,22 +5492,7 @@ input:focus-visible,
   overflow-wrap: anywhere;
 }
 
-.export-result-notice button {
-  display: grid;
-  place-items: center;
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.export-result-notice.is-error { color: #b73531; }
 .theme-dark .export-result-notice { background: #202629; border-color: #465055; color: #e5edef; }
-.theme-dark .export-result-notice.is-error { color: #ffaaa6; }
 
 .export-menu-status {
   margin: 5px 0 0;
@@ -11678,14 +11641,6 @@ body.is-resizing-project-rail-sections * {
   .app-shell.is-compact-layout .workspace > .project-rail {
     transition: none !important;
   }
-}
-
-.app-shell.theme-dark .project-validation-notice li {
-  color: #c7d7e3;
-}
-
-.project-validation-notice li span {
-  overflow-wrap: anywhere;
 }
 
 .inspector-panel {

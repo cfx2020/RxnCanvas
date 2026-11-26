@@ -1,5 +1,5 @@
 import type { PointerEvent } from "react"
-import type { CanvasViewport, EdgeStepRole, FlowBarrier, FlowEdge, FlowNode, Point } from "../domain/projectPackages"
+import type { CanvasAnnotation, CanvasViewport, EdgeStepRole, FlowBarrier, FlowEdge, FlowNode, Point } from "../domain/projectPackages"
 import { reconcileEdgeDerivedPathRoles } from "../domain/reactionGraphRoles"
 import { attachNodeToStepComposition } from "./stepCompositionAuthoring"
 import {
@@ -104,6 +104,7 @@ export function handleNodePointerDownAction({
   nodes,
   edges,
   barriers,
+  annotations = [],
   reservedIds,
   screenToWorld,
   appStateSetters,
@@ -116,6 +117,7 @@ export function handleNodePointerDownAction({
   nodes: FlowNode[]
   edges: FlowEdge[]
   barriers: FlowBarrier[]
+  annotations?: CanvasAnnotation[]
   reservedIds: CanvasSelectionIds
   screenToWorld: ScreenToWorld
   appStateSetters: ProjectWorkspaceStateSetters
@@ -136,6 +138,7 @@ export function handleNodePointerDownAction({
       nodes,
       edges,
       barriers,
+      annotations,
       selectedNodeIds: selection.nodeIds,
       selectedEdgeIds: selection.edgeIds,
       selectedBarrierIds: selection.barrierIds,

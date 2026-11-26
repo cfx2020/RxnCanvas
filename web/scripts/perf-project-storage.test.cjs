@@ -5,17 +5,17 @@ const path = require("node:path")
 const test = require("node:test")
 const { ProjectDocuments } = require("../electron/project-documents.cjs")
 const { runBenchmark } = require("./perf-project-storage.cjs")
+const { initialChanges, stageSource } = require("../electron/test-fixtures/project.cjs")
 
 test("storage benchmark scales real sources and verifies isolated saves without changing the input", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "rxncanvas-storage-benchmark-test-"))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const documents = new ProjectDocuments(path.join(root, "session"))
-  const content = JSON.stringify({ schemaVersion: 2, packageKind: "rxncanvas-project", project: { id: "study", label: "Study" },
-    files: [{ id: "log", name: "source.log", kind: "Gaussian", status: "parsed", storedPath: "sources/source.log", parse: { parsed: true } }],
-    canvases: [{ id: "canvas", nodes: [], edges: [], barriers: [], annotations: [], viewport: { x: 0, y: 0, zoom: 1 } }], activeCanvasId: "canvas" })
-  const session = await documents.create(content)
-  await fs.writeFile(path.join(session.projectDirectory, "sources/source.log"), Buffer.from([0, 255, 13, 10, 23]))
-  const saved = await documents.save(content, path.join(root, "original.rxncanvas"))
+  await documents.create("study", initialChanges())
+  const rawPath = path.join(root, "source.log")
+  await fs.writeFile(rawPath, Buffer.from([0, 255, 13, 10, 23]))
+  const source = await stageSource(documents, "study", rawPath)
+  const saved = await documents.save("study", { tables: {}, sources: [{ id: source.id, sha256: source.checksum.slice(7), position: 0 }], images: [] }, 0, path.join(root, "original.rxncanvas"))
   const original = await fs.readFile(saved.filePath)
   await documents.dispose()
   const outputPath = path.join(root, "report.json")

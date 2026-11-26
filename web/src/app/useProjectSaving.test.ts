@@ -36,9 +36,10 @@ describe("project saving", () => {
   let autosaveProjectPackage: ReturnType<typeof vi.fn>
   beforeEach(() => {
     vi.useFakeTimers()
-    saveProjectPackage = vi.fn(async (payload) => ({ canceled: false, filePath: "/Study.rxncanvas", content: payload.content }))
-    autosaveProjectPackage = vi.fn(async (payload) => ({ canceled: false, filePath: "/Study.rxncanvas", content: payload.content }))
-    Object.defineProperty(window, "rxncanvasDesktop", { configurable: true, value: { saveProjectPackage, autosaveProjectPackage } as unknown as RxnCanvasDesktopApi })
+    saveProjectPackage = vi.fn(async (payload) => ({ canceled: false, applied: true, revision: payload.revision + 1, filePath: "/Study.rxncanvas" }))
+    autosaveProjectPackage = vi.fn(async (payload) => ({ canceled: false, applied: true, revision: payload.revision + 1, filePath: "/Study.rxncanvas" }))
+    const createProject = vi.fn(async ({ projectId }) => ({ projectId, revision: 0 }))
+    Object.defineProperty(window, "rxncanvasDesktop", { configurable: true, value: { createProject, saveProjectPackage, autosaveProjectPackage } as unknown as RxnCanvasDesktopApi })
   })
   afterEach(() => { delete window.rxncanvasDesktop; vi.useRealTimers() })
 
@@ -54,13 +55,7 @@ describe("project saving", () => {
 
   it("provides saved source metadata to the completion handler", async () => {
     const original = input()
-    original.files = [{ id: "source", name: "source.log", kind: "Gaussian", size: 20, status: "staged", preview: "original" }]
-    saveProjectPackage.mockImplementationOnce(async (payload) => {
-      const saved = JSON.parse(payload.content)
-      saved.files[0].storedPath = "sources/source.log"
-      saved.files[0].checksum = `sha256:${"a".repeat(64)}`
-      return { canceled: false, filePath: "/Study.rxncanvas", content: JSON.stringify(saved) }
-    })
+    original.files = [{ id: "source", name: "source.log", kind: "Gaussian", size: 20, status: "ready", preview: "", storedPath: "sources/source.log", checksum: `sha256:${"a".repeat(64)}` }]
     const hook = harness([original])
     await act(() => hook.result.current.save("study"))
     expect(hook.onSaved).toHaveBeenCalledWith(original, expect.objectContaining({ filePath: "/Study.rxncanvas" }), [
@@ -173,6 +168,67 @@ describe("project saving", () => {
     await act(async () => { await Promise.resolve() })
     await act(async () => { hook.result.current.choose("save"); await closing })
     expect(await closing).toBe(true)
+  })
+
+  it("shows desktop save errors natively and saves current edits when Save As is chosen", async () => {
+    const showProjectNotice = vi.fn(async () => ({ action: "saveAs" as const }))
+    Object.assign(window.rxncanvasDesktop!, { showProjectNotice })
+    saveProjectPackage.mockResolvedValueOnce({ canceled: false, applied: true, revision: 1, error: { code: "document_conflict", message: "The file changed outside this window." } })
+    const hook = harness()
+    await act(() => hook.result.current.save("study"))
+    expect(showProjectNotice).toHaveBeenCalledWith(expect.objectContaining({ title: "Could not save Study", allowSaveAs: true }))
+    expect(hook.onValidation.mock.calls.some(([, validation]) => validation?.valid === false)).toBe(false)
+    expect(saveProjectPackage).toHaveBeenLastCalledWith(expect.objectContaining({ saveAs: true, revision: 1 }))
+    expect(hook.result.current.isDirty("study")).toBe(false)
+  })
+
+  it("keeps a failed autosave dirty without repeatedly interrupting editing", async () => {
+    const showProjectNotice = vi.fn(async () => ({ action: "dismiss" as const }))
+    Object.assign(window.rxncanvasDesktop!, { showProjectNotice })
+    const original = input()
+    const hook = harness([original], true)
+    act(() => hook.result.current.markOpened(original, "/Study.rxncanvas"))
+    autosaveProjectPackage.mockRejectedValue(new Error("disk full"))
+    hook.rerender({ items: [input("study", "First edit")], automatic: true })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    hook.rerender({ items: [input("study", "Second edit")], automatic: true })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(autosaveProjectPackage).toHaveBeenCalledTimes(1)
+    expect(showProjectNotice).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.isDirty("study")).toBe(true)
+    await act(() => hook.result.current.save("study"))
+    expect(hook.result.current.isDirty("study")).toBe(false)
+  })
+
+  it("finishes a chosen Save As before a concurrent close checks for unsaved edits", async () => {
+    const choice = deferred<{ action: "saveAs" }>()
+    Object.assign(window.rxncanvasDesktop!, { showProjectNotice: vi.fn(() => choice.promise) })
+    saveProjectPackage.mockResolvedValueOnce({ canceled: false, applied: true, revision: 1, error: { code: "document_conflict", message: "Changed externally" } })
+    const hook = harness()
+    let saving!: Promise<boolean>
+    let closing!: Promise<boolean>
+    act(() => { saving = hook.result.current.save("study") })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    act(() => { closing = hook.result.current.guardProjects() })
+    await act(async () => { choice.resolve({ action: "saveAs" }); await saving; await closing })
+    expect(await saving).toBe(true)
+    expect(await closing).toBe(true)
+    expect(saveProjectPackage).toHaveBeenLastCalledWith(expect.objectContaining({ saveAs: true }))
+    expect(hook.result.current.confirmation).toBeNull()
+  })
+
+  it("resumes autosave after a manual save was refused during an import", async () => {
+    const original = input()
+    const hook = harness([original], true)
+    act(() => hook.result.current.markOpened(original, "/Study.rxncanvas"))
+    hook.rerender({ items: [input("study", "Edited")], automatic: true })
+    hook.imports.set("study", 1)
+    await act(() => hook.result.current.save("study"))
+    expect(saveProjectPackage).not.toHaveBeenCalled()
+    hook.imports.delete("study")
+    await act(() => hook.result.current.save("study", { automatic: true }))
+    expect(autosaveProjectPackage).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.isDirty("study")).toBe(false)
   })
 
   it("cancelling close resumes autosave and ignores Save commands while a prompt is open", async () => {

@@ -1,21 +1,11 @@
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { strToU8, zipSync } = require("fflate")
 const assert = require("node:assert/strict")
 const { getEngineStatus, runEngineRequest, shutdownEngineWorkers } = require("./engine-bridge.cjs")
-const {
-  exportManifestFile,
-  exportProjectWorkspaceArchive,
-  importProjectWorkspaceArchive,
-  materializeImportSourceFile,
-  projectManifestFile,
-  projectStateFile,
-  readProjectContent,
-  saveProjectContent,
-  saveProjectReportArtifact,
-  slimProjectPackageForPersistence,
-} = require("./project-store.cjs")
+const { ProjectDocuments } = require("./project-documents.cjs")
+const { graphRows, sourceRows, diffRows } = require("../shared/project-rows.mjs")
+const projectStateFile = path.join(".rxncanvas", "project.json")
 const {
   loadRecentProjects,
   loadRecentProjectsState,
@@ -32,7 +22,7 @@ const requiredFiles = [
   path.join(__dirname, "main.cjs"),
   path.join(__dirname, "preload.cjs"),
   path.join(__dirname, "engine-bridge.cjs"),
-  path.join(__dirname, "project-store.cjs"),
+  path.join(__dirname, "project-database-worker.cjs"),
   path.join(__dirname, "..", "dist", "index.html"),
 ]
 const fixtureDirectory = path.resolve(__dirname, "../../tests/fixtures")
@@ -45,8 +35,7 @@ async function main() {
   }
 
   await verifyRecentProjectsStore()
-  verifyVibrationPayloadSlimming()
-  await verifyProjectDirectoryStore()
+  await verifySQLiteDocument()
   await verifyLocalEngineFailureMode()
   await verifyLocalEngineParserCoverage()
 
@@ -115,42 +104,13 @@ async function main() {
 
   console.log("Electron desktop smoke files present")
   console.log("Electron recent projects store ready")
-  console.log("Electron project directory store ready")
+  console.log("Electron SQLite document store ready")
   console.log("RxnCanvas local engine failure path ready")
   console.log("RxnCanvas local parser coverage ready")
   console.log("RxnCanvas project engine commands ready")
   console.log("RxnCanvas import.preview ready")
   console.log("RxnCanvas import.register ready")
   console.log(`RxnCanvas local engine ready: ${status.data.engineVersion}`)
-}
-
-function verifyVibrationPayloadSlimming() {
-  const firstDisplacements = [{ atomIndex: 0, dx: 0.1, dy: 0, dz: 0 }]
-  const secondDisplacements = [{ atomIndex: 0, dx: 0, dy: 0.1, dz: 0 }]
-  const preview = {
-    atomCount: 1,
-    vibrationModes: [
-      { modeId: "mode-1", frequencyCm1: -300, displacements: firstDisplacements },
-      { modeId: "mode-2", frequencyCm1: 120, displacements: secondDisplacements },
-    ],
-  }
-  const slimmed = slimProjectPackageForPersistence({
-    files: [{
-      parse: {
-        coordinatePreview: preview,
-        candidates: [{ coordinatePreview: preview }],
-      },
-    }],
-  })
-  const parse = slimmed.files[0].parse
-  assert.deepEqual(parse.coordinatePreview, { candidateIndex: 0 })
-  const modes = parse.candidates[0].coordinatePreview.vibrationModes
-  if (JSON.stringify(modes[0]?.displacements) !== JSON.stringify(firstDisplacements)) {
-    throw new Error("RxnCanvas project persistence did not retain the first vibration mode")
-  }
-  if (!Array.isArray(modes[1]?.displacements) || modes[1].displacements.length !== 0) {
-    throw new Error("RxnCanvas project persistence retained non-primary vibration displacements")
-  }
 }
 
 async function verifyLocalEngineFailureMode() {
@@ -276,289 +236,27 @@ async function verifyRecentProjectsStore() {
   }
 }
 
-async function verifyProjectDirectoryStore() {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-project-store-"))
+async function verifySQLiteDocument() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-sqlite-smoke-"))
+  const documents = new ProjectDocuments(path.join(root, "session"))
   try {
-    const rawFilePath = path.join(tempDir, "gaussian.log")
-    fs.writeFileSync(rawFilePath, "SCF Done: E(RwB97XD) = -100.0", "utf8")
-    const projectPath = path.join(tempDir, "Alpha Study")
-    const projectContent = JSON.stringify({
-      schemaVersion: 2,
-      packageKind: "rxncanvas-project",
-      project: { id: "alpha-study", label: "Alpha Study", meta: "open" },
-      files: [{
-        id: "gaussian-log",
-        name: "gaussian.log",
-        kind: "Gaussian",
-        size: 31,
-        status: "parsed",
-        preview: "SCF Done: E(RwB97XD) = -100.0",
-        sourcePath: rawFilePath,
-      }],
-      canvases: [{
-        id: "canvas-1",
-        label: "画布 1",
-        nodes: [],
-        edges: [],
-        barriers: [],
-        viewport: { x: 0, y: 0, zoom: 1 },
-        selectedNodeIds: [],
-        selectedEdgeIds: [],
-        selectedBarrierIds: [],
-      }],
-      activeCanvasId: "canvas-1",
-      savedAt: "2026-06-14T00:00:00.000Z",
-    })
-
-    const legacyJsonPath = path.join(tempDir, "alpha-study.rxncanvas.json")
-    const legacyProject = await saveProjectContent(legacyJsonPath, projectContent)
-    if (JSON.parse(legacyProject.content).files?.[0]?.sourcePath) {
-      throw new Error("Legacy JSON project save leaked sourcePath")
-    }
-
-    const savedProject = await saveProjectContent(projectPath, projectContent)
-    if (savedProject.projectDirectory !== projectPath) {
-      throw new Error(`Project directory path mismatch: ${JSON.stringify(savedProject)}`)
-    }
-    if (
-      !fs.existsSync(path.join(projectPath, projectStateFile))
-      || !fs.existsSync(path.join(projectPath, projectManifestFile))
-      || !fs.existsSync(path.join(projectPath, "sources"))
-      || !fs.existsSync(path.join(projectPath, "exports"))
-    ) {
-      throw new Error("Project workspace state files were not written")
-    }
-
-    const restored = JSON.parse(await readProjectContent(projectPath))
-    const storedPath = restored.files?.[0]?.storedPath
-    if (!storedPath || restored.files[0].sourcePath || !restored.files[0].checksum?.startsWith("sha256:")) {
-      throw new Error(`Project source metadata not normalized: ${JSON.stringify(restored.files?.[0])}`)
-    }
-    const storedRaw = fs.readFileSync(path.join(projectPath, storedPath), "utf8")
-    if (!storedRaw.includes("SCF Done")) {
-      throw new Error(`Project source copy failed: ${storedRaw}`)
-    }
-
-    let missingPayloadFailed = false
-    try {
-      await materializeImportSourceFile(projectPath, {
-        id: "missing-source-payload",
-        name: "missing-source-payload.log",
-        size: 0,
-        preview: "",
-      }, 99, { usedStoredPaths: new Set() })
-    } catch (error) {
-      missingPayloadFailed = /readable native file path/.test(error instanceof Error ? error.message : String(error))
-    }
-    if (!missingPayloadFailed) {
-      throw new Error("Project source import without file path or content did not fail")
-    }
-    if (fs.existsSync(path.join(projectPath, "sources", "missing-source-payload.log"))) {
-      throw new Error("Project source import wrote an empty source file for a missing payload")
-    }
-
-    const orphanRawPath = path.join(tempDir, "orphan-name.log")
-    fs.writeFileSync(orphanRawPath, "SCF Done: E(RwB97XD) = -111.0", "utf8")
-    fs.writeFileSync(path.join(projectPath, "sources", "orphan-name.log"), "old orphan bytes", "utf8")
-    const rematerializedOrphan = await materializeImportSourceFile(projectPath, {
-      id: "orphan-name",
-      name: "orphan-name.log",
-      size: 31,
-      preview: "",
-      storedPath: "sources/orphan-name.log",
-      sourcePath: orphanRawPath,
-    }, 0, { usedStoredPaths: new Set(), referencedStoredPaths: [storedPath] })
-    if (rematerializedOrphan.storedPath !== "sources/orphan-name.log") {
-      throw new Error(`Project source import did not reuse the same-name source path: ${JSON.stringify(rematerializedOrphan)}`)
-    }
-    if (!fs.readFileSync(path.join(projectPath, "sources", "orphan-name.log"), "utf8").includes("-111.0")) {
-      throw new Error("Project source import did not replace existing same-name bytes")
-    }
-
-    const referencedRawPath = path.join(tempDir, "referenced-name.log")
-    fs.writeFileSync(referencedRawPath, "SCF Done: E(RwB97XD) = -112.0", "utf8")
-    fs.writeFileSync(path.join(projectPath, "sources", "referenced-name.log"), "referenced bytes", "utf8")
-    const materializedReferenced = await materializeImportSourceFile(projectPath, {
-      id: "referenced-name",
-      name: "referenced-name.log",
-      size: 31,
-      preview: "",
-      storedPath: "sources/referenced-name.log",
-      sourcePath: referencedRawPath,
-    }, 0, { usedStoredPaths: new Set(), referencedStoredPaths: [storedPath, "sources/referenced-name.log"] })
-    if (materializedReferenced.storedPath !== "sources/referenced-name.log") {
-      throw new Error(`Project source import did not replace the referenced same-name source: ${JSON.stringify(materializedReferenced)}`)
-    }
-    if (!fs.readFileSync(path.join(projectPath, "sources", "referenced-name.log"), "utf8").includes("-112.0")) {
-      throw new Error("Project source import did not update referenced same-name bytes")
-    }
-
-    const emptyPreviewSavePath = path.join(tempDir, "Empty Preview Study")
-    const emptyPreviewProject = {
-      ...JSON.parse(projectContent),
-      project: { id: "empty-preview-study", label: "Empty Preview Study", meta: "open" },
-      files: [{
-        id: "empty-preview-source",
-        name: "empty-preview.log",
-        kind: "Gaussian",
-        size: 0,
-        status: "staged",
-        preview: "",
-      }],
-    }
-    const savedEmptyPreview = await saveProjectContent(emptyPreviewSavePath, JSON.stringify(emptyPreviewProject))
-    const restoredEmptyPreview = JSON.parse(savedEmptyPreview.content)
-    if (restoredEmptyPreview.files?.[0]?.storedPath || restoredEmptyPreview.files?.[0]?.checksum) {
-      throw new Error(`Project save persisted metadata for an empty source payload: ${savedEmptyPreview.content}`)
-    }
-    if (fs.existsSync(path.join(emptyPreviewSavePath, "sources", "empty-preview.log"))) {
-      throw new Error("Project save wrote an empty source file for an empty preview payload")
-    }
-
-    const sampledPreviewSavePath = path.join(tempDir, "Sampled Preview Study")
-    const sampledPreviewProject = {
-      ...JSON.parse(projectContent),
-      project: { id: "sampled-preview-study", label: "Sampled Preview Study", meta: "open" },
-      files: [{
-        id: "sampled-preview-source",
-        name: "sampled-preview.log",
-        kind: "Gaussian",
-        size: 900100,
-        status: "parsed",
-        preview: "head\n[... RxnCanvas preview skipped 900000 bytes ...]\ntail",
-        parse: { parsed: true },
-      }],
-    }
-    const savedSampledPreview = await saveProjectContent(sampledPreviewSavePath, JSON.stringify(sampledPreviewProject))
-    const restoredSampledPreview = JSON.parse(savedSampledPreview.content)
-    const sampledStoredPath = restoredSampledPreview.files?.[0]?.storedPath
-    if (!sampledStoredPath || restoredSampledPreview.files[0].checksum) {
-      throw new Error(`Project save did not preserve missing-source metadata: ${savedSampledPreview.content}`)
-    }
-    if (fs.existsSync(path.join(sampledPreviewSavePath, sampledStoredPath))) {
-      throw new Error("Project save materialized sampled preview text as a source file")
-    }
-    const sampledValidation = await runEngineRequest({
-      command: "project.validate",
-      content: savedSampledPreview.content,
-      projectPath: sampledPreviewSavePath,
-    }, { timeoutMs: 5000 })
-    if (!sampledValidation.ok || !sampledValidation.data?.issues?.some((issue) => issue.code === "source_missing")) {
-      throw new Error(`Sampled preview missing-source validation failed: ${JSON.stringify(sampledValidation)}`)
-    }
-
-    const rawFilePathB = path.join(tempDir, "4b.log")
-    const rawFilePathC = path.join(tempDir, "4b-sol.log")
-    fs.writeFileSync(rawFilePathB, "SCF Done: E(RwB97XD) = -101.0", "utf8")
-    fs.writeFileSync(rawFilePathC, "SCF Done: E(RwB97XD) = -102.0", "utf8")
-    const multiSourceProject = {
-      ...JSON.parse(projectContent),
-      files: [
-        JSON.parse(projectContent).files[0],
-        {
-          id: "desktop-file-4b",
-          name: "4b.log",
-          kind: "Gaussian",
-          size: 31,
-          status: "parsed",
-          preview: "SCF Done: E(RwB97XD) = -101.0",
-          sourcePath: rawFilePathB,
-        },
-        {
-          id: "desktop-file-4b-sol",
-          name: "4b-sol.log",
-          kind: "Gaussian",
-          size: 31,
-          status: "parsed",
-          preview: "SCF Done: E(RwB97XD) = -102.0",
-          sourcePath: rawFilePathC,
-        },
-      ],
-    }
-    const savedMultiSource = await saveProjectContent(projectPath, JSON.stringify(multiSourceProject), {
-      previousProjectDirectory: projectPath,
-    })
-    const restoredMultiSource = JSON.parse(savedMultiSource.content)
-    const keptSourcePathBeforeDelete = restoredMultiSource.files?.[2]?.storedPath
-    const deletedMiddleSourceProject = {
-      ...restoredMultiSource,
-      files: [restoredMultiSource.files[0], restoredMultiSource.files[2]],
-    }
-    const savedAfterDelete = await saveProjectContent(projectPath, JSON.stringify(deletedMiddleSourceProject), {
-      previousProjectDirectory: projectPath,
-    })
-    const restoredAfterDelete = JSON.parse(savedAfterDelete.content)
-    if (restoredAfterDelete.files?.length !== 2) {
-      throw new Error(`Project source deletion did not persist file count: ${savedAfterDelete.content}`)
-    }
-    if (restoredAfterDelete.files?.[1]?.storedPath !== keptSourcePathBeforeDelete) {
-      throw new Error(`Project source deletion renumbered a kept source: ${JSON.stringify({
-        before: keptSourcePathBeforeDelete,
-        after: restoredAfterDelete.files?.[1]?.storedPath,
-      })}`)
-    }
-    if (!fs.readFileSync(path.join(projectPath, keptSourcePathBeforeDelete), "utf8").includes("-102.0")) {
-      throw new Error("Project source deletion did not preserve kept source bytes")
-    }
-    if (fs.existsSync(path.join(projectPath, restoredMultiSource.files?.[1]?.storedPath))) {
-      throw new Error("Project source deletion left an unreferenced middle source copy")
-    }
-
-    const artifactContent = Buffer.from("png-bytes")
-    const artifactResult = await saveProjectReportArtifact(projectPath, {
-      defaultName: "rxncanvas-profile.png",
-      mimeType: "image/png",
-      encoding: "base64",
-      content: artifactContent.toString("base64"),
-    })
-    if (!fs.existsSync(artifactResult.filePath)) {
-      throw new Error(`Project artifact was not written: ${JSON.stringify(artifactResult)}`)
-    }
-    const exportManifest = JSON.parse(fs.readFileSync(path.join(projectPath, exportManifestFile), "utf8"))
-    if (exportManifest.artifacts?.[0]?.path !== "exports/rxncanvas-profile.png") {
-      throw new Error(`Project export manifest was not updated: ${JSON.stringify(exportManifest)}`)
-    }
-
-    const archivePath = path.join(tempDir, "alpha-study.rxncanvas.zip")
-    await exportProjectWorkspaceArchive(projectPath, archivePath)
-    const archiveBytes = fs.readFileSync(archivePath)
-    for (const entryName of [".rxncanvas/project.json", ".rxncanvas/manifest.json", "sources/gaussian.log", "exports/manifest.json"]) {
-      if (!archiveBytes.includes(Buffer.from(entryName))) {
-        throw new Error(`Project archive is missing ${entryName}`)
-      }
-    }
-
-    const importedProjectPath = path.join(tempDir, "Imported Alpha Study")
-    const importedArchive = await importProjectWorkspaceArchive(archivePath, importedProjectPath)
-    const importedContent = JSON.parse(await readProjectContent(importedArchive.projectDirectory))
-    if (importedContent.project?.id !== "alpha-study") {
-      throw new Error(`Imported project archive did not restore project content: ${JSON.stringify(importedContent.project)}`)
-    }
-    if (!fs.existsSync(path.join(importedProjectPath, "sources", "gaussian.log"))) {
-      throw new Error("Imported project archive did not restore source files")
-    }
-
-    const symlinkArchivePath = path.join(tempDir, "symlink-escape.rxncanvas.zip")
-    fs.writeFileSync(symlinkArchivePath, zipSync({
-      [projectStateFile.split(path.sep).join("/")]: strToU8(projectContent),
-      "sources/escape.log": [strToU8("../../outside-project.log"), { os: 3, attrs: 0o120777 << 16 }],
-    }))
-    const symlinkImportPath = path.join(tempDir, "Symlink Escape")
-    const escapedFilePath = path.join(tempDir, "outside-project.log")
-    let symlinkArchiveRejected = false
-    try {
-      await importProjectWorkspaceArchive(symlinkArchivePath, symlinkImportPath)
-    } catch (error) {
-      symlinkArchiveRejected = /symbolic link or unsupported file type/.test(error instanceof Error ? error.message : String(error))
-    }
-    if (!symlinkArchiveRejected) {
-      throw new Error("Project archive import did not reject a symbolic link entry")
-    }
-    if (fs.existsSync(symlinkImportPath) || fs.existsSync(escapedFilePath)) {
-      throw new Error("Rejected symbolic link archive wrote files outside its temporary import directory")
-    }
+    const state = { project: { id: "smoke", label: "Smoke" }, activeCanvasId: "canvas", canvases: [{ id: "canvas", label: "Path", nodes: [], edges: [], barriers: [], viewport: { x: 0, y: 0, zoom: 1 } }] }
+    await documents.create("smoke", { tables: diffRows(undefined, graphRows(state)), sources: [], images: [] })
+    const raw = Buffer.from([0, 255, 13, 10, 65])
+    const sourcePath = path.join(root, "original.log")
+    fs.writeFileSync(sourcePath, raw)
+    const pending = await documents.request("smoke", "stageBytes", { filePath: sourcePath })
+    const source = { id: "source", name: "original.log", kind: "Gaussian", status: "ready", size: raw.length, checksum: pending.checksum }
+    await documents.request("smoke", "stageRows", { token: pending.token, rows: sourceRows(source).rows })
+    const saved = await documents.save("smoke", { tables: {}, sources: [{ id: "source", sha256: pending.checksum.slice(7), position: 0 }], images: [] }, 0, path.join(root, "Smoke.rxncanvas"))
+    assert.equal(saved.error, undefined)
+    await documents.forget("smoke")
+    const opened = await documents.open(saved.filePath)
+    const extracted = await documents.request(opened.projectId, "materialize", { sourceId: "source", sha256: pending.checksum.slice(7) })
+    assert.deepEqual(fs.readFileSync(extracted.filePath), raw)
   } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true })
+    await documents.dispose()
+    fs.rmSync(root, { recursive: true, force: true })
   }
 }
 

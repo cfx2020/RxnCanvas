@@ -409,9 +409,9 @@ export function projectWorkspaceWithImportPlan(
     .filter((sourceFileId) => existingNodeSourceFileIds.has(sourceFileId)))
   const appendedAutoNodes = options.targetCanvasId && !targetCanvas
     ? []
-    : autoNodes.filter((node) => (
+    : uniqueImportNodes(targetSnapshot, autoNodes.filter((node) => (
         !node.sourceFileId || !suppressedAutoNodeSourceFileIds.has(node.sourceFileId)
-      ))
+      )))
   const updatedImportCanvas = {
     ...importCanvas,
     nodes: [
@@ -582,10 +582,22 @@ function nodeWithRefreshedSourceData(node: FlowNode, file: SourceFile): FlowNode
   }
 }
 
+function uniqueImportNodes(targetSnapshot: ProjectWorkspaceSnapshot, nodes: FlowNode[]): FlowNode[] {
+  const used = new Set(targetSnapshot.canvases.flatMap(canvas => canvas.nodes.map(node => node.id)))
+  return nodes.map(node => {
+    let id = node.id
+    let suffix = 2
+    while (used.has(id)) id = `${node.id}-${suffix++}`
+    used.add(id)
+    return id === node.id ? node : { ...node, id }
+  })
+}
+
 export function projectWorkspaceWithRegisteredImportNodes(
   targetSnapshot: ProjectWorkspaceSnapshot,
   createdNodes: FlowNode[],
 ): ProjectWorkspaceSnapshot {
+  createdNodes = uniqueImportNodes(targetSnapshot, createdNodes)
   const firstNode = createdNodes[0]
   const activeCanvas = activeCanvasSnapshot(targetSnapshot)
   return projectWorkspaceSnapshot({

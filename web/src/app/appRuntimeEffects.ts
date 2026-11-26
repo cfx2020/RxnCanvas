@@ -1,12 +1,14 @@
+import type { DocumentChanges } from "../../shared/project-rows.mjs"
+import { restoreStoredProject, saveStoredProject, type StorageOpenResult, type StorageSaveResult } from "./projectStorage"
 import type {
   ProjectSummary,
   RxnCanvasProjectCanvas,
   SourceFile,
 } from "../domain/projectPackages"
+import { safeProjectFileStem } from "../domain/projectPackages"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
 import type { ReportExportFormat } from "../domain/reportExports"
 import type { StructurePerceptionInput, StructurePerceptionResponse } from "../domain/structurePerception"
-import { saveBrowserProject } from "./browserProjectDocuments"
 import {
   engineStatusFailure,
   type DesktopEngineStatus,
@@ -26,7 +28,6 @@ import type {
 } from "./importRegistration"
 import {
   projectPackageOpenRuntimeTransition,
-  serializeProjectPackage,
   type ProjectValidationPayload,
 } from "./projectPackageWorkflow"
 
@@ -44,57 +45,26 @@ export type RxnCanvasDesktopApi = {
       message: string
     }>
   }) => Promise<{ ok: boolean; shown?: boolean }>
+  showProjectNotice?: (payload: {
+    title: string
+    message: string
+    severity?: "error" | "warning"
+    allowSaveAs?: boolean
+  }) => Promise<{ action: "saveAs" | "dismiss" }>
   filePathForFile?: (file: File) => string
   registerImportCandidates?: (payload: DesktopImportRegistrationPayload) => Promise<DesktopImportRegistrationResponse>
-  parseSourcePreview?: (payload: {
-    projectId?: string
-    name: string
-    size?: number
-    preview?: string
-    storedPath?: string
-    sourcePath?: string
-  }) => Promise<{
-    ok: boolean
-    data?: {
-      parse?: SourceParseResult | null
-      size?: number
-      checksum?: string
-      parseChecksum?: string
-    }
-    error?: { code: string; message: string }
-  }>
-  inspectProjectSourceFiles?: (payload: {
-    projectId: string
-    projectDirectory?: string | null
-    files: Array<{ id: string; storedPath: string }>
-  }) => Promise<{
-    ok: boolean
-    data?: {
-      files: Array<{
-        id: string
-        storedPath: string
-        size?: number
-        checksum?: string
-        error?: string
-      }>
-    }
-    error?: { code: string; message: string }
-  }>
+  projectRequest?: (payload: { projectId: string; operation: string; args: unknown }) => Promise<unknown>
   saveReportArtifact: (payload: {
     defaultName: string
     mimeType: string
     encoding: "utf8" | "base64"
     content: string
   }) => Promise<{ canceled: boolean; filePath?: string }>
-  createProject?: (payload: {
-    projectLabel: string
-    defaultName: string
-    content: string
-  }) => Promise<ProjectPackageSaveResult>
-  openProjectPackage: () => Promise<ProjectPackageOpenResult>
-  getStartupProjectContent?: () => Promise<ProjectPackageOpenResult>
-  saveProjectPackage: (payload: { defaultName: string; content: string; saveAs?: boolean }) => Promise<ProjectPackageSaveResult>
-  autosaveProjectPackage?: (payload: { defaultName: string; content: string }) => Promise<ProjectPackageSaveResult>
+  createProject?: (payload: { projectId: string; changes: DocumentChanges }) => Promise<StorageOpenResult>
+  openProjectPackage: () => Promise<StorageOpenResult>
+  getStartupProjectContent?: () => Promise<{ canceled: boolean; projectContents?: StorageOpenResult[] }>
+  saveProjectPackage: (payload: { projectId: string; defaultName: string; changes: DocumentChanges; revision: number; saveAs?: boolean }) => Promise<StorageSaveResult>
+  autosaveProjectPackage?: (payload: { projectId: string; defaultName: string; changes: DocumentChanges; revision: number }) => Promise<StorageSaveResult>
   setActiveProject?: (payload: {
     projectId: string
     projectDirectory?: string | null
@@ -104,6 +74,8 @@ export type RxnCanvasDesktopApi = {
     projectDirectory?: string | null
   }) => Promise<{ ok: boolean; projectDirectory?: string | null; error?: string }>
   openSourceFile?: (payload: {
+    sourceId?: string
+    checksum?: string
     projectId?: string
     storedPath?: string
     sourcePath?: string
@@ -150,7 +122,7 @@ export type RxnCanvasDesktopApi = {
   onMenuOpenProject: (callback: () => void) => () => void
   onMenuSaveProject: (callback: () => void) => () => void
   onMenuExport: (callback: (format: ReportExportFormat) => void) => () => void
-  onOpenProjectContent: (callback: (payload: ProjectPackageOpenPayload) => void) => () => void
+  onOpenProjectContent: (callback: (payload: StorageOpenResult) => void) => () => void
 }
 
 declare global {
@@ -168,6 +140,7 @@ export type ProjectPackageSaveResult = {
 }
 
 export type ProjectPackageOpenPayload = {
+  projectId?: string
   alreadyOpen?: boolean
   content: string
   filePath?: string | null
@@ -188,6 +161,7 @@ export type ProjectPackageOpenResult = {
 }
 
 export type RestoreProjectPackageOptions = {
+  projectId?: string
   filePath?: string | null
   alreadyOpen?: boolean
   projectDirectory?: string | null
@@ -214,7 +188,10 @@ function startupProjectRequest(
   const pendingRequest = pendingStartupProjectRequests.get(desktopApi)
   if (pendingRequest) return pendingRequest
 
-  const request = desktopApi.getStartupProjectContent!()
+  const request = desktopApi.getStartupProjectContent!().then(async result => ({
+    canceled: result.canceled,
+    projectContents: await Promise.all((result.projectContents ?? []).map(restoreStoredProject)),
+  }))
   pendingStartupProjectRequests.set(desktopApi, request)
   const clearRequest = () => {
     if (pendingStartupProjectRequests.get(desktopApi) === request) {
@@ -239,12 +216,14 @@ export async function openProjectPackageFromRuntime({
     projectInput?.click()
     return
   }
-  const result = await desktopApi?.openProjectPackage()
-  if (!result || result.canceled || !result.content) return
+  const opened = await desktopApi?.openProjectPackage()
+  if (!opened || opened.canceled) return
+  const result = await restoreStoredProject(opened)
   restoreProjectPackage(result.content, result.validation, {
     projectDirectory: result.projectDirectory,
     filePath: result.filePath,
     alreadyOpen: result.alreadyOpen,
+    projectId: result.projectId,
   })
 }
 
@@ -267,25 +246,8 @@ export async function saveProjectPackageToRuntime({
   saveAs?: boolean
   setProjectValidation: (validation: ProjectValidationPayload | null) => void
 }): Promise<ProjectPackageSaveResult | null> {
-  const desktopSaveAvailable = Boolean(desktopApi?.saveProjectPackage)
-  const { content, defaultName } = serializeProjectPackage({
-    project,
-    files,
-    canvases,
-    activeCanvasId,
-    energySettings,
-  }, desktopSaveAvailable ? "desktop" : "browser")
-  if (desktopSaveAvailable) {
-    const result = await desktopApi?.saveProjectPackage({
-      defaultName,
-      content,
-      saveAs,
-    })
-    if (result && !result.canceled) setProjectValidation(result.validation ?? null)
-    return result ?? null
-  }
-  const result = await saveBrowserProject(content, defaultName)
-  setProjectValidation(null)
+  const result = await saveStoredProject({ project, files, canvases, activeCanvasId, energySettings }, `${safeProjectFileStem(project.label)}.rxncanvas`, saveAs, false, desktopApi)
+  if (!result.canceled) setProjectValidation(result.validation ?? null)
   return result
 }
 
@@ -307,14 +269,7 @@ export async function autosaveProjectPackageToRuntime({
   setProjectValidation: (validation: ProjectValidationPayload | null) => void
 }): Promise<ProjectPackageSaveResult | null> {
   if (!desktopApi?.autosaveProjectPackage) return null
-  const { content, defaultName } = serializeProjectPackage({
-    project,
-    files,
-    canvases,
-    activeCanvasId,
-    energySettings,
-  }, "desktop")
-  const result = await desktopApi.autosaveProjectPackage({ defaultName, content })
+  const result = await saveStoredProject({ project, files, canvases, activeCanvasId, energySettings }, `${safeProjectFileStem(project.label)}.rxncanvas`, false, true, desktopApi)
   if (!result.canceled) setProjectValidation(result.validation ?? null)
   return result
 }
@@ -337,11 +292,9 @@ export function subscribeProjectPackageRuntimeMenus({
     desktopApi?.onMenuSaveProject?.(saveProjectPackage),
     saveProjectAs ? desktopApi?.onMenuSaveProjectAs?.(saveProjectAs) : undefined,
     desktopApi?.onOpenProjectContent?.((payload) => {
-      restoreProjectPackage(payload.content, payload.validation, {
-        projectDirectory: payload.projectDirectory,
-        filePath: payload.filePath,
-        alreadyOpen: payload.alreadyOpen,
-      })
+      void restoreStoredProject(payload).then(result => restoreProjectPackage(result.content, result.validation, {
+        projectDirectory: result.projectDirectory, filePath: result.filePath, alreadyOpen: result.alreadyOpen, projectId: result.projectId,
+      }))
     }),
   ].filter((dispose): dispose is () => void => typeof dispose === "function")
   return () => {

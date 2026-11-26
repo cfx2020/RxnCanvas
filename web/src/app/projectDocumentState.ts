@@ -14,7 +14,7 @@ export function projectDocumentState(input: ProjectPackageSerializationInput) {
       nodes: arrayKey(canvas.nodes),
       edges: arrayKey(canvas.edges),
       barriers: arrayKey(canvas.barriers),
-      annotations: arrayKey(canvas.annotations ?? emptyAnnotations),
+      annotations: documentJson((canvas.annotations ?? emptyAnnotations).map(annotation => annotation.type === "image" && annotation.imageFile ? { ...annotation, dataUrl: "" } : annotation)),
     })),
     energySettings: JSON.stringify(input.energySettings ?? { baselineNodeId: null, energySource: "solution" }),
   }
@@ -43,15 +43,25 @@ const emptyAnnotations: never[] = []
 function arrayKey(value: object): string {
   let key = arrayKeys.get(value)
   if (key === undefined) {
-    key = JSON.stringify(value)
+    key = documentJson(value)
     arrayKeys.set(value, key)
   }
   return key
 }
 
+function documentJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)
+}
+
 function sourceDocumentKey(file: SourceFile): string {
   let key = sourceKeys.get(file)
   if (key === undefined) {
+    if (file.checksum) {
+      key = JSON.stringify({ id: file.id, name: file.name, kind: file.kind, size: file.size, status: file.status, checksum: file.checksum, parseChecksum: file.parseChecksum })
+      sourceKeys.set(file, key)
+      return key
+    }
     const { sourcePath: _sourcePath, storedPath: _storedPath, ...content } = normalizeSourceFileForPersistence(file)
     key = JSON.stringify(content)
     sourceKeys.set(file, key)

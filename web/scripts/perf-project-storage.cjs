@@ -7,7 +7,7 @@ const path = require("node:path")
 const { performance } = require("node:perf_hooks")
 const { parseArgs } = require("node:util")
 const { ProjectDocuments } = require("../electron/project-documents.cjs")
-const { exportProjectWorkspaceArchive, saveProjectContent } = require("../electron/project-store.cjs")
+const { decodeOverview, sourceRows } = require("../shared/project-rows.mjs")
 
 async function sha256(filePath) {
   const digest = crypto.createHash("sha256")
@@ -15,15 +15,14 @@ async function sha256(filePath) {
   return digest.digest("hex")
 }
 
-async function sourceInventory(directory, project) {
+async function sourceInventory(documents, opened) {
   const sources = []
-  for (const file of project.files) {
-    assert.equal(typeof file.storedPath, "string", `No original source for ${file.name}`)
-    const sourcePath = path.resolve(directory, file.storedPath)
-    assert.ok(sourcePath.startsWith(`${path.resolve(directory)}${path.sep}`), "Unsafe benchmark source path")
-    sources.push({ id: file.id, storedPath: file.storedPath, bytes: (await fs.stat(sourcePath)).size, sha256: await sha256(sourcePath) })
+  for (const source of opened.overview.sources) {
+    const original = await documents.request(opened.projectId, "materialize", { sourceId: source.id, sha256: source.sha256 })
+    assert.equal(await sha256(original.filePath), source.sha256)
+    sources.push({ id: source.id, bytes: source.byte_size, sha256: source.sha256 })
   }
-  return sources.sort((left, right) => left.id.localeCompare(right.id))
+  return sources.sort((a, b) => a.id.localeCompare(b.id))
 }
 
 async function measure(operation) {
@@ -46,26 +45,6 @@ async function measure(operation) {
   } finally {
     clearInterval(sampler)
   }
-}
-
-async function scaleProjectSources(directory, content, scale) {
-  const project = JSON.parse(content)
-  const originalFiles = [...project.files]
-  for (let copy = 2; copy <= scale; copy++) {
-    for (const file of originalFiles) {
-      const storedPath = `sources/perf-${copy}-${path.posix.basename(file.storedPath)}`
-      await fs.copyFile(path.join(directory, file.storedPath), path.join(directory, storedPath))
-      const { sourcePath: _sourcePath, ...original } = file
-      project.files.push({ ...original, id: `${file.id}-perf-${copy}`, storedPath })
-    }
-  }
-  return JSON.stringify(project)
-}
-
-function editedContent(content, suffix) {
-  const project = JSON.parse(content)
-  project.project.label = `${project.project.label} ${suffix}`
-  return JSON.stringify(project)
 }
 
 async function assertSeparateOutput(projectPath, outputPath) {
@@ -91,52 +70,53 @@ async function runBenchmark({ projectPath, samples = 3, scale = 1, outputPath })
   try {
     const fixturePath = path.join(root, "fixture.rxncanvas")
     await fs.copyFile(projectPath, fixturePath)
+    let opened = await measure(() => documents.open(fixturePath))
+    let current = opened.value
+    let revision = 0
+    let sources = current.overview.sources.map(s => ({ id: s.id, sha256: s.sha256, position: s.position }))
     if (scale > 1) {
-      const builder = new ProjectDocuments(path.join(root, "preparation"))
-      try {
-        const opened = await builder.open(fixturePath)
-        const content = await scaleProjectSources(opened.projectDirectory, opened.content, scale)
-        preparation = (await measure(() => builder.save(content))).metrics
-      } finally {
-        await builder.dispose()
-      }
+      const prepared = await measure(async () => {
+        const details = await documents.request(current.projectId, "details", { sources, parts: ["atoms", "modes", "displacements"] })
+        const project = decodeOverview(current.overview, current.projectId, details)
+        for (let copy = 2; copy <= scale; copy++) for (const file of project.files) {
+          const original = await documents.request(current.projectId, "materialize", { sourceId: file.id, sha256: file.checksum.slice(7) })
+          const pending = await documents.request(current.projectId, "stageBytes", { filePath: original.filePath })
+          const duplicate = { ...file, id: file.id + "-perf-" + copy }
+          await documents.request(current.projectId, "stageRows", { token: pending.token, rows: sourceRows(duplicate).rows })
+          sources.push({ id: duplicate.id, sha256: pending.checksum.slice(7), position: sources.length })
+        }
+        const result = await documents.save(current.projectId, { tables: {}, sources, images: [] }, revision)
+        assert.equal(result.error, undefined)
+        await documents.forget(current.projectId)
+      })
+      preparation = prepared.metrics
+      opened = await measure(() => documents.open(fixturePath))
+      current = opened.value
+      revision = 0
     }
-    const opened = await measure(() => documents.open(fixturePath))
-    let content = opened.value.content
-    const projectDirectory = opened.value.projectDirectory
-    const project = JSON.parse(content)
-    const originalSources = await sourceInventory(projectDirectory, project)
+    const originalSources = await sourceInventory(documents, current)
     const runs = []
     for (let sample = 1; sample <= samples; sample++) {
-      const nextContent = editedContent(content, `[storage sample ${sample}]`)
-      const metadata = await measure(() => saveProjectContent(projectDirectory, nextContent))
-      const archive = await measure(() => exportProjectWorkspaceArchive(projectDirectory, path.join(root, "archive-only.rxncanvas"), {
-        archive: documents.get(project.project.id).archive, requireSources: true,
-      }))
-      const saved = await measure(() => documents.save(editedContent(metadata.value.content, "[ordinary save]")))
-      content = saved.value.content
-      runs.push({ sample, metadataSave: metadata.metrics, archiveWrite: archive.metrics, documentSave: saved.metrics })
+      const row = { ...current.overview.project, label: current.overview.project.label + " [sample " + sample + "]" }
+      const saved = await measure(() => documents.save(current.projectId, { tables: { project: { upsert: [row], delete: [] } }, sources, images: [] }, revision))
+      assert.equal(saved.value.error, undefined)
+      revision = saved.value.revision
+      current.overview.project = row
+      runs.push({ sample, documentSave: saved.metrics })
     }
-    const reader = new ProjectDocuments(path.join(root, "verification"))
-    let verification
-    try {
-      const reopened = await reader.open(fixturePath)
-      const savedProject = JSON.parse(reopened.content)
-      assert.equal(savedProject.project.label, JSON.parse(content).project.label)
-      const savedSources = await sourceInventory(reopened.projectDirectory, savedProject)
-      assert.deepEqual(savedSources, originalSources, "Saving must preserve every original source byte")
-      verification = { originalSourceCount: savedSources.length, sourceBytes: savedSources.reduce((sum, source) => sum + source.bytes, 0), exactSourceBytesPreserved: true }
-    } finally {
-      await reader.dispose()
-    }
+    await documents.forget(current.projectId)
+    const reopened = await documents.open(fixturePath)
+    assert.deepEqual(reopened.overview, current.overview)
+    const savedSources = await sourceInventory(documents, reopened)
+    assert.deepEqual(savedSources, originalSources)
     const report = {
-      benchmark: "project-storage", generatedAt: new Date().toISOString(), platform: process.platform, node: process.version,
-      projectPath, samples, scale, inputArchiveBytes: (await fs.stat(projectPath)).size,
-      fixtureArchiveBytes: (await fs.stat(fixturePath)).size, stateBytes: Buffer.byteLength(content),
-      canvasCount: project.canvases?.length ?? 1, sourceCount: project.files.length,
-      nodeCount: (project.canvases ?? [{ nodes: project.nodes }]).reduce((sum, canvas) => sum + (canvas.nodes?.length ?? 0), 0),
-      open: opened.metrics, preparation, runs, verification,
-      notes: ["Storage only: excludes renderer serialization, chemistry parsing, and drawing.", "Open uses a fresh editing session; filesystem caches are not flushed.", "Archive-only writes use the current production archive reuse descriptor.", "RSS is process-wide; sampled peaks can miss short synchronous spikes. CPU includes process work during each measured stage.", "Scaled runs include fixture preparation allocations in process memory and do not represent cold-start footprint.", "Metadata and archive stages precede each ordinary save; source fingerprints can be evicted when the production cache is full."],
+      benchmark: "sqlite-project-storage", generatedAt: new Date().toISOString(), platform: process.platform, node: process.version,
+      projectPath, samples, scale, inputDocumentBytes: (await fs.stat(projectPath)).size,
+      fixtureDocumentBytes: (await fs.stat(fixturePath)).size, overviewBytes: Buffer.byteLength(JSON.stringify(current.overview)),
+      canvasCount: current.overview.canvases.length, sourceCount: sources.length, nodeCount: current.overview.nodes.length,
+      open: opened.metrics, preparation, runs,
+      verification: { originalSourceCount: savedSources.length, sourceBytes: savedSources.reduce((sum, source) => sum + source.bytes, 0), exactSourceBytesPreserved: true },
+      notes: ["Complete local copy and complete snapshot publication, including target version hashing.", "Storage only; renderer, OneDrive upload and cloud-only hydration are excluded.", "Filesystem caches are not flushed. RSS is sampled and includes this process and its worker."],
     }
     const afterSha256 = await sha256(projectPath)
     assert.equal(afterSha256, originalSha256, "The original input document changed")
@@ -161,7 +141,7 @@ async function main() {
     output: { type: "string" }, help: { type: "boolean" },
   } })
   if (values.help) {
-    console.log("Measure isolated project opening, metadata persistence, ZIP writing, and ordinary saves.\nUsage: node scripts/perf-project-storage.cjs --project /path/to/Study.rxncanvas [--samples 3] [--scale 1|2] [--output /path/to/report.json]\nThe original project is never edited. Scale duplicates source files, not the chemical graph. All source bytes and the original document hash are verified after saving.")
+    console.log("Measure isolated SQLite copying, complete snapshot saves and original-byte preservation.\nUsage: node scripts/perf-project-storage.cjs --project /path/to/Study.rxncanvas [--samples 3] [--scale 1|2] [--output /path/to/report.json]\nThe original project is never edited. Scale duplicates source files, not the chemical graph. All source bytes and the original document hash are verified after saving.")
     return
   }
   assert.ok(values.project, "--project is required")

@@ -2,7 +2,8 @@ const { spawn } = require("node:child_process")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { exportProjectWorkspaceArchive } = require("./project-store.cjs")
+const { ProjectDocuments } = require("./project-documents.cjs")
+const { graphRows, diffRows, sourceRows } = require("../shared/project-rows.mjs")
 
 const projectRoot = path.join(__dirname, "..")
 const releaseDir = path.join(projectRoot, "release")
@@ -27,6 +28,7 @@ async function main() {
 }
 
 function findPackagedExecutable() {
+  if (process.env.RXNCANVAS_DESKTOP_EXECUTABLE) return existingPath(process.env.RXNCANVAS_DESKTOP_EXECUTABLE)
   if (!fs.existsSync(releaseDir)) return null
 
   if (process.platform === "win32") {
@@ -103,7 +105,7 @@ async function runStartupRestoreSmoke(executablePath) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-startup-restore-"))
   try {
     const userDataDir = path.join(tempRoot, "user-data")
-    const projectDirectory = writeSmokeProjectDirectory(tempRoot, {
+    const activeFile = await writeSmokeProject(tempRoot, {
       directoryName: "Startup Restore Smoke.rxncanvas",
       projectId: "startup-restore-smoke",
       projectLabel: "Startup Restore Smoke",
@@ -113,7 +115,7 @@ async function runStartupRestoreSmoke(executablePath) {
       nodeLabel: "Startup Restore TS",
       energy: -321,
     })
-    const olderProjectDirectory = writeSmokeProjectDirectory(tempRoot, {
+    const olderFile = await writeSmokeProject(tempRoot, {
       directoryName: "Older Restore Smoke.rxncanvas",
       projectId: "older-restore-smoke",
       projectLabel: "Older Restore Smoke",
@@ -123,10 +125,6 @@ async function runStartupRestoreSmoke(executablePath) {
       nodeLabel: "Older Restore TS",
       energy: -123,
     })
-    const activeFile = path.join(tempRoot, "Startup Restore Smoke.rxncanvas")
-    const olderFile = path.join(tempRoot, "Older Restore Smoke.rxncanvas")
-    await exportProjectWorkspaceArchive(projectDirectory, activeFile)
-    await exportProjectWorkspaceArchive(olderProjectDirectory, olderFile)
     fs.mkdirSync(userDataDir, { recursive: true })
     fs.writeFileSync(path.join(userDataDir, "recent-projects.json"), `${JSON.stringify({
       version: 1,
@@ -145,15 +143,11 @@ async function runStartupRestoreSmoke(executablePath) {
   }
 }
 
-function writeSmokeProjectDirectory(tempRoot, options) {
-  const projectDirectory = path.join(tempRoot, `${options.directoryName}.cache`)
-  const metadataDirectory = path.join(projectDirectory, ".rxncanvas")
-  const sourcesDirectory = path.join(projectDirectory, "sources")
-  fs.mkdirSync(metadataDirectory, { recursive: true })
-  fs.mkdirSync(sourcesDirectory, { recursive: true })
-  const storedFileName = `01-${options.fileName}`
-  fs.writeFileSync(path.join(sourcesDirectory, storedFileName), `SCF Done: E(RwB97XD) = ${options.energy}.0\n`, "utf8")
-  fs.writeFileSync(path.join(metadataDirectory, "project.json"), `${JSON.stringify({
+async function writeSmokeProject(tempRoot, options) {
+  const documents = new ProjectDocuments(path.join(tempRoot, options.projectId + "-session"))
+  const rawPath = path.join(tempRoot, options.fileName)
+  fs.writeFileSync(rawPath, `SCF Done: E(RwB97XD) = ${options.energy}.0\n`)
+  const state = {
     schemaVersion: 2,
     packageKind: "rxncanvas-project",
     project: { id: options.projectId, label: options.projectLabel, meta: "open" },
@@ -164,7 +158,6 @@ function writeSmokeProjectDirectory(tempRoot, options) {
       size: 31,
       status: "parsed",
       preview: `SCF Done: E(RwB97XD) = ${options.energy}.0`,
-      storedPath: `sources/${storedFileName}`,
     }],
     canvases: [{
       id: "canvas-1",
@@ -193,8 +186,17 @@ function writeSmokeProjectDirectory(tempRoot, options) {
     activeCanvasId: "canvas-1",
     importLedger: { schemaVersion: 1, entries: [] },
     savedAt: "2026-06-17T00:00:00.000Z",
-  }, null, 2)}\n`, "utf8")
-  return projectDirectory
+  }
+  try {
+    await documents.create(options.projectId, { tables: diffRows(undefined, graphRows(state)), sources: [], images: [] })
+    const pending = await documents.request(options.projectId, "stageBytes", { filePath: rawPath })
+    const file = { ...state.files[0], size: pending.size, checksum: pending.checksum }
+    await documents.request(options.projectId, "stageRows", { token: pending.token, rows: sourceRows(file).rows })
+    const target = path.join(tempRoot, options.directoryName)
+    const saved = await documents.save(options.projectId, { tables: {}, sources: [{ id: file.id, sha256: pending.checksum.slice(7), position: 0 }], images: [] }, 0, target)
+    if (saved.error) throw new Error(saved.error.message)
+    return saved.filePath
+  } finally { await documents.dispose() }
 }
 
 main().catch((error) => {

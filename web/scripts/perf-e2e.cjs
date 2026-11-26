@@ -4,7 +4,10 @@ const { spawn } = require("node:child_process")
 const { setTimeout: delay } = require("node:timers/promises")
 const { parseArgs } = require("node:util")
 const { chromium } = require("playwright")
-const { strToU8, zipSync } = require("fflate")
+const os = require("node:os")
+const { ProjectDatabase, hashBytes, validateSnapshot } = require("../electron/project-database.cjs")
+const { publishDatabase } = require("../electron/project-publication.cjs")
+const { graphRows, sourceRows, diffRows } = require("../shared/project-rows.mjs")
 const { startBrowserTrace } = require("./perf-trace.cjs")
 
 const port = Number(process.env.RXNCANVAS_PERF_E2E_PORT || 5175)
@@ -84,8 +87,8 @@ async function main() {
         const nodes = activeCanvas?.nodes ?? []
         const edges = activeCanvas?.edges ?? []
         if (nodes.length === 0) throw new Error("Workspace opening benchmark requires a non-empty active canvas.")
-        const sourcePayload = strToU8(projectStatePath ? "" : syntheticSourcePayload())
-        const projectArchive = createProjectArchive(projectJson, sourcePayload)
+        const sourcePayload = Buffer.from(projectStatePath ? "" : syntheticSourcePayload())
+        const projectArchive = await createProjectDocument(projectJson, sourcePayload)
         await page.evaluate((expectedNodeCount) => {
           const state = {
             startedAt: performance.now(),
@@ -101,7 +104,7 @@ async function main() {
           window.__rxncanvasWorkspaceOpenPerf = state
         }, nodes.length)
         await page.getByLabel("Open project package", { exact: true }).setInputFiles({
-          name: `${fixture.project.label}.rxncanvas`, mimeType: "application/zip", buffer: Buffer.from(projectArchive.bytes),
+          name: `${fixture.project.label}.rxncanvas`, mimeType: "application/vnd.sqlite3", buffer: Buffer.from(projectArchive.bytes),
         })
         await page.waitForFunction((expectedNodeCount) => (
           document.querySelectorAll(".reaction-node").length === expectedNodeCount
@@ -350,39 +353,39 @@ function syntheticProjectFixture(nodeCount = 56) {
   }
 }
 
-function createProjectArchive(projectContent, sourcePayload) {
+async function createProjectDocument(projectContent, sourcePayload) {
   const project = JSON.parse(projectContent)
   if (!Array.isArray(project.files) || !Array.isArray(project.canvases) || !project.project?.id) {
     throw new Error("Project state must include project metadata, files, and canvases.")
   }
-  const paths = new Set()
-  const sourceEntries = Object.create(null)
-  for (const file of project.files) {
-    const storedPath = file.storedPath
-    if (typeof storedPath !== "string" || !storedPath.startsWith("sources/")
-      || storedPath.split("/").some((part) => !part || part === "." || part === "..")
-      || storedPath.includes("\\") || storedPath.includes("\0")) {
-      throw new Error(`Project source path is not safe for the benchmark archive: ${String(storedPath)}`)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-render-fixture-"))
+  const database = new ProjectDatabase(root)
+  try {
+    const original = path.join(root, "raw")
+    fs.writeFileSync(original, sourcePayload)
+    const sources = []
+    for (const [position, file] of project.files.entries()) {
+      const staged = await database.stageBytes(original)
+      await database.stageRows(staged.token, sourceRows({ ...file, size: staged.size, checksum: staged.checksum, parseChecksum: staged.checksum }, position).rows)
+      sources.push({ id: file.id, position, sha256: staged.checksum.slice(7) })
     }
-    const key = storedPath.toLowerCase()
-    if (paths.has(key)) throw new Error(`Project contains a duplicate source path: ${storedPath}`)
-    paths.add(key)
-    sourceEntries[storedPath] = sourcePayload
-  }
-  const entries = {
-    ".rxncanvas/project.json": strToU8(projectContent),
-    ".rxncanvas/manifest.json": strToU8(JSON.stringify({
-      schemaVersion: 1,
-      projectId: project.project.id,
-      files: project.files.map(({ id, name, storedPath, size, checksum }) => ({
-        id, name, path: storedPath, size, checksum,
-      })),
-    })),
-    ...sourceEntries,
-  }
-  return {
-    bytes: zipSync(entries),
-    sourcePayloadBytes: sourcePayload.byteLength * project.files.length,
+    const images = []
+    for (const canvas of project.canvases) for (const annotation of canvas.annotations ?? []) {
+      if (annotation.type !== "image") continue
+      const match = /^data:(image\/(png|jpeg|webp|gif));base64,(.+)$/.exec(annotation.dataUrl)
+      if (!match) throw new Error("Unsupported fixture image")
+      const bytes = Buffer.from(match[3], "base64")
+      annotation.imageFile = `images/${hashBytes(bytes)}.${match[2]}`
+      annotation.imageMediaType = match[1]
+      images.push({ name: annotation.imageFile, bytes })
+    }
+    database.apply({ tables: diffRows(undefined, graphRows(project)), sources, images })
+    const target = path.join(root, "fixture.rxncanvas")
+    await publishDatabase(database.db, target, null, validateSnapshot)
+    return { bytes: fs.readFileSync(target), sourcePayloadBytes: sourcePayload.byteLength * project.files.length }
+  } finally {
+    database.close()
+    fs.rmSync(root, { recursive: true, force: true })
   }
 }
 
@@ -609,4 +612,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { createProjectArchive, syntheticProjectFixture, syntheticSourcePayload, interactionOptions, measureCanvasInteractions, startFrameMeasurement, stopFrameMeasurement, assertBudgets }
+module.exports = { createProjectDocument, syntheticProjectFixture, syntheticSourcePayload, interactionOptions, measureCanvasInteractions, startFrameMeasurement, stopFrameMeasurement, assertBudgets }

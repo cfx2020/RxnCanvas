@@ -627,7 +627,6 @@ input:focus-visible,
 .inspector-panel,
 .reaction-node,
 .floating-toolbar,
-.project-validation-notice,
 .zoom-controls {
   border: 1px solid rgba(126, 152, 169, 0.2);
   box-shadow:

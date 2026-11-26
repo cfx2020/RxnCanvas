@@ -2,10 +2,15 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { App } from "./App"
 import type { DesktopEngineStatus } from "./desktopRuntime"
+import { createStoredProject } from "./projectStorage"
 
 vi.mock("./browserEngine", async (original) => ({
   ...await original<typeof import("./browserEngine")>(),
   getBrowserEngineStatus: vi.fn(async () => ({ ok: true, data: { status: "ready", capabilities: [] } })),
+}))
+vi.mock("./projectStorage", async original => ({
+  ...await original<typeof import("./projectStorage")>(),
+  createStoredProject: vi.fn(async () => {}),
 }))
 
 afterEach(() => Reflect.deleteProperty(window, "rxncanvasDesktop"))
@@ -123,10 +128,10 @@ describe("first launch", () => {
   })
 
   it("creates an unsaved project after a cancelled Open dialog", async () => {
-    const createProject = vi.fn().mockResolvedValue({ canceled: false, projectDirectory: "/tmp/cache" })
+    vi.mocked(createStoredProject).mockClear()
     const openProjectPackage = vi.fn().mockResolvedValue({ canceled: true })
     Object.defineProperty(window, "rxncanvasDesktop", { configurable: true, value: {
-      platform: "darwin", createProject, openProjectPackage,
+      platform: "darwin", openProjectPackage,
     } })
     render(<App />)
     fireEvent.click(screen.getByRole("button", { name: "Open project" }))
@@ -134,7 +139,7 @@ describe("first launch", () => {
     fireEvent.click(screen.getByRole("button", { name: "New project" }))
     fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Canceled study" } })
     fireEvent.click(screen.getByRole("button", { name: "Create project" }))
-    await waitFor(() => expect(createProject).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(createStoredProject).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("heading", { name: "Welcome to RxnCanvas" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save project" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument()

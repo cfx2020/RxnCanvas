@@ -137,14 +137,8 @@ class ParsedEnergyTableData:
     gasBasisFunctions: int | None = None
     ggasHartree: float | None = None
     ggas1mHartree: float | None = None
-    ggasShermoHartree: float | None = None
-    ggasShermo1mHartree: float | None = None
     esolHartree: float | None = None
     solBasisFunctions: int | None = None
-    sgauTran: float | None = None
-    swhitTran: float | None = None
-    entropyDelta: float | None = None
-    entropyCorrectionHartree: float | None = None
     standardStateCorrectionHartree: float | None = None
     gsolHartree: float | None = None
 
@@ -1289,14 +1283,8 @@ def energy_table_from_payload(payload: Any) -> ParsedEnergyTableData | None:
         gasBasisFunctions=optional_int(payload.get("gasBasisFunctions")),
         ggasHartree=optional_float(payload.get("ggasHartree")),
         ggas1mHartree=optional_float(payload.get("ggas1mHartree")),
-        ggasShermoHartree=optional_float(payload.get("ggasShermoHartree")),
-        ggasShermo1mHartree=optional_float(payload.get("ggasShermo1mHartree")),
         esolHartree=optional_float(payload.get("esolHartree")),
         solBasisFunctions=optional_int(payload.get("solBasisFunctions")),
-        sgauTran=optional_float(payload.get("sgauTran")),
-        swhitTran=optional_float(payload.get("swhitTran")),
-        entropyDelta=optional_float(payload.get("entropyDelta")),
-        entropyCorrectionHartree=optional_float(payload.get("entropyCorrectionHartree")),
         standardStateCorrectionHartree=optional_float(payload.get("standardStateCorrectionHartree")),
         gsolHartree=optional_float(payload.get("gsolHartree")),
     )

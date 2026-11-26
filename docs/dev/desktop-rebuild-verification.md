@@ -4,7 +4,7 @@ slug: desktop-rebuild-verification
 status: current
 summary: 当前测试、性能、浏览器和桌面发布验证入口
 tags: [desktop, electron, qa, performance]
-last_reviewed: 2026-11-14
+last_reviewed: 2026-11-26
 ---
 
 # 工作台验证
@@ -34,7 +34,9 @@ npm run desktop:smoke
 - `npm run test` 运行 Vitest 和 bundle-budget/browser-engine 的 Node 测试。
 - `electron/*.test.cjs` 被 Vitest 排除，需要单独运行；release workflow 在 renderer 测试后调用这组测试。它覆盖项目保存、源文件替换、近期项目、启动恢复和引擎进程池等行为。
 - `npm run build` 执行 TypeScript、Vite 和 bundle budget 检查。
-- `desktop:smoke` 需要已构建 renderer 及可用 Python+cclib 环境，覆盖真实引擎、项目目录、source/checksum 和 ZIP 等链路。开发环境准备方式见[Python 解析开发](python-parser.md)。
+- `desktop:smoke` 需要已构建 renderer 及可用 Python+cclib 环境，覆盖真实引擎、SQLite 快照、原始文件与 checksum 链路。开发环境准备方式见[Python 解析开发](python-parser.md)。
+
+SQLite 文档的本机验证记录见 [SQLite 实施验证](sqlite-storage-verification.md)。`RXNCANVAS_DESKTOP_EXECUTABLE=/absolute/path/to/RxnCanvas npm run desktop:runtime:smoke` 可指定本次隔离构建，避免误测 `release/` 中较早的安装包。已保存只确认本机文件发布；本机回归与打包通过不能代替 OneDrive 双机同步或 Windows File Provider 验收。
 
 ## 性能入口
 

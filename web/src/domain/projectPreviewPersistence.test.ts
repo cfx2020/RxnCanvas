@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import { projectDocumentState, sameProjectDocumentState } from "../app/projectDocumentState"
-import { serializeProjectPackage } from "../app/projectPackageWorkflow"
 import { buildProjectPackage, parseProjectPackage, stringifyProjectPackage } from "./projectPackages"
 import type { CoordinatePreview, ParseCandidate, SourceParseResult } from "./sourceParseTypes"
 
@@ -54,7 +53,6 @@ describe("project preview persistence", () => {
     const originalInput = { ...original, canvases: original.canvases!, activeCanvasId: original.activeCanvasId! }
     const restoredInput = { ...restored, canvases: restored.canvases!, activeCanvasId: restored.activeCanvasId! }
     expect(sameProjectDocumentState(projectDocumentState(restoredInput), projectDocumentState(originalInput))).toBe(true)
-    expect(JSON.parse(serializeProjectPackage(originalInput, "desktop").content).files[0].parse.coordinatePreview).toEqual({ candidateIndex: 0 })
   })
 
   it("uses the matching array position despite nonsequential objectIndex and duplicate candidate IDs", () => {

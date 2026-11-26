@@ -671,11 +671,18 @@ export function StructurePreviewDialog({
   onHydrateSourceParse?: (file: SourceFile) => Promise<SourceParseResult | null>
 }) {
   const coordinatePreview = sourceCoordinatePreview(node, file)
-  const coordinateAtoms = coordinatePreview?.atoms?.length ? coordinatePreview.atoms : []
   const [hydratedParse, setHydratedParse] = useState<SourceParseResult | null>(null)
+  useEffect(() => {
+    setHydratedParse(null)
+    if (!file || !onHydrateSourceParse || coordinatePreview?.structureIndex === undefined) return
+    let canceled = false
+    void onHydrateSourceParse(file).then(parse => { if (!canceled) setHydratedParse(parse) }).catch(() => {})
+    return () => { canceled = true }
+  }, [file?.id, file?.checksum, onHydrateSourceParse, coordinatePreview?.structureIndex])
   const [hydratingVibration, setHydratingVibration] = useState(false)
   const hydratedCoordinatePreview = hydratedParse ? sourceCoordinatePreview(node, { ...(file ?? fallbackSourceFile(node)), parse: hydratedParse }) : null
   const vibrationPreview = hydratedCoordinatePreview ?? coordinatePreview
+  const coordinateAtoms = vibrationPreview?.atoms ?? []
   const defaultVibrationMode = useMemo(() => {
     const modes = vibrationPreview?.vibrationModes ?? []
     return modes[0] ?? null

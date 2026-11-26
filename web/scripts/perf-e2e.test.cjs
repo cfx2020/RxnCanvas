@@ -1,8 +1,11 @@
 const assert = require("node:assert/strict")
 const test = require("node:test")
 const vm = require("node:vm")
-const { strFromU8, unzipSync } = require("fflate")
-const { createProjectArchive, interactionOptions, startFrameMeasurement, stopFrameMeasurement, assertBudgets } = require("./perf-e2e.cjs")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { connect } = require("../electron/sqlite-driver.cjs")
+const { createProjectDocument, interactionOptions, startFrameMeasurement, stopFrameMeasurement, assertBudgets } = require("./perf-e2e.cjs")
 
 function browserFrames() {
   let nextId = 0
@@ -60,23 +63,30 @@ function metrics(raf) {
   return { raf, sidebar: { layoutCount: 1, recalcStyleCount: 1 }, consoleErrors: [] }
 }
 
-test("real-workspace archive fixture preserves project state and creates source placeholders", () => {
+test("real-workspace SQLite fixture preserves the graph and creates source placeholders", async t => {
   const content = JSON.stringify({
     schemaVersion: 2,
     packageKind: "rxncanvas-project",
     project: { id: "fixture", label: "Fixture" },
     files: [{
-      id: "source-1", name: "input.log", storedPath: "sources/input.log", size: 42, checksum: "sha256:fixture",
+      id: "source-1", name: "input.log", kind: "Gaussian", status: "parsed", storedPath: "sources/input.log", size: 42, checksum: "sha256:fixture",
     }],
-    canvases: [{ id: "canvas-1", nodes: [], edges: [], barriers: [] }],
+    canvases: [{ id: "canvas-1", label: "Path", nodes: [], edges: [], barriers: [], viewport: { x: 0, y: 0, zoom: 1 } }],
     activeCanvasId: "canvas-1",
   })
 
-  const archive = createProjectArchive(content, new Uint8Array())
-  const entries = unzipSync(archive.bytes)
-  assert.equal(strFromU8(entries[".rxncanvas/project.json"]), content)
-  assert.equal(strFromU8(entries[".rxncanvas/manifest.json"]).includes("sha256:fixture"), true)
-  assert.equal(strFromU8(entries["sources/input.log"]), "")
+  const archive = await createProjectDocument(content, new Uint8Array())
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rxncanvas-fixture-test-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const target = path.join(root, "fixture.rxncanvas")
+  fs.writeFileSync(target, archive.bytes)
+  const db = connect(target, { readOnly: true })
+  try {
+    assert.equal(db.prepare("SELECT label FROM project").get().label, "Fixture")
+    assert.equal(db.prepare("SELECT id FROM canvases").get().id, "canvas-1")
+    assert.equal(db.prepare("SELECT sz FROM sqlar").get().sz, 0)
+    assert.equal(db.prepare("SELECT byte_size FROM sources").get().byte_size, 0)
+  } finally { db.close() }
   assert.equal(archive.sourcePayloadBytes, 0)
 })
 

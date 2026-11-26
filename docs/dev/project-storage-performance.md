@@ -2,14 +2,22 @@
 doc_type: dev-guide
 slug: project-storage-performance
 status: current
-summary: 单个大项目的存储基准、压缩数据复用与验证边界
+summary: SQLite 完整快照保存基准、此前 ZIP 测量及其不同验证边界
 tags: [desktop, performance, persistence]
-last_reviewed: 2026-11-21
+last_reviewed: 2026-11-26
 ---
 
 # 单个大项目存储性能
 
-## 当前实现
+## 当前实现：SQLite 完整快照
+
+用户文档改为 SQLite，图谱与来源详情分表，原始文件/图片存入 `sqlar`。打开复制完整文档到本地应用目录；编辑不直接写 OneDrive。保存对本地库应用行差异，再用 `VACUUM INTO` 发布完整关闭快照，包含目标哈希核对、文件刷盘和同目录替换。原始日志不重复压缩，但每次保存仍有完整文档 I/O。
+
+2026-11-26 本机存储核心验证：Ni-fxc 的 154 个来源、4 张画布、93 个节点往返一致；所有原始文件共 398,117,893 B 逐个哈希相同。一次完整打开约 311 ms，Save As 约 425 ms。来源加倍到 308 个后，完整打开约 680 ms，3 次普通保存为 987、939、869 ms；这组测量包括目标版本核对，不包括 renderer、后台原始文件校验、OneDrive 上传或占位文件下载。
+
+原始报告在 `/tmp/opencode/rxncanvas-sqlite-implementation-20261126/real-project.json`、`real-project-benchmark.json` 和 `scaled-storage.json`。这些是本机实现验证，不是与此前 ZIP 的同轮对照，不据此声称端到端快多少倍。临时报告可能被系统清理；验收边界见 [SQLite 实施验证](sqlite-storage-verification.md)。
+
+## 历史实现：2026-11-21 ZIP 压缩复用
 
 桌面版仍将项目保存为可与浏览器互通的 `.rxncanvas` ZIP 文档。`ProjectDocuments` 为每个临时编辑会话保存归档复用信息；`project-archive.cjs` 使用 fflate 生成 ZIP 结构，用原生 zlib 压缩新增或变化的文件。
 
@@ -28,9 +36,9 @@ npm run perf:storage -- --project /absolute/path/Study.rxncanvas --samples 3 --s
 npm run perf:storage -- --project /absolute/path/Study.rxncanvas --samples 1 --scale 2 --output /absolute/path/storage-scale2.json
 ```
 
-工具只编辑临时副本，分别测量打开、状态与源文件元数据保存、单独写归档和普通小编辑保存。结束后重新打开副本，逐文件核对来源大小与 SHA-256，并检查输入文档 SHA-256 未变化；临时会话随测试清理。
+当前工具只接受 SQLite 文档，编辑临时副本，测量完整复制打开及普通小编辑的完整快照保存。结束后重开副本，逐文件核对来源大小与 SHA-256，并检查输入文档 SHA-256 未变化；临时会话随测试清理。旧 ZIP 需先用独立转换工具生成新文件。
 
-`--scale 2` 复制来源文件及登记数据，不增加图谱节点。各阶段顺序执行；单独写归档使用与当前文档相同的复用信息。原始项目和真实来源文件不进入仓库。
+`--scale 2` 复制来源文件及登记数据，不增加图谱节点。各阶段顺序执行；原始项目和真实来源文件不进入仓库。
 
 ## 2026-11-21 本机对照
 
@@ -56,7 +64,7 @@ Ni-fxc 原始归档 94,904,012 B，154 个来源共 398,117,893 B，状态 JSON 
 - 新建文档的首次保存，以及归档无法复用时，仍需压缩相应来源。大状态 JSON 的整体读写与解析也仍存在。
 - Windows 共用存储实现及回归，但本次没有在实际 Windows 文件系统或安装包上复测；没有重新打包或替换用户已安装的应用。
 
-相关回归在 `web/electron/project-archive.test.cjs`、`project-documents.test.cjs`、`project-store.test.cjs` 及 `web/scripts/perf-project-storage.test.cjs`。开发测试与桌面 smoke 命令见 [工作台验证](desktop-rebuild-verification.md)。
+此前 ZIP 模块与对应测试已退出产品。当前回归在 `web/electron/project-database.test.cjs`、`project-database-worker.test.cjs`、`project-publication.test.cjs`、`project-documents.test.cjs`、`project-format.test.cjs` 及 `web/scripts/perf-project-storage.test.cjs`。开发测试与桌面 smoke 命令见 [工作台验证](desktop-rebuild-verification.md)。
 
 ## 保存回执与状态数据
 

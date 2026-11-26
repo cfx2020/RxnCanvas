@@ -47,6 +47,7 @@
     "3dmol": "^2.5.5",
     "electron": "^43.8.12",
     "electron-builder": "^26.15.3",
+    "fflate": "0.8.3",
     "jsdom": "^29.1.1",
     "ketcher-core": "^3.15.0",
     "ketcher-react": "^3.15.0",
@@ -57,7 +58,8 @@
     "react-dom": "^19.2.7",
     "typescript": "^6.0.3",
     "vite": "^8.1.7",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "yauzl": "3.4.0"
   },
   "overrides": {
     "global-agent@^3.0.0": {
@@ -86,6 +88,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "shared/**/*",
       "build/icon.png",
       "build/icon.ico",
       "legal/**/*",
@@ -124,9 +127,5 @@
         "portable"
       ]
     }
-  },
-  "dependencies": {
-    "fflate": "0.8.3",
-    "yauzl": "3.4.0"
   }
 }

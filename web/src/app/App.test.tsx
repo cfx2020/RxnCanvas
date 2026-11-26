@@ -1,4 +1,3 @@
-import { zipSync, strToU8 } from "fflate"
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { StrictMode } from "react"
 import { App } from "./App"
@@ -17,22 +16,51 @@ vi.mock("./browserEngine", async (importOriginal) => ({
   })),
 }))
 
+// UI tests use domain snapshots at the storage boundary. SQLite bytes and IPC are
+// exercised by browserProjectDocuments.test.ts and the Electron integration tests.
+vi.mock("./projectStorage", async () => {
+  const { buildProjectPackage, stringifyProjectPackage } = await import("../domain/projectPackages")
+  return {
+    createStoredProject: vi.fn(async () => {}),
+    forgetStorageSession: vi.fn(),
+    restoreStoredProject: vi.fn(async payload => payload),
+    stageStoredSource: vi.fn(async (_id, file) => file),
+    loadSourceDetails: vi.fn(async (_id, files) => files),
+    loadProjectImage: vi.fn(),
+    auditStoredProject: vi.fn(async () => []),
+    saveStoredProject: vi.fn(async (input, defaultName, saveAs, automatic, api) => {
+      const content = stringifyProjectPackage(buildProjectPackage(input.project, input.files, input.canvases, { activeCanvasId: input.activeCanvasId, energySettings: input.energySettings }))
+      const desktop = api ?? window.rxncanvasDesktop
+      const result = desktop ? await (automatic ? desktop.autosaveProjectPackage : desktop.saveProjectPackage)({ projectId: input.project.id, defaultName, saveAs, content }) : { canceled: false }
+      return { ...result, content: result?.content ?? content }
+    }),
+  }
+})
+vi.mock("./browserProjectDocuments", () => ({
+  openBrowserProjectArchive: vi.fn(async (file: File) => file.text()),
+}))
+
 function projectArchiveFile(content: string, name = "test.rxncanvas") {
   const value = JSON.parse(content)
-  const entries: Record<string, Uint8Array> = Object.create(null)
-  for (const [index, file] of value.files.entries()) {
-    file.storedPath = file.storedPath ?? `sources/${index}-${file.name}`
-    entries[file.storedPath] = strToU8(file.preview ?? "")
-  }
-  entries[".rxncanvas/project.json"] = strToU8(JSON.stringify(value))
-  const bytes = zipSync(entries)
-  const buffer = new Uint8Array(bytes).buffer
-  const file = new File([buffer], name, { type: "application/zip" })
-  Object.defineProperty(file, "arrayBuffer", { value: async () => buffer })
+  value.files.forEach((file: { id: string; name: string; storedPath?: string }) => { file.storedPath ??= `sources/${file.id}/${file.name}` })
+  content = JSON.stringify(value)
+  const file = new File([content], name)
+  Object.defineProperty(file, "text", { value: async () => content })
   return file
 }
 
+function prepareStartupSnapshots() {
+  const api = window.rxncanvasDesktop
+  if (!api?.getStartupProjectContent) return
+  const read = api.getStartupProjectContent
+  api.getStartupProjectContent = async () => {
+    const result = await read() as any
+    return result.content ? { canceled: result.canceled, projectContents: [result] } : result
+  }
+}
+
 async function renderWorkbench(allProjects = false) {
+  prepareStartupSnapshots()
   if (window.rxncanvasDesktop?.autosaveProjectPackage && !window.rxncanvasDesktop.getPreferences) {
     window.rxncanvasDesktop.getPreferences = vi.fn().mockResolvedValue({
       ok: true,
@@ -1075,7 +1103,7 @@ describe("App", () => {
     fireEvent.change(within(form).getByLabelText("Project name"), { target: { value: "Catalyst Screen" } })
     fireEvent.click(within(form).getByRole("button", { name: "Create Folder" }))
 
-    expect(screen.getByRole("button", { name: "Catalyst Screen empty" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Catalyst Screen empty" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Node TS1 (Endo)" })).not.toBeInTheDocument()
     expect(screen.getByText("No nodes in this project")).toBeInTheDocument()
     expect(screen.getByText("No local files")).toBeInTheDocument()
@@ -2544,8 +2572,8 @@ describe("App", () => {
     expect(JSON.parse(batchDrag.getData("application/x-rxncanvas-raw-file"))).toEqual({
       kind: "project-files",
       files: [
-        { projectFileId: "gaussian-log", path: "sources/0-gaussian.log" },
-        { projectFileId: "orca-out", path: "sources/1-orca.out" },
+        { projectFileId: "gaussian-log", path: "sources/gaussian-log/gaussian.log" },
+        { projectFileId: "orca-out", path: "sources/orca-out/orca.out" },
       ],
     })
 
@@ -2603,140 +2631,6 @@ describe("App", () => {
       expect(node).toBeDefined()
       expect(node?.style.transform).toContain(`translate(${expectedX}px, ${expectedY}px)`)
     })
-  })
-
-  it("reparses project gas and solution files before a canvas drop", async () => {
-    const oldChecksum = `sha256:${"1".repeat(64)}`
-    const gasChecksum = `sha256:${"2".repeat(64)}`
-    const newSolutionChecksum = `sha256:${"3".repeat(64)}`
-    const gasParse = parsedGaussianStateSource("Ni-ts", 1, -100)
-    const oldTripletSolutionParse = parsedGaussianStateSource("Ni-ts-sol", 3, -100.2)
-    const newSingletSolutionParse = parsedGaussianStateSource("Ni-ts-sol", 1, -100.4)
-    const projectPackage = {
-      schemaVersion: 1,
-      packageKind: "rxncanvas-project",
-      project: { id: "ni-project", label: "Ni", meta: "saved" },
-      files: [
-        {
-          id: "ni-gas",
-          name: "Ni-ts.log",
-          kind: "Gaussian",
-          size: 100,
-          status: "parsed",
-          preview: "old gas preview",
-          storedPath: "sources/Ni-ts.log",
-          sourcePath: "/external/old/Ni-ts.log",
-          checksum: gasChecksum,
-          parseChecksum: gasChecksum,
-          parse: gasParse,
-        },
-        {
-          id: "ni-sol",
-          name: "Ni-ts_sol.log",
-          kind: "Gaussian",
-          size: 120,
-          status: "parsed",
-          preview: "old triplet solution preview",
-          storedPath: "sources/Ni-ts_sol.log",
-          sourcePath: "/external/old/Ni-ts_sol.log",
-          checksum: oldChecksum,
-          parseChecksum: oldChecksum,
-          parse: oldTripletSolutionParse,
-        },
-      ],
-      nodes: [],
-      edges: [],
-      viewport: { x: 0, y: 0, zoom: 1 },
-      savedAt: "2026-08-05T00:00:00.000Z",
-    }
-    const inspectProjectSourceFiles = vi.fn(async () => ({
-      ok: true,
-      data: {
-        files: [
-          { id: "ni-gas", storedPath: "sources/Ni-ts.log", size: 100, checksum: gasChecksum },
-          { id: "ni-sol", storedPath: "sources/Ni-ts_sol.log", size: 140, checksum: newSolutionChecksum },
-        ],
-      },
-    }))
-    const parseSourcePreview = vi.fn(async (payload: { storedPath?: string }) => ({
-      ok: true,
-      data: payload.storedPath === "sources/Ni-ts_sol.log"
-        ? {
-            parse: newSingletSolutionParse,
-            size: 140,
-            checksum: newSolutionChecksum,
-            parseChecksum: newSolutionChecksum,
-          }
-        : {
-            parse: gasParse,
-            size: 100,
-            checksum: gasChecksum,
-            parseChecksum: gasChecksum,
-          },
-    }))
-    const openSourceFile = vi.fn().mockResolvedValue({ ok: true })
-    const autosaveProjectPackage = vi.fn(async (payload: { content: string }) => ({
-      canceled: false,
-      projectDirectory: "/Users/linsay/Documents/chemistry/Ni",
-      content: payload.content,
-      validation: null,
-    }))
-    installDesktopImportRuntime({
-      getStartupProjectContent: vi.fn().mockResolvedValue({
-        canceled: false,
-        content: JSON.stringify(projectPackage),
-        filePath: "/Users/linsay/Documents/chemistry/Ni/.rxncanvas/project.json",
-        projectDirectory: "/Users/linsay/Documents/chemistry/Ni",
-        source: "startup",
-        validation: null,
-      }),
-      inspectProjectSourceFiles,
-      parseSourcePreview,
-      openSourceFile,
-      autosaveProjectPackage,
-    })
-
-    const { container } = await renderWorkbench()
-
-    const groupedSourceButton = await screen.findByRole("button", { name: fileButtonName("Ni-ts", "Gaussian") })
-    await waitFor(() => {
-      expect(parseSourcePreview).toHaveBeenCalledWith(expect.objectContaining({
-        projectId: "ni-project",
-        storedPath: "sources/Ni-ts_sol.log",
-      }))
-    })
-
-    const dataTransfer = new TestDataTransfer()
-    const groupedSourceRow = groupedSourceButton.closest(".project-file-card") as HTMLElement
-    fireEvent.pointerDown(groupedSourceRow, { button: 0 })
-    fireEvent.dragStart(groupedSourceRow, { dataTransfer })
-    dispatchDrop(screen.getByLabelText("Graph canvas surface"), dataTransfer, 640, 360)
-
-    const importedNode = await screen.findByRole("button", { name: "Node Ni-ts" })
-    fireEvent.click(importedNode)
-    const inspector = screen.getByRole("complementary", { name: "Inspector" })
-    expect(within(inspector).getByText("Free energy").closest("div")).toHaveTextContent("-100.400000 Eh")
-    const sourceInspector = within(inspector).getByRole("region", { name: "Source inspector" })
-    expect(sourceInspector).toHaveTextContent("Ni-ts.log")
-    expect(sourceInspector).toHaveTextContent("Ni-ts_sol.log")
-    fireEvent.click(within(sourceInspector).getByRole("button", { name: "Open sol source with external app" }))
-    expect(openSourceFile).toHaveBeenLastCalledWith(expect.objectContaining({
-      projectId: "ni-project",
-      storedPath: "sources/Ni-ts_sol.log",
-    }))
-
-    await waitFor(() => expect(autosaveProjectPackage).toHaveBeenCalled(), { timeout: 2500 })
-    const savedPackages = autosaveProjectPackage.mock.calls.map(([payload]) => JSON.parse(payload.content))
-    const savedNode = savedPackages
-      .flatMap((savedPackage) => savedPackage.canvases?.flatMap((canvas: { nodes?: unknown[] }) => canvas.nodes ?? []) ?? savedPackage.nodes ?? [])
-      .find((node: { label?: string }) => node.label === "Ni-ts")
-    expect(savedNode).toMatchObject({
-      energyGas: -100,
-      energySolution: -100.4,
-      spinMultiplicity: 1,
-      sourceFileId: "ni-gas",
-    })
-    expect(container.querySelectorAll(".reaction-node[data-flow-node-id]")).toHaveLength(1)
   })
 
   it("drops external files onto the canvas at graph-space position", async () => {
@@ -3608,9 +3502,11 @@ describe("App", () => {
     }))
   })
 
-  it("keeps a delayed autosave failure out of the newly active project and allows retry", async () => {
+  it("keeps a delayed autosave failure out of the newly active project until manual retry", async () => {
     const projectAAutosave = deferred<never>()
     const pendingAutosave = new Promise<never>(() => {})
+    let menuSave!: () => void
+    const saveProjectPackage = vi.fn().mockResolvedValue({ canceled: false, filePath: "/tmp/project-a.rxncanvas" })
     let projectAAutosaveCalls = 0
     const autosaveProjectPackage = vi.fn((payload: { content: string }) => {
       const projectPackage = JSON.parse(payload.content)
@@ -3639,6 +3535,8 @@ describe("App", () => {
         ],
       }),
       autosaveProjectPackage,
+      saveProjectPackage,
+      onMenuSaveProject: (handler: () => void) => { menuSave = handler; return vi.fn() },
     })
 
     await renderWorkbench()
@@ -3660,7 +3558,9 @@ describe("App", () => {
     expect(screen.queryByText(/Project autosave failed: Project A disk failure/)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Project A open" }))
-    await waitFor(() => expect(projectAAutosaveCalls).toBe(2), { timeout: 2500 })
+    await act(async () => menuSave())
+    await waitFor(() => expect(saveProjectPackage).toHaveBeenCalledTimes(1))
+    expect(projectAAutosaveCalls).toBe(1)
   })
 
 
@@ -4260,12 +4160,14 @@ describe("App", () => {
 
   it("shows CDXML generation failures without opening the save dialog and allows retrying another format", async () => {
     let menuExport!: (format: "png" | "xlsx" | "cdxml") => void
+    const showProjectNotice = vi.fn(async () => ({ action: "dismiss" as const }))
     const saveReportArtifact = vi.fn().mockResolvedValue({ canceled: false, filePath: "/tmp/report.png" })
     Object.defineProperty(window, "rxncanvasDesktop", {
       configurable: true,
       value: {
         platform: "darwin",
         saveReportArtifact,
+        showProjectNotice,
         onMenuExport: (handler: typeof menuExport) => {
           menuExport = handler
           return vi.fn()
@@ -4301,10 +4203,10 @@ describe("App", () => {
 
       await act(async () => menuExport("cdxml"))
 
-      const failure = await screen.findByRole("alert")
-      expect(failure).toHaveTextContent("Export failed: CDXML preflight failed:")
-      expect(failure).not.toHaveClass("visually-hidden")
-      expect(failure).toBeVisible()
+      await waitFor(() => expect(showProjectNotice).toHaveBeenCalledWith(expect.objectContaining({
+        title: "Could not export report", message: expect.stringContaining("Export failed: CDXML preflight failed:"),
+      })))
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
       expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
       expect(saveReportArtifact).not.toHaveBeenCalled()
 
@@ -4754,6 +4656,7 @@ describe("App", () => {
       },
     })
 
+    prepareStartupSnapshots()
     render(<StrictMode><App /></StrictMode>)
 
     expect(screen.getByRole("status")).toHaveTextContent("Opening RxnCanvas")

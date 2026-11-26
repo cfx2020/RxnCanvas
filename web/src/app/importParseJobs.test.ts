@@ -274,7 +274,6 @@ describe("importParseJobs", () => {
       projectDirectory: "/tmp/p1.rxncanvas",
       importedFiles,
       concurrency: 2,
-      referencedStoredPaths: ["sources/existing.log"],
       onFileParsed,
     })
 
@@ -288,10 +287,6 @@ describe("importParseJobs", () => {
     expect(pending.map((entry) => entry.payload.projectDirectory)).toEqual([
       "/tmp/p1.rxncanvas",
       "/tmp/p1.rxncanvas",
-    ])
-    expect(pending.map((entry) => entry.payload.referencedStoredPaths)).toEqual([
-      ["sources/existing.log"],
-      ["sources/existing.log"],
     ])
 
     pending.shift()?.resolve({

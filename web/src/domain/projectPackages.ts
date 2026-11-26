@@ -102,6 +102,8 @@ export type CanvasImageAnnotation = {
   type: "image"
   position: Point
   dataUrl: string
+  imageFile?: string
+  imageMediaType?: string
   width: number
   height: number
   name?: string
@@ -510,12 +512,16 @@ function normalizeCanvasAnnotation(annotation: CanvasAnnotation | Partial<Canvas
       && annotation.dataUrl.length <= maxCanvasImageDataUrlLength
       ? annotation.dataUrl
       : ""
-    if (!dataUrl) return null
+    const imageFile = typeof annotation.imageFile === "string" && /^images\/[a-f0-9]{64}\.(png|jpeg|webp|gif)$/.test(annotation.imageFile) ? annotation.imageFile : undefined
+    const imageMediaType = typeof annotation.imageMediaType === "string" ? annotation.imageMediaType : undefined
+    if (!dataUrl && !imageFile) return null
     return {
       id: stringOrFallback(annotation.id, `annotation-${index + 1}`),
       type: "image",
       position,
       dataUrl,
+      imageFile,
+      imageMediaType,
       width: clampNumber(finiteNumberOrFallback(annotation.width, 240), 48, 720),
       height: clampNumber(finiteNumberOrFallback(annotation.height, 160), 48, 720),
       name: typeof annotation.name === "string" && annotation.name.trim().length > 0 ? annotation.name.trim() : undefined,
@@ -678,14 +684,8 @@ function normalizeEnergyTableData(value: unknown): ParsedEnergyTableData | null 
     "gasBasisFunctions",
     "ggasHartree",
     "ggas1mHartree",
-    "ggasShermoHartree",
-    "ggasShermo1mHartree",
     "esolHartree",
     "solBasisFunctions",
-    "sgauTran",
-    "swhitTran",
-    "entropyDelta",
-    "entropyCorrectionHartree",
     "standardStateCorrectionHartree",
     "gsolHartree",
   ] as const) {

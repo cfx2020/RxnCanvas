@@ -394,3 +394,13 @@ function baseName(value: string): string {
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
+
+export function sourceFileGroupIds(files: SourceFile[], fileIds: readonly string[]): Set<string> {
+  const selectedIds = new Set(fileIds)
+  const groupKeys = new Set(files
+    .filter((file) => selectedIds.has(file.id))
+    .map(sourceFileDisplayGroupKey))
+  return new Set(files
+    .filter((file) => groupKeys.has(sourceFileDisplayGroupKey(file)))
+    .map((file) => file.id))
+}

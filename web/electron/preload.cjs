@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("rxncanvasDesktop", {
   perceiveStructure: (payload) => ipcRenderer.invoke("rxncanvas:perceive-structure", payload),
   importSourceFiles: (payload) => ipcRenderer.invoke("rxncanvas:import-source-files", payload),
   showImportIssues: (payload) => ipcRenderer.invoke("rxncanvas:show-import-issues", payload),
+  showProjectNotice: (payload) => ipcRenderer.invoke("rxncanvas:show-project-notice", payload),
   filePathForFile: (file) => {
     try {
       return typeof webUtils?.getPathForFile === "function" ? webUtils.getPathForFile(file) : ""
@@ -15,8 +16,7 @@ contextBridge.exposeInMainWorld("rxncanvasDesktop", {
     }
   },
   registerImportCandidates: (payload) => ipcRenderer.invoke("rxncanvas:register-import-candidates", payload),
-  parseSourcePreview: (payload) => ipcRenderer.invoke("rxncanvas:parse-source-preview", payload),
-  inspectProjectSourceFiles: (payload) => ipcRenderer.invoke("rxncanvas:inspect-project-source-files", payload),
+  projectRequest: (payload) => ipcRenderer.invoke("rxncanvas:project-request", payload),
   saveReportArtifact: (payload) => ipcRenderer.invoke("rxncanvas:save-report-artifact", payload),
   createProject: (payload) => ipcRenderer.invoke("rxncanvas:create-project", payload),
   openProjectPackage: () => ipcRenderer.invoke("rxncanvas:open-project-package"),
