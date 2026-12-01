@@ -1,0 +1,82 @@
+@layer theme, base, workbench, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "./app/tokens.css" layer(theme);
+@import "./app/shell.css" layer(workbench);
+@import "./app/canvas.css" layer(workbench);
+@import "./app/panels.css" layer(workbench);
+@import "./app/workbench.css" layer(workbench);
+@import "./app/windowToolbar.css" layer(workbench);
+@import "./app/projectRail.css" layer(components);
+@import "./app/workbenchControls.css" layer(components);
+@import "./app/projectWelcome.css" layer(workbench);
+@import "./app/settings.css" layer(workbench);
+@import "./app/projectNotice.css" layer(workbench);
+@source "./";
+
+@custom-variant dark (&:where(.theme-dark, .theme-dark *));
+
+@theme inline {
+  --color-background: var(--rxn-bg);
+  --color-foreground: var(--rxn-ink);
+  --color-card: var(--rxn-surface-solid);
+  --color-card-foreground: var(--rxn-ink);
+  --color-popover: var(--rxn-surface-raised);
+  --color-popover-foreground: var(--rxn-ink);
+  --color-primary: var(--rxn-accent);
+  --color-primary-foreground: var(--rxn-on-accent);
+  --color-secondary: var(--rxn-surface-muted);
+  --color-secondary-foreground: var(--rxn-ink);
+  --color-muted: var(--rxn-surface-muted);
+  --color-muted-foreground: var(--rxn-ink-muted);
+  --color-accent: var(--rxn-accent-soft);
+  --color-accent-foreground: var(--rxn-accent-strong);
+  --color-destructive: var(--rxn-danger);
+  --color-border: var(--rxn-line);
+  --color-input: var(--rxn-line-strong);
+  --color-ring: var(--rxn-accent);
+  --radius-control: var(--rxn-radius-control);
+  --radius-panel: var(--rxn-radius-md);
+  --radius-menu: var(--rxn-radius-menu);
+  --radius-tool: var(--rxn-radius-tool);
+  --radius-toolbar: var(--rxn-radius-toolbar);
+  --spacing: var(--rxn-space-1);
+  --spacing-control: var(--rxn-control-height);
+  --spacing-compact: var(--rxn-control-height-compact);
+  --text-caption: var(--rxn-font-caption);
+  --text-small: var(--rxn-font-small);
+  --text-ui: var(--rxn-font-ui);
+  --text-label: var(--rxn-font-label);
+  --text-subtitle: var(--rxn-font-subtitle);
+  --text-body: var(--rxn-font-body);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--rxn-font-mono);
+  --font-weight-medium: var(--rxn-weight-medium);
+  --font-weight-semibold: var(--rxn-weight-strong);
+  --tracking-label: var(--rxn-tracking-label);
+  --shadow-menu: var(--rxn-shadow-panel);
+  --shadow-dialog: var(--rxn-shadow-float);
+  --shadow-pressed: var(--rxn-shadow-pressed);
+}
+
+@layer components {
+  .ui-control { box-sizing: border-box; font-family: var(--font-ui); -webkit-app-region: no-drag; }
+  .ui-control:focus-visible { outline: 2px solid var(--rxn-accent); outline-offset: -2px; box-shadow: none; }
+  .ui-control:disabled, .ui-control[data-disabled] { opacity: var(--rxn-disabled-opacity); cursor: default; }
+  .ui-control, .ui-menu-item { transition: background-color var(--rxn-transition-fast), color var(--rxn-transition-fast), border-color var(--rxn-transition-fast); }
+  .ui-floating { z-index: var(--rxn-z-settings); -webkit-app-region: no-drag; }
+  .ui-floating[data-state="open"] { animation: ui-appear var(--rxn-transition-standard); }
+  .ui-table { width: 100%; border-spacing: 0; font: var(--rxn-font-ui)/1.45 var(--font-ui); color: var(--rxn-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ui-table :is(td, th) { padding: 6px 12px; border-bottom: 1px solid var(--rxn-line); text-align: right; }
+  .ui-table th:first-child { text-align: left; }
+  .ui-table thead th { position: sticky; top: 0; z-index: 1; background: var(--rxn-surface-muted); color: var(--rxn-ink-muted); font-weight: var(--rxn-weight-medium); }
+  .ui-table tbody th { font-weight: var(--rxn-weight-medium); }
+  .ui-table tbody td { font-family: var(--rxn-font-mono); }
+  .ui-table tbody tr:is(:hover, :focus-within) { background: var(--rxn-surface-muted); }
+  .ui-table tbody tr[data-selected="true"] { background: var(--rxn-accent-soft); }
+  .ui-table tbody tr[data-selected="true"] > :first-child { box-shadow: inset 3px 0 var(--rxn-accent); }
+  @keyframes ui-appear { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .ui-control, .ui-menu-item, .ui-floating[data-state] { animation: none; transition: none; }
+  }
+}

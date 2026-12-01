@@ -63,14 +63,14 @@ describe("first launch", () => {
   it("creates a named empty project and returns to the guidance after removing it", async () => {
     render(<App />)
     fireEvent.click(screen.getByRole("button", { name: "New project" }))
-    const form = screen.getByRole("form", { name: "Create your first project" })
+    const form = screen.getByRole("form", { name: "Create project" })
     fireEvent.change(within(form).getByLabelText("Project name"), { target: { value: "Catalyst study" } })
     fireEvent.click(within(form).getByRole("button", { name: "Create project" }))
     await waitFor(() => expect(screen.getByRole("button", { name: "Catalyst study empty" })).toBeInTheDocument())
     expect(screen.queryByRole("heading", { name: "Welcome to RxnCanvas" })).not.toBeInTheDocument()
     expect(screen.getByText("No nodes in this project")).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Project actions for Catalyst study" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Catalyst study" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from sidebar" }))
     fireEvent.click(await screen.findByRole("button", { name: "Don’t Save" }))

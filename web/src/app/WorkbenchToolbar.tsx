@@ -1,4 +1,7 @@
-import { memo, useCallback, useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type Ref, type SyntheticEvent } from "react"
+import { Fragment, memo, type CSSProperties, type PointerEvent as ReactPointerEvent, type Ref } from "react"
+import { ToolButton } from "@/components/ui/tool-button"
+import { PillSelect } from "@/components/ui/input"
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip"
 import {
   GripVertical,
   Hand,
@@ -10,12 +13,13 @@ import {
   Table2,
   Type,
   Undo2,
+  type LucideIcon,
 } from "lucide-react"
 import type { EnergyDisplayOptions } from "./energyDisplay"
 import type { ToolbarPlacement } from "./toolbarPlacement"
-import { WorkbenchToolbarTooltip } from "./WorkbenchToolbarTooltip"
 
 type ViewMode = "canvas" | "table"
+type ToolbarCommand = { label: string; shortcut: string; icon: LucideIcon; pressed?: boolean; disabled?: boolean; run: () => void }
 type CanvasTool = "select" | "pan" | "text"
 
 export const WorkbenchToolbar = memo(function WorkbenchToolbar({
@@ -57,17 +61,23 @@ export const WorkbenchToolbar = memo(function WorkbenchToolbar({
 }) {
   const layout = placement.mode === "floating" ? "horizontal" : "vertical"
   const docked = placement.mode !== "floating"
-  const [tooltipTarget, setTooltipTarget] = useState<HTMLElement | null>(null)
-  const dismissTooltip = useCallback(() => setTooltipTarget(null), [])
-  const showTooltip = (event: SyntheticEvent<HTMLDivElement>) => {
-    const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button, select") : null
-    setTooltipTarget(target && event.currentTarget.contains(target) ? target : null)
-  }
-
-  useEffect(dismissTooltip, [dismissTooltip, tool, viewMode, placement.mode])
+  const side = placement.mode === "left" ? "right" : placement.mode === "right" ? "left" : "bottom"
+  const moveLabel = docked ? "Drag toolbar away from edge" : "Move toolbar"
+  const tableHint = viewMode === "table" ? "Close energy table" : "Open energy table"
+  const commandGroups: ToolbarCommand[][] = [[
+    { label: "Select tool", shortcut: "V", icon: MousePointer2, pressed: tool === "select", run: () => onSetTool("select") },
+    { label: "Pan tool", shortcut: "H", icon: Hand, pressed: tool === "pan", run: () => onSetTool("pan") },
+    { label: "Text tool", shortcut: "X", icon: Type, pressed: tool === "text", run: () => onSetTool("text") },
+    { label: "Insert image", shortcut: "I", icon: ImagePlus, run: onInsertImage },
+  ], [
+    { label: "Undo canvas edit", shortcut: "Meta+Z Control+Z", icon: Undo2, disabled: !canUndo, run: onUndo },
+    { label: "Redo canvas edit", shortcut: "Meta+Shift+Z Control+Y", icon: Redo2, disabled: !canRedo, run: onRedo },
+    { label: "Auto layout", shortcut: "A", icon: LayoutDashboard, run: onAutoLayout },
+    { label: "Fit view", shortcut: "F", icon: Maximize2, run: onFitView },
+  ]]
 
   return (
-    <>
+    <TooltipProvider delayDuration={250} disableHoverableContent>
       <div
         ref={toolbarRef}
         className={`floating-toolbar layout-${layout}${docked ? ` is-docked dock-${placement.mode}` : ""}`}
@@ -76,29 +86,13 @@ export const WorkbenchToolbar = memo(function WorkbenchToolbar({
         style={style}
         role="toolbar"
         aria-label="Canvas commands"
-        onPointerOver={(event) => {
-          if (event.pointerType !== "touch") showTooltip(event)
-        }}
-        onPointerLeave={dismissTooltip}
-        onPointerDownCapture={dismissTooltip}
-        onClickCapture={dismissTooltip}
-        onFocusCapture={showTooltip}
-        onBlurCapture={dismissTooltip}
       >
-        <button
-          type="button"
-          className="toolbar-drag-handle"
-          aria-label={docked ? "Drag toolbar away from edge" : "Move toolbar"}
-          onPointerDown={onDragStart}
-        >
-          <GripVertical size={16} />
-        </button>
-        <div className="toolbar-command-group toolbar-energy-chip" role="group" aria-label="Energy and view">
-          <label className="toolbar-select-group toolbar-select-compact">
+        <ToolButton side={side} label={moveLabel} variant="ghost" className="toolbar-drag-handle size-7.5 min-w-0 rounded-tool bg-(--rxn-surface-solid) text-(--rxn-ink-faint) enabled:hover:bg-(--rxn-surface-solid) enabled:hover:text-foreground" onPointerDown={onDragStart}><GripVertical size={16} /></ToolButton>
+        <div className="toolbar-energy-chip" role="group" aria-label="Energy and view">
+          <label>
             <span className="visually-hidden">Energy</span>
-            <select
+            <Tooltip side={side} label={energyDisplayOptions.energySource === "gas" ? "Gas-phase electronic energy" : "Solution free energy"}><PillSelect
               aria-label="Energy"
-              data-tooltip={energyDisplayOptions.energySource === "gas" ? "Gas-phase electronic energy" : "Solution free energy"}
               value={energyDisplayOptions.energySource}
               onChange={(event) => onEnergyDisplayOptionsChange({
                 ...energyDisplayOptions,
@@ -107,75 +101,23 @@ export const WorkbenchToolbar = memo(function WorkbenchToolbar({
             >
               <option value="gas">ΔEgas</option>
               <option value="solution">ΔGsol</option>
-            </select>
+            </PillSelect></Tooltip>
           </label>
         </div>
         <div className="toolbar-divider" />
-        <button
-          type="button"
-          className={viewMode === "table" ? "toolbar-table-toggle is-active" : "toolbar-table-toggle"}
+        <ToolButton label="Table view" hint={tableHint} side={side}
           aria-pressed={viewMode === "table"}
-          aria-label="Table view"
-          data-tooltip={viewMode === "table" ? "Close energy table" : "Open energy table"}
           aria-keyshortcuts="T"
           onClick={() => onSetViewMode(viewMode === "table" ? "canvas" : "table")}
         >
           <Table2 size={18} />
-        </button>
-        <div className="toolbar-divider" />
-        <button
-          type="button"
-          className={tool === "select" ? "is-active" : ""}
-          aria-pressed={tool === "select"}
-          aria-label="Select tool"
-          aria-keyshortcuts="V"
-          onClick={() => onSetTool("select")}
-        >
-          <MousePointer2 size={18} />
-        </button>
-        <button
-          type="button"
-          className={tool === "pan" ? "is-active" : ""}
-          aria-pressed={tool === "pan"}
-          aria-label="Pan tool"
-          aria-keyshortcuts="H"
-          onClick={() => onSetTool("pan")}
-        >
-          <Hand size={18} />
-        </button>
-        <button
-          type="button"
-          className={tool === "text" ? "is-active" : ""}
-          aria-pressed={tool === "text"}
-          aria-label="Text tool"
-          aria-keyshortcuts="X"
-          onClick={() => onSetTool("text")}
-        >
-          <Type size={18} />
-        </button>
-        <button
-          type="button"
-          aria-label="Insert image"
-          aria-keyshortcuts="I"
-          onClick={onInsertImage}
-        >
-          <ImagePlus size={18} />
-        </button>
-        <div className="toolbar-divider" />
-        <button type="button" aria-label="Undo canvas edit" aria-keyshortcuts="Meta+Z Control+Z" onClick={onUndo} disabled={!canUndo}>
-          <Undo2 size={18} />
-        </button>
-        <button type="button" aria-label="Redo canvas edit" aria-keyshortcuts="Meta+Shift+Z Control+Y" onClick={onRedo} disabled={!canRedo}>
-          <Redo2 size={18} />
-        </button>
-        <button type="button" aria-label="Auto layout" aria-keyshortcuts="A" onClick={onAutoLayout}>
-          <LayoutDashboard size={18} />
-        </button>
-        <button type="button" aria-label="Fit view" aria-keyshortcuts="F" onClick={onFitView}>
-          <Maximize2 size={18} />
-        </button>
+        </ToolButton>
+        {commandGroups.map((group, index) => <Fragment key={index}>
+          <div className="toolbar-divider" />
+          {group.map(({ label, shortcut, icon: Icon, pressed, disabled, run }) =>
+            <ToolButton key={label} label={label} side={side} aria-keyshortcuts={shortcut} aria-pressed={pressed} disabled={disabled} onClick={run}><Icon size={18} /></ToolButton>)}
+        </Fragment>)}
       </div>
-      {tooltipTarget ? <WorkbenchToolbarTooltip target={tooltipTarget} placement={placement.mode} onDismiss={dismissTooltip} /> : null}
-    </>
+    </TooltipProvider>
   )
 })

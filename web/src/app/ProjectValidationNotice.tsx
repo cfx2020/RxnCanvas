@@ -1,8 +1,8 @@
+import { Button } from "@/components/ui/button"
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { X } from "lucide-react"
 import type { ProjectValidationPayload } from "./projectPackageWorkflow"
-import "./projectNotice.css"
 
 export function ProjectValidationNotice({ validation, onDismiss }: {
   validation: ProjectValidationPayload | null
@@ -32,7 +32,7 @@ export function ProjectValidationNotice({ validation, onDismiss }: {
     <section className="project-notice" role="alert" aria-label="Project validation">
       <div className="project-notice-heading">
         <strong>{title}</strong>
-        <button type="button" aria-label="Dismiss project notice" onClick={() => onDismiss(validation)}><X size={16} /></button>
+        <Button variant="ghost" size="icon-sm" aria-label="Dismiss project notice" onClick={() => onDismiss(validation)}><X size={16} /></Button>
       </div>
       <p>{message}</p>
     </section>, document.body,

@@ -7,13 +7,13 @@
   max-height: min(260px, 45vh);
   overflow: auto;
   box-sizing: border-box;
-  border: 1px solid #e4b3ad;
-  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--rxn-danger) 45%, var(--rxn-surface-raised));
+  border-radius: var(--rxn-radius-md);
   padding: 14px 16px;
-  background: #fff9f7;
-  color: #344a5d;
-  box-shadow: 0 8px 32px #0002;
-  font-size: 13px;
+  background: var(--rxn-surface-raised);
+  color: var(--rxn-ink);
+  box-shadow: var(--rxn-shadow-panel);
+  font-size: var(--rxn-font-body);
 }
 
 .project-notice-heading {
@@ -23,20 +23,6 @@
   gap: 12px;
 }
 
-.project-notice-heading button {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
+.project-notice-heading strong { color: var(--rxn-ink-strong); font-weight: var(--rxn-weight-strong); }
 
-.project-notice-heading button:hover { background: #0001; }
 .project-notice p { margin: 8px 0 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-
-body:has(.theme-dark) .project-notice { background: #202629; border-color: #824b45; color: #e5edef; }

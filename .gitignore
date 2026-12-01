@@ -18,7 +18,6 @@ web/test-results-local-http/
 output/
 .playwright-cli/
 .codestable/history/
-.codestable/
 *.tsbuildinfo
 *.rxn*.zip
 /Ni-fxc/

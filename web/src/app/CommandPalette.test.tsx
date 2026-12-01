@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { CommandPalette, type WorkbenchCommand } from "./CommandPalette"
 
 function PaletteHarness({
@@ -25,7 +25,7 @@ const commands: WorkbenchCommand[] = [
 ]
 
 describe("CommandPalette", () => {
-  it("contains focus, isolates Escape, and restores the opener", () => {
+  it("contains focus, isolates Escape, and restores the opener", async () => {
     const onOuterKeyDown = vi.fn()
     render(<PaletteHarness commands={commands} onOuterKeyDown={onOuterKeyDown} />)
     const trigger = screen.getByRole("button", { name: "Open commands" })
@@ -51,7 +51,7 @@ describe("CommandPalette", () => {
     expect(fireEvent.keyDown(search, { key: "Escape" })).toBe(false)
     expect(onOuterKeyDown).not.toHaveBeenCalled()
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it("keeps the search focused when no commands match", () => {
@@ -70,7 +70,7 @@ describe("CommandPalette", () => {
     expect(search).toHaveFocus()
   })
 
-  it("hands focus back before running a command and restores it after backdrop close", () => {
+  it("hands focus back before running a command and restores it after backdrop close", async () => {
     let trigger: HTMLElement
     const run = vi.fn(() => expect(trigger).toHaveFocus())
     const testCommands: WorkbenchCommand[] = [
@@ -82,14 +82,17 @@ describe("CommandPalette", () => {
     fireEvent.click(trigger)
 
     fireEvent.click(screen.getByRole("button", { name: /Run Command/ }))
-    expect(run).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
 
     fireEvent.click(trigger)
-    const dialog = screen.getByRole("dialog", { name: "Command palette" })
-    fireEvent.pointerDown(dialog.parentElement as HTMLElement)
-    expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]')!
+    await new Promise(resolve => setTimeout(resolve, 0))
+    fireEvent.pointerDown(overlay, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(overlay, { button: 0, pointerType: "mouse" })
+    fireEvent.click(overlay)
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument())
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 })

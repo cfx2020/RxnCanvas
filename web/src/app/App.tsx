@@ -1,8 +1,12 @@
+import { Button } from "@/components/ui/button"
 import { useProjectSaving, type ProjectSaveInput } from "./useProjectSaving"
 import { sourceFilesWithSavedMetadata } from "./projectDocumentState"
 import { openBrowserProjectArchive } from "./browserProjectDocuments"
 import { createStoredProject, stageStoredSource, loadSourceDetails, loadProjectImage, auditStoredProject } from "./projectStorage"
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { PositionedMenu, PositionedMenuItem } from "@/components/ui/dropdown-menu"
 import { ProjectWelcome } from "./ProjectWelcome"
 import { ProjectValidationNotice } from "./ProjectValidationNotice"
 import { CanvasTabBar } from "./CanvasTabBar"
@@ -392,9 +396,7 @@ export function App() {
   const desktopImportFrameBatchersRef = useRef(new Set<AnimationFrameBatcher<ImportSourceFile>>())
   const appDisposedRef = useRef(false)
   const projectDirectoriesRef = useRef<Record<string, string>>({})
-  const exportPanelRef = useRef<HTMLElement | null>(null)
   const settingsReturnFocusRef = useRef<HTMLElement | null>(null)
-  const contextMenuRef = useRef<HTMLDivElement | null>(null)
   const nodeResizeCleanupRef = useRef<(() => void) | null>(null)
   const lastImagePasteAtRef = useRef(0)
   const canvasClipboardRef = useRef<CanvasClipboardPayload | null>(null)
@@ -1281,24 +1283,9 @@ export function App() {
 
   useEffect(() => {
     if (!canvasContextMenu) return
-    const closeOnPointer = (event: globalThis.PointerEvent) => {
-      const target = event.target
-      if (!(target instanceof Node)) return
-      if (contextMenuRef.current?.contains(target)) return
-      setCanvasContextMenu(null)
-    }
-    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setCanvasContextMenu(null)
-    }
     const closeOnScroll = () => setCanvasContextMenu(null)
-    document.addEventListener("pointerdown", closeOnPointer, true)
-    document.addEventListener("keydown", closeOnEscape)
     window.addEventListener("scroll", closeOnScroll, true)
-    return () => {
-      document.removeEventListener("pointerdown", closeOnPointer, true)
-      document.removeEventListener("keydown", closeOnEscape)
-      window.removeEventListener("scroll", closeOnScroll, true)
-    }
+    return () => window.removeEventListener("scroll", closeOnScroll, true)
   }, [canvasContextMenu])
 
   const screenToWorld = useCallback(
@@ -1630,28 +1617,9 @@ export function App() {
   useLayoutEffect(() => {
     if (typeof document === "undefined") return
     document.documentElement.style.setProperty("color-scheme", theme)
+    document.documentElement.classList.toggle("theme-dark", theme === "dark")
+    return () => document.documentElement.classList.remove("theme-dark")
   }, [theme])
-
-  useEffect(() => {
-    if (inspectorMode !== "export") return
-
-    const closeOnOutsidePointer = (event: globalThis.PointerEvent) => {
-      const target = event.target
-      if (!(target instanceof Node)) return
-      if (exportPanelRef.current?.contains(target)) return
-      setInspectorMode("inspector")
-    }
-    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setInspectorMode("inspector")
-    }
-
-    document.addEventListener("pointerdown", closeOnOutsidePointer, true)
-    document.addEventListener("keydown", closeOnEscape)
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer, true)
-      document.removeEventListener("keydown", closeOnEscape)
-    }
-  }, [inspectorMode])
 
   const startConnection = useCallback((event: PointerEvent<HTMLElement | SVGElement>, sourceId: string, pathEdgeId?: string) => {
     startConnectionAction({
@@ -2822,16 +2790,6 @@ export function App() {
     deleteSelection(selection)
   }, [barriers, deleteSelection, edges, nodes, selectedBarrierIds, selectedEdgeIds, selectedNodeIds])
 
-  const openCanvasContextMenu = useCallback((request: CanvasContextMenuRequest) => {
-    const width = typeof window === "undefined" ? 220 : window.innerWidth
-    const height = typeof window === "undefined" ? 260 : window.innerHeight
-    setCanvasContextMenu({
-      ...request,
-      x: clamp(request.x, 8, Math.max(8, width - 226)),
-      y: clamp(request.y, 8, Math.max(8, height - 210)),
-    })
-  }, [])
-
   const contextMenuNodeId = canvasContextMenu?.target.kind === "node" ? canvasContextMenu.target.nodeId : null
   const contextMenuNode = contextMenuNodeId ? nodeMap.get(contextMenuNodeId) ?? null : null
   const contextMenuEdgeId = canvasContextMenu?.target.kind === "edge" ? canvasContextMenu.target.edgeId : null
@@ -2949,7 +2907,6 @@ export function App() {
       projects={projects}
       activeProjectId={activeProjectId}
       files={files}
-      selectedFileId={selectedFileId}
       selectedFileIds={selectedFileIds}
       onCreateProject={createProject}
       onOpenProject={openProject}
@@ -3040,7 +2997,7 @@ export function App() {
           {desktopEngineError ? <>
             <strong>Couldn't open RxnCanvas</strong>
             <span title={desktopEngineError.message}>The local calculation tools could not start. Retrying automatically…</span>
-            <button type="button" onClick={() => setEngineStartupAttempt((attempt) => attempt + 1)}>Try again</button>
+            <Button variant="default" size="sm" onClick={() => setEngineStartupAttempt((attempt) => attempt + 1)}>Try again</Button>
           </> : <>
             <span className="startup-restore-spinner" aria-hidden="true" />
             <strong>Opening RxnCanvas</strong>
@@ -3083,9 +3040,7 @@ export function App() {
       />
       <header className="window-toolbar" aria-label="Window toolbar">
         <div className="window-toolbar-leading">
-          <button
-            type="button"
-            className="window-toolbar-button"
+          <Button variant="ghost" size="icon-sm"
             aria-label={leftSidebarVisible ? "Collapse project sidebar" : "Expand project sidebar"}
             title={leftSidebarVisible ? "Collapse project sidebar" : "Expand project sidebar"}
             aria-pressed={leftSidebarVisible}
@@ -3098,7 +3053,7 @@ export function App() {
             }}
           >
             <PanelLeft size={16} />
-          </button>
+          </Button>
         </div>
         {activeProject ? <CanvasTabBar
           tabs={openCanvasTabs}
@@ -3110,18 +3065,14 @@ export function App() {
           onCloseTab={closeCanvasTab}
         /> : <span className="welcome-window-title">RxnCanvas</span>}
         <div className="window-toolbar-actions" aria-label="Window actions">
-          <button
-            type="button"
-            className="window-toolbar-button"
+          <Button variant="ghost" size="icon-sm"
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             onClick={() => setAppearancePreference(theme === "dark" ? "light" : "dark")}
           >
             {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
-          <button
-            type="button"
-            className="window-toolbar-button"
+          </Button>
+          <Button variant="ghost" size="icon-sm"
             aria-label={rightSidebarOpen ? "Collapse node sidebar" : "Expand node sidebar"}
             title={rightSidebarOpen ? "Collapse node sidebar" : "Expand node sidebar"}
             aria-pressed={rightSidebarOpen}
@@ -3129,7 +3080,7 @@ export function App() {
             onClick={() => setRightSidebarOpen((current) => !current)}
           >
             <PanelRight size={16} />
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -3164,19 +3115,15 @@ export function App() {
       {commandPaletteOpen && !appModalOpen ? <CommandPalette commands={workbenchCommands} onClose={() => setCommandPaletteOpen(false)} /> : null}
 
       {canvasContextMenu ? (
-        <div
-          ref={contextMenuRef}
-          className="canvas-context-menu"
-          role="menu"
-          aria-label={contextMenuNodeId ? "Node context menu" : contextMenuEdgeId ? "Edge context menu" : contextMenuAnnotationId ? "Canvas annotation context menu" : "Canvas context menu"}
-          style={{ left: canvasContextMenu.x, top: canvasContextMenu.y }}
+        <PositionedMenu x={canvasContextMenu.x} y={canvasContextMenu.y} onClose={() => setCanvasContextMenu(null)}
+          label={contextMenuNodeId ? "Node context menu" : contextMenuEdgeId ? "Edge context menu" : contextMenuAnnotationId ? "Canvas annotation context menu" : "Canvas context menu"}
         >
           {contextMenuNodeId ? (
             <>
-              <button type="button" role="menuitem" onClick={renameContextMenuNode}>Rename</button>
-              <label className="canvas-context-menu-field">
+              <PositionedMenuItem onSelect={renameContextMenuNode}>Rename</PositionedMenuItem>
+              <label className="flex items-center gap-2 px-2 py-1">
                 <span>Coefficient</span>
-                <input
+                <Input compact
                   type="number"
                   inputMode="decimal"
                   name="node-coefficient"
@@ -3197,14 +3144,13 @@ export function App() {
                   }}
                 />
               </label>
-              <button type="button" role="menuitem" onClick={setZeroFromContextMenuNode}>Set zero</button>
-              <span className="canvas-context-menu-divider" aria-hidden="true" />
+              <PositionedMenuItem onSelect={setZeroFromContextMenuNode}>Set zero</PositionedMenuItem>
             </>
           ) : null}
-          <button type="button" role="menuitem" className="is-danger" onClick={deleteContextMenuSelection}>
+          <PositionedMenuItem destructive onSelect={deleteContextMenuSelection}>
             Delete
-          </button>
-        </div>
+          </PositionedMenuItem>
+        </PositionedMenu>
       ) : null}
 
       <main className={`workspace${leftSidebarVisible ? "" : " is-left-collapsed"}${activeProject && rightSidebarOpen ? "" : " is-right-collapsed"}`}>
@@ -3221,7 +3167,7 @@ export function App() {
           <ProjectValidationNotice key={activeProjectId} validation={projectValidation} onDismiss={dismissed => setProjectValidation(current => current === dismissed ? null : current)} />
           {window.rxncanvasDesktop ? <ProjectValidationNotice validation={exportFailure} onDismiss={dismissed => setExportStatus(current => current === dismissed.issues[0].message ? "" : current)} /> : null}
 
-          {!activeProject ? <ProjectWelcome onCreate={createProject} onOpen={openProjectPackage} /> : <div ref={canvasStageRef} className={`canvas-stage view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`}>
+          {!activeProject ? <ProjectWelcome onCreate={createProject} onOpen={openProjectPackage} /> : <div id="current-canvas-panel" role="tabpanel" aria-labelledby={`canvas-tab-${activeCanvasTabId}`} ref={canvasStageRef} className={`canvas-stage view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`}>
             <WorkbenchToolbar
               tool={tool}
               viewMode={viewMode}
@@ -3242,13 +3188,12 @@ export function App() {
               style={toolbarStyle}
             />
             {!window.rxncanvasDesktop && inspectorMode === "export" ? (
-              <aside className="export-float-panel" aria-label="Export panel" ref={exportPanelRef}>
                 <ExportDock
                   busy={exportBusy}
                   status={exportStatus}
                   onExportFormat={exportReportFormat}
+                  onClose={() => setInspectorMode("inspector")}
                 />
-              </aside>
             ) : null}
             {window.rxncanvasDesktop && exportBusy ? (
               <div className="export-result-notice" role="status">
@@ -3302,7 +3247,7 @@ export function App() {
                   onRenameNode={renameNode}
                   renameEditingNodeId={renameEditingNodeId}
                   onRenameRequestHandled={handleRenameRequestHandled}
-                  onOpenContextMenu={openCanvasContextMenu}
+                  onOpenContextMenu={setCanvasContextMenu}
                   onRawFileDrop={handleCanvasRawFileDrop}
                   editingAnnotationId={editingAnnotationId}
                   onBeginEditAnnotation={setEditingAnnotationId}
@@ -3335,6 +3280,7 @@ export function App() {
               >
                 <EnergyTableView
                   rows={energyRows}
+                  selectedNodeId={selectedNodeId}
                   nodes={nodes}
                   edges={edges}
                   outputUnit={energyDisplayOptions.outputUnit}
@@ -3378,8 +3324,6 @@ export function App() {
           node={structurePreviewNode}
           file={sourceFileForNode(structurePreviewNode, files)}
           abbreviateGroups={desktopPreferences.abbreviateGroups}
-          leftSidebarOpen={leftSidebarOpen}
-          rightSidebarOpen={rightSidebarOpen}
           onClose={() => setStructurePreviewNodeId(null)}
           onEdit2DStructure={(nodeId, returnFocusTo) => {
             structureEditorReturnFocusRef.current = returnFocusTo ?? null
@@ -3425,62 +3369,21 @@ export function App() {
 }
 
 function ImportIssueDialog({ issue, onClose }: { issue: ImportIssueDialogState; onClose: () => void }) {
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    const activeElement = document.activeElement
-    if (activeElement instanceof HTMLElement && activeElement !== document.body) {
-      returnFocusRef.current = activeElement
-    }
-    closeButtonRef.current?.focus({ preventScroll: true })
-    return () => {
-      const returnFocus = returnFocusRef.current
-      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
-    }
-  }, [])
-
   return (
-    <div
-      className="structure-preview-scrim import-issue-scrim"
-      role="presentation"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
-      <section
-        className="structure-preview-dialog import-issue-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-label={issue.title}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault()
-            event.stopPropagation()
-            onClose()
-            return
-          }
-          if (event.key !== "Tab") return
-          event.preventDefault()
-          closeButtonRef.current?.focus({ preventScroll: true })
-        }}
-      >
-        <header className="structure-preview-header">
-          <div>
-            <span>Import Report</span>
-            <strong>{issue.title}</strong>
-          </div>
-          <button ref={closeButtonRef} type="button" className="structure-preview-close-button" aria-label="Close import error" onClick={onClose}>
+    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent role="alertdialog" aria-describedby={undefined}>
+        <header className="flex items-center justify-between gap-2">
+          <DialogTitle>{issue.title}</DialogTitle>
+          <Button variant="ghost" size="icon-sm" aria-label="Close import error" onClick={onClose}>
             <X size={18} aria-hidden="true" />
-          </button>
+          </Button>
         </header>
-        <div className="structure-preview-body import-issue-body">
-          <article className="structure-dialog-pane import-issue-pane" aria-label="Import errors">
-            <ul>
+          <article aria-label="Import errors">
+            <ul className="m-0 grid list-none gap-2 p-0">
               {issue.entries.slice(0, 6).map((entry) => (
-                <li key={`${entry.fileName}-${entry.code}`}>
-                  <span>{entry.fileName}</span>
-                  <em>{entry.message}</em>
+                <li className="grid gap-1 wrap-anywhere" key={`${entry.fileName}-${entry.code}`}>
+                  <strong>{entry.fileName}</strong>
+                  <span className="text-muted-foreground">{entry.message}</span>
                 </li>
               ))}
             </ul>
@@ -3488,9 +3391,8 @@ function ImportIssueDialog({ issue, onClose }: { issue: ImportIssueDialogState; 
               <small>{issue.entries.length - 6} more files failed.</small>
             ) : null}
           </article>
-        </div>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

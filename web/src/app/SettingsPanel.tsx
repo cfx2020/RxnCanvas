@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
+import { useEffect, useRef, useState } from "react"
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
+import { useOverlayFocus } from "@/components/ui/overlay-focus"
 import { AppWindow, Atom, Check, ChevronRight, FileText, FlaskConical, FolderOpen, Monitor, Moon, Ruler, Sun, Save } from "lucide-react"
 import type { AppearancePreference, DesktopPreferences, EnergyOutputUnitPreference, SourceOpenerApps, SourceOpenerProfile } from "./desktopPreferences"
-import "./settings.css"
 
 const themes = [
   { value: "system", label: "Follow system", icon: Monitor },
@@ -36,30 +39,13 @@ export function SettingsPanel({ preferences, sourceOpenerApps, desktopAvailable,
   returnFocusTo?: HTMLElement | null
 }) {
   const [active, setActive] = useState<Category | null>(null)
-  const [position, setPosition] = useState({ left: 12, bottom: 64 })
   const panelRef = useRef<HTMLDivElement>(null)
   const submenuRef = useRef<HTMLElement>(null)
-  const returnRef = useRef(returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null))
-
-  useLayoutEffect(() => {
-    const place = () => {
-      const anchor = returnRef.current?.getBoundingClientRect()
-      const width = panelRef.current?.offsetWidth ?? 272
-      const height = panelRef.current?.offsetHeight ?? 260
-      setPosition({
-        left: Math.max(12, Math.min(anchor?.left ?? 12, window.innerWidth - width - 12)),
-        bottom: Math.max(12, Math.min(anchor ? window.innerHeight - anchor.top + 8 : 64, window.innerHeight - height - 12)),
-      })
-    }
-    place()
-    window.addEventListener("resize", place)
-    return () => window.removeEventListener("resize", place)
-  }, [active])
-
-  useEffect(() => {
-    panelRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true })
-    return () => { if (returnRef.current?.isConnected) returnRef.current.focus({ preventScroll: true }) }
-  }, [])
+  const focus = useOverlayFocus(returnFocusTo)
+  const anchor = useRef({ getBoundingClientRect: () => {
+    const rect = document.querySelector('.project-rail-settings')?.getBoundingClientRect()
+    return rect && rect.right > 0 ? rect : new DOMRect(12, window.innerHeight - 12, 0, 0)
+  } })
 
   useEffect(() => {
     if (active) submenuRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus()
@@ -73,28 +59,19 @@ export function SettingsPanel({ preferences, sourceOpenerApps, desktopAvailable,
   const opener = profile ? sourceOpenerApps[profile] : null
 
   return (
-    <div className="settings-dismiss" onPointerDown={onClose}>
-      <div ref={panelRef} className="settings-menu" style={position}
-        role="dialog" aria-modal="true" aria-label="Settings" onPointerDown={(event) => event.stopPropagation()}
+    <Popover open modal onOpenChange={open => { if (!open) onClose() }}>
+      <PopoverAnchor virtualRef={anchor} />
+      <PopoverContent ref={panelRef} className="settings-menu" side="top" align="start"
+        aria-modal="true" aria-label="Settings" onOpenAutoFocus={focus.onOpenAutoFocus} onCloseAutoFocus={focus.onCloseAutoFocus}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault()
-            event.stopPropagation()
-            onClose()
-          } else if (event.key === "ArrowLeft" && active) {
+          if (event.key === "ArrowLeft" && active) {
             event.preventDefault()
             back()
-          } else if (event.key === "Tab") {
-            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])"))
-            const first = buttons[0]
-            const last = buttons.at(-1)
-            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
           }
         }}>
         <section className="settings-menu-root">
           {categories.map(({ id, label, icon: Icon }, index) => (
-            <button key={id} data-category={id} className={`settings-menu-category${id === "saving" ? " starts-group" : ""}`}
+            <Button variant="row" size="sm" key={id} data-category={id} className={`settings-menu-category h-8${id === "saving" ? " starts-group" : ""}`}
               aria-expanded={active === id} aria-controls={active === id ? "settings-options" : undefined}
               onClick={() => setActive(active === id ? null : id)}
               onKeyDown={(event) => {
@@ -106,31 +83,25 @@ export function SettingsPanel({ preferences, sourceOpenerApps, desktopAvailable,
                 }
               }}>
               <Icon size={15} /><span>{label}</span><ChevronRight size={13} />
-            </button>
+            </Button>
           ))}
         </section>
         {active && <section ref={submenuRef} className="settings-menu-options" id="settings-options" aria-label={categories.find((category) => category.id === active)?.label}>
           {active === "theme" && <div role="group" aria-label="Appearance">{themes.map(({ value, label, icon: Icon }) => (
-            <button key={value} className="settings-menu-option" aria-pressed={preferences.appearance === value} onClick={() => onAppearanceChange(value)}>
+            <Button variant="row" size="sm" key={value} className="settings-menu-option h-8" aria-pressed={preferences.appearance === value} onClick={() => onAppearanceChange(value)}>
               <Icon size={15} /><span>{label}</span>{preferences.appearance === value && <Check size={14} />}
-            </button>
+            </Button>
           ))}</div>}
           {active === "energy" && <div role="group" aria-label="Energy unit">{units.map(({ value, label }) => (
-            <button key={value} className="settings-menu-option" aria-pressed={preferences.energyOutputUnit === value} onClick={() => onEnergyUnitChange(value)}>
+            <Button variant="row" size="sm" key={value} className="settings-menu-option h-8" aria-pressed={preferences.energyOutputUnit === value} onClick={() => onEnergyUnitChange(value)}>
               <span>{label}</span>{preferences.energyOutputUnit === value && <Check size={14} />}
-            </button>
+            </Button>
           ))}</div>}
           {active === "structures" && (
-            <button className="settings-menu-option" role="switch" aria-checked={preferences.abbreviateGroups}
-              onClick={() => onAbbreviateGroupsChange(!preferences.abbreviateGroups)}>
-              <span>Abbreviate groups</span>{preferences.abbreviateGroups && <Check size={14} />}
-            </button>
+            <Switch checked={preferences.abbreviateGroups} onCheckedChange={onAbbreviateGroupsChange}>Abbreviate groups</Switch>
           )}
           {active === "saving" && (
-            <button className="settings-menu-option" role="switch" aria-checked={preferences.autosaveEnabled}
-              disabled={!desktopAvailable} onClick={() => onAutosaveChange(!preferences.autosaveEnabled)}>
-              <span>Autosave</span>{preferences.autosaveEnabled && <Check size={14} />}
-            </button>
+            <Switch checked={preferences.autosaveEnabled} disabled={!desktopAvailable} onCheckedChange={onAutosaveChange}>Autosave</Switch>
           )}
           {profile && <div className="settings-menu-opener">
             {opener ? <>
@@ -138,14 +109,14 @@ export function SettingsPanel({ preferences, sourceOpenerApps, desktopAvailable,
                 {opener.iconDataUrl ? <img src={opener.iconDataUrl} alt={opener.label} /> : <AppWindow size={20} aria-hidden="true" />}
                 <span>{opener.label}</span>
               </span>
-              <button className="settings-opener-change" aria-label="Change application" title="Change application"
+              <Button variant="ghost" size="icon-sm" className="settings-opener-change" aria-label="Change application" title="Change application"
                 disabled={!desktopAvailable} onClick={() => onChooseOpener(profile)}>
                 <FolderOpen size={16} />
-              </button>
-            </> : <button className="settings-menu-option" disabled={!desktopAvailable} onClick={() => onChooseOpener(profile)}>Choose application</button>}
+              </Button>
+            </> : <Button variant="row" size="sm" className="settings-menu-option h-8" disabled={!desktopAvailable} onClick={() => onChooseOpener(profile)}>Choose application</Button>}
           </div>}
         </section>}
-      </div>
-    </div>
+      </PopoverContent>
+    </Popover>
   )
 }

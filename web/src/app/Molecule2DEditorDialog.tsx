@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button"
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ClipboardEvent as ReactClipboardEvent, ErrorInfo, KeyboardEvent as ReactKeyboardEvent, LazyExoticComponent, MouseEvent as ReactMouseEvent, ReactNode } from "react"
 import type { ChemicalMimeType, Ketcher } from "ketcher-core"
@@ -381,8 +382,8 @@ export function Molecule2DEditorDialog({ node, atoms, abbreviateGroups = true, o
             <strong>{node.label}</strong>
           </div>
           <div className="molecule-editor-header-actions">
-            <button ref={cancelButtonRef} type="button" onClick={onClose}>Cancel</button>
-            <button type="button" className="command-button" onClick={saveStructure} disabled={status !== "ready"}>Save</button>
+            <Button variant="outline" size="sm" ref={cancelButtonRef} onClick={onClose}>Cancel</Button>
+            <Button size="sm" onClick={saveStructure} disabled={status !== "ready"}>Save</Button>
           </div>
         </header>
         <div className="molecule-editor-shell">

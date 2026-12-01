@@ -1,3 +1,5 @@
+import { EmptyState } from "@/components/ui/empty"
+import { ZoomControls } from "./ZoomControls"
 import {
   memo,
   useEffect,
@@ -9,7 +11,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react"
-import { Maximize2, UploadCloud, ZoomIn, ZoomOut } from "lucide-react"
+import { Maximize2, UploadCloud } from "lucide-react"
 import type { CanvasAnnotation, CanvasViewport, FlowBarrier, FlowEdge, FlowNode, Point, SourceFile } from "../domain/projectPackages"
 import { isPathEdge } from "../domain/reactionGraphRoles"
 import type { CoordinatePreview } from "../domain/sourceParseTypes"
@@ -600,11 +602,8 @@ export const CanvasSurface = memo(function CanvasSurface({
         {rubberBandDraft ? <CanvasRubberBand draft={rubberBandDraft} /> : null}
       </div>
       {nodes.length === 0 ? (
-        <div className="canvas-empty-state">
-          <UploadCloud size={22} />
-          <strong>No nodes in this project</strong>
-          <span>Import local files to create nodes.</span>
-        </div>
+        <EmptyState icon={UploadCloud} title="No nodes in this project" description="Import local files to create nodes."
+          className="pointer-events-none absolute top-1/2 left-1/2 z-4 w-[min(100%,18rem)] -translate-x-1/2 -translate-y-1/2" />
       ) : null}
     </div>
   )
@@ -2036,31 +2035,4 @@ function useLatestCallback<TCallback extends (...args: never[]) => unknown>(call
 function hasCanvasRawFileDrop(dataTransfer: DataTransfer): boolean {
   const types = dataTransferTypes(dataTransfer)
   return types.includes(projectFileDragMimeType) || dataTransferHasFiles(dataTransfer) || filesFromDataTransfer(dataTransfer).length > 0
-}
-
-export function ZoomControls({
-  zoom,
-  onZoomIn,
-  onZoomOut,
-  onReset,
-}: {
-  zoom: number
-  onZoomIn: () => void
-  onZoomOut: () => void
-  onReset: () => void
-}) {
-  return (
-    <div className="zoom-controls" aria-label="Zoom controls">
-      <button type="button" onClick={onReset} aria-label="Reset canvas view" title="Reset canvas view">
-        <Maximize2 size={17} />
-      </button>
-      <button type="button" onClick={onZoomOut} aria-label="Zoom out">
-        <ZoomOut size={17} />
-      </button>
-      <span>{Math.round(zoom * 100)}%</span>
-      <button type="button" onClick={onZoomIn} aria-label="Zoom in">
-        <ZoomIn size={17} />
-      </button>
-    </div>
-  )
 }

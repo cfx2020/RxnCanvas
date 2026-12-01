@@ -1,5 +1,7 @@
 import react from "@vitejs/plugin-react"
+import tailwindcss from "@tailwindcss/vite"
 import { createRequire } from "node:module"
+import { fileURLToPath } from "node:url"
 import type { Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
@@ -37,8 +39,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: "./",
-    plugins: [react(), ...(mode === "test" ? [] : [browserEngine()])],
-    resolve: profiling ? { alias: { "react-dom/client": "react-dom/profiling" } } : undefined,
+    plugins: [react(), tailwindcss(), ...(mode === "test" ? [] : [browserEngine()])],
+    resolve: {
+      alias: [
+        { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
+        ...(profiling ? [{ find: "react-dom/client", replacement: "react-dom/profiling" }] : []),
+      ],
+    },
     define: {
       global: "globalThis",
       "process.env.NODE_ENV": JSON.stringify(nodeEnv),

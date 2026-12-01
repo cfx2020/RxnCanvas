@@ -20,7 +20,7 @@ vi.mock("./reportExportWorkflow", () => ({
   saveReportArtifactToDestination: vi.fn(async () => "browser-download"),
 }))
 
-vi.mock("ketcher-standalone/dist/binaryWasmNoRender", () => ({
+vi.mock("ketcher-standalone/dist/jsNoRender", () => ({
   StandaloneStructServiceProvider: vi.fn(function StandaloneStructServiceProvider() {
     return {
       createStructService: ketcherMocks.createStructService,

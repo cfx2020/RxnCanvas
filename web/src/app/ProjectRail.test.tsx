@@ -74,7 +74,6 @@ function renderRail(files: SourceFile[]) {
       projects={[{ id: "p1", label: "Ir", meta: "open" }]}
       activeProjectId="p1"
       files={files}
-      selectedFileId={null}
       selectedFileIds={[]}
       onCreateProject={vi.fn()}
       onOpenProject={vi.fn()}
@@ -132,17 +131,17 @@ describe("ProjectRail", () => {
     expect(fileButtons()).toEqual(["Beta Gaussian"])
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search files" }), { target: { value: "" } })
-    fireEvent.click(screen.getByRole("button", { name: "Filter files" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter files" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Missing pair 1" }))
     expect(fileButtons()).toEqual(["Alpha.log Gaussian"])
 
-    fireEvent.click(screen.getByRole("button", { name: "Filter files" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter files" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Parse errors 1" }))
     expect(fileButtons()).toEqual(["Failed.log Gaussian"])
 
-    fireEvent.click(screen.getByRole("button", { name: "Filter files" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter files" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitemradio", { name: "All files 4" }))
-    fireEvent.click(screen.getByRole("button", { name: "Sort files" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Sort files" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitemradio", { name: "File name" }))
     expect(fileButtons()).toEqual([
       "Alpha.log Gaussian",
@@ -161,7 +160,7 @@ describe("ProjectRail", () => {
       sourceFile("queued", "Queued.log", deferredSource("Queued")),
     ])
 
-    fireEvent.click(screen.getByRole("button", { name: "Filter files" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter files" }), { button: 0, ctrlKey: false })
     const menu = screen.getByRole("menu", { name: "Filter files" })
     expect(within(menu).getByRole("menuitemradio", { name: "Ready 1" })).toBeInTheDocument()
     expect(within(menu).getByRole("menuitemradio", { name: "Missing pair 1" })).toBeInTheDocument()
@@ -171,7 +170,7 @@ describe("ProjectRail", () => {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Ready 1" }))
     expect(fileButtons()).toEqual(["Beta Gaussian"])
 
-    fireEvent.click(screen.getByRole("button", { name: "Filter files" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter files" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Ready 1" }))
     expect(fileButtons()).toEqual([
       "Beta Gaussian",
@@ -188,7 +187,6 @@ describe("ProjectRail", () => {
         projects={[{ id: "p1", label: "Ir", meta: "open" }]}
         activeProjectId="p1"
         files={[]}
-        selectedFileId={null}
         selectedFileIds={[]}
         onCreateProject={vi.fn()}
         onOpenProject={vi.fn()}

@@ -92,13 +92,14 @@ async function renderWorkbench(allProjects = false) {
   return result
 }
 
-function openExportFromCommandPalette(format?: string) {
+async function openExportFromCommandPalette(format?: string) {
   fireEvent.keyDown(window, { key: "k", metaKey: true })
   const palette = screen.getByRole("dialog", { name: "Command palette" })
   fireEvent.change(within(palette).getByRole("searchbox", { name: "Search commands" }), {
     target: { value: "Export" },
   })
   fireEvent.click(within(palette).getByRole("button", { name: format ? new RegExp(`Export ${format}$`) : /Export/ }))
+  if (!format) await screen.findByRole("region", { name: "Export panel" })
 }
 
 function transformScale(transform: string): number {
@@ -524,7 +525,7 @@ describe("App", () => {
     expect(document.querySelectorAll('[style*="translate3d"]').length).toBe(0)
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Start edge from TS1 (Endo)" })).toHaveAttribute("title", "Start edge from TS1 (Endo)")
-      expect(screen.getByRole("button", { name: "Reset canvas view" })).toHaveAttribute("title", "Reset canvas view")
+      expect(screen.getByRole("button", { name: "Reset canvas view" })).toBeInTheDocument()
     })
   })
 
@@ -602,8 +603,8 @@ describe("App", () => {
       expect(activeText).not.toMatch(new RegExp(forbidden, "i"))
     }
 
-    openExportFromCommandPalette()
-    const exportPanel = screen.getByRole("region", { name: "Export panel" })
+    await openExportFromCommandPalette()
+    const exportPanel = await screen.findByRole("region", { name: "Export panel" })
     for (const format of ["CSV", "SVG", "PDF", "PPTX", "CDX", "JSON"]) {
       expect(within(exportPanel).queryByRole("checkbox", { name: format })).not.toBeInTheDocument()
       expect(within(exportPanel).queryByRole("menuitem", { name: format })).not.toBeInTheDocument()
@@ -644,7 +645,7 @@ describe("App", () => {
       savedAt: "2026-06-14T00:00:00.000Z",
     })
 
-    fireEvent.click(screen.getByRole("button", { name: "Workspace actions" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace actions" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitem", { name: "Open project…" }))
     await act(async () => {
       fireEvent.change(screen.getByLabelText("Open project package"), {
@@ -842,7 +843,7 @@ describe("App", () => {
     expect(node.style.width).not.toBe(initial.width)
     fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
     const tabList = screen.getByRole("tablist", { name: "Project canvases" })
-    fireEvent.click(within(tabList).getByRole("tab", { name: "Diels-Alder Study" }))
+    fireEvent.mouseDown(within(tabList).getByRole("tab", { name: "Diels-Alder Study" }), { button: 0 })
 
     dispatchPointer(window, "pointerMove", { clientX: 492, clientY: 414, pointerId: 99 })
     dispatchPointer(window, "pointerUp", { clientX: 492, clientY: 414, pointerId: 99 })
@@ -906,7 +907,7 @@ describe("App", () => {
 
     const settingsTrigger = screen.getByRole("button", { name: "Settings" })
     fireEvent.click(settingsTrigger)
-    const settings = screen.getByRole("dialog", { name: "Settings" })
+    const settings = await screen.findByRole("dialog", { name: "Settings" })
     const themeSettings = within(settings).getByRole("button", { name: /Theme/ })
     expect(settings).toHaveAttribute("aria-modal", "true")
     expect(themeSettings).toHaveFocus()
@@ -926,7 +927,6 @@ describe("App", () => {
     fireEvent.click(within(units).getByRole("button", { name: "Hartree (Eh)" }))
     expect(within(units).getByRole("button", { name: "Hartree (Eh)" })).toHaveAttribute("aria-pressed", "true")
 
-    expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toHaveTextContent("0.076907")
     fireEvent.keyDown(window, { key: "t" })
     expect(fireEvent.keyDown(window, { key: "k", metaKey: true })).toBe(false)
     expect(screen.queryByRole("region", { name: "Energy table" })).not.toBeInTheDocument()
@@ -934,7 +934,8 @@ describe("App", () => {
 
     fireEvent.keyDown(themeSettings, { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument()
-    expect(settingsTrigger).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toHaveTextContent("0.076907")
+    await waitFor(() => expect(settingsTrigger).toHaveFocus())
   })
 
   it("remembers turning off automatic abbreviations across browser reloads", async () => {
@@ -1017,14 +1018,14 @@ describe("App", () => {
 
     expect(fireEvent.keyDown(search, { key: "k", metaKey: true })).toBe(false)
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument()
-    expect(settingsTrigger).toHaveFocus()
+    await waitFor(() => expect(settingsTrigger).toHaveFocus())
 
     expect(fireEvent.keyDown(window, { key: "k", metaKey: true })).toBe(false)
     palette = screen.getByRole("dialog", { name: "Command palette" })
     search = within(palette).getByRole("searchbox", { name: "Search commands" })
     expect(fireEvent.keyDown(search, { key: "Escape" })).toBe(false)
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument()
-    expect(settingsTrigger).toHaveFocus()
+    await waitFor(() => expect(settingsTrigger).toHaveFocus())
 
     expect(fireEvent.keyDown(window, { key: "k", metaKey: true })).toBe(false)
     palette = screen.getByRole("dialog", { name: "Command palette" })
@@ -1032,12 +1033,12 @@ describe("App", () => {
     fireEvent.change(search, { target: { value: "Open Settings" } })
     fireEvent.click(within(palette).getByRole("button", { name: /Open Settings/ }))
 
-    const settings = screen.getByRole("dialog", { name: "Settings" })
+    const settings = await screen.findByRole("dialog", { name: "Settings" })
     const themeSettings = within(settings).getByRole("button", { name: /Theme/ })
     expect(themeSettings).toHaveFocus()
     fireEvent.keyDown(themeSettings, { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument()
-    expect(settingsTrigger).toHaveFocus()
+    await waitFor(() => expect(settingsTrigger).toHaveFocus())
   })
 
   it("keeps original workbench routes visible without a backend bridge", async () => {
@@ -1060,7 +1061,7 @@ describe("App", () => {
     expect(headerText.join(" ")).not.toContain("627.5095")
     expect(headerText.join(" ").toLowerCase()).not.toContain("shermo")
 
-    openExportFromCommandPalette()
+    await openExportFromCommandPalette()
     const exportPanel = screen.getByRole("region", { name: "Export panel" })
     expect(within(exportPanel).getByRole("menuitem", { name: "PNG" })).toBeInTheDocument()
     expect(within(exportPanel).getByRole("menuitem", { name: "XLSX" })).toBeInTheDocument()
@@ -1069,7 +1070,7 @@ describe("App", () => {
     expect(within(exportPanel).queryByRole("checkbox", { name: "CSV" })).not.toBeInTheDocument()
     fireEvent.keyDown(document, { key: "Escape" })
     expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
-    openExportFromCommandPalette()
+    await openExportFromCommandPalette()
     fireEvent.pointerDown(screen.getByLabelText("Graph canvas surface"))
     expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()
 
@@ -1096,12 +1097,12 @@ describe("App", () => {
     const workspaceActions = screen.getByRole("button", { name: "Workspace actions" })
     expect(workspaceActions).toHaveAttribute("aria-expanded", "false")
 
-    fireEvent.click(workspaceActions)
+    fireEvent.pointerDown(workspaceActions, { button: 0, ctrlKey: false })
     expect(workspaceActions).toHaveAttribute("aria-expanded", "true")
-    fireEvent.click(screen.getByRole("menuitem", { name: "New blank project" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "New project" }))
     const form = screen.getByRole("form", { name: "Create project" })
     fireEvent.change(within(form).getByLabelText("Project name"), { target: { value: "Catalyst Screen" } })
-    fireEvent.click(within(form).getByRole("button", { name: "Create Folder" }))
+    fireEvent.click(within(form).getByRole("button", { name: "Create project" }))
 
     expect(await screen.findByRole("button", { name: "Catalyst Screen empty" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Node TS1 (Endo)" })).not.toBeInTheDocument()
@@ -1121,17 +1122,17 @@ describe("App", () => {
   it("removes local projects from the sidebar after confirmation", async () => {
     await renderWorkbench(true)
 
-    fireEvent.click(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }), { button: 0, ctrlKey: false })
     expect(screen.getByRole("menuitem", { name: "Remove from sidebar" })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-    let dialog = screen.getByRole("alertdialog", { name: "Remove Diels-Alder Study from sidebar" })
+    let dialog = screen.getByRole("alertdialog", { name: "Remove “Diels-Alder Study” from the sidebar?" })
     expect(dialog).toHaveTextContent("Diels-Alder Study")
     expect(dialog).toHaveTextContent("Original source files and saved .rxncanvas files on disk are not deleted")
     const cancelButton = within(dialog).getByRole("button", { name: "Cancel" })
     const removeButton = within(dialog).getByRole("button", { name: "Remove from sidebar" })
     expect(cancelButton).toHaveFocus()
-    expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Node TS1 (Endo)" })).not.toBeInTheDocument()
 
     expect(fireEvent.keyDown(cancelButton, { key: "k", metaKey: true })).toBe(false)
     fireEvent.keyDown(cancelButton, { key: "t" })
@@ -1143,12 +1144,12 @@ describe("App", () => {
     fireEvent.keyDown(removeButton, { key: "Tab" })
     expect(cancelButton).toHaveFocus()
     fireEvent.keyDown(cancelButton, { key: "Escape" })
-    expect(screen.queryByRole("alertdialog", { name: "Remove Diels-Alder Study from sidebar" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" })).toHaveFocus()
+    expect(screen.queryByRole("alertdialog", { name: "Remove “Diels-Alder Study” from the sidebar?" })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" })).toHaveFocus())
 
-    fireEvent.click(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-    dialog = screen.getByRole("alertdialog", { name: "Remove Diels-Alder Study from sidebar" })
+    dialog = screen.getByRole("alertdialog", { name: "Remove “Diels-Alder Study” from the sidebar?" })
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove from sidebar" }))
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument())
@@ -1188,9 +1189,9 @@ describe("App", () => {
 
     vi.useFakeTimers()
     try {
-      fireEvent.click(screen.getByRole("button", { name: "Project actions for Project A" }))
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Project A" }), { button: 0, ctrlKey: false })
       fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Remove Project A from sidebar" })).getByRole("button", { name: "Remove from sidebar" }))
+      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Remove “Project A” from the sidebar?" })).getByRole("button", { name: "Remove from sidebar" }))
 
       expect(screen.getByRole("button", { name: "Project A open" })).toHaveAttribute("aria-current", "true")
       await act(async () => vi.advanceTimersByTimeAsync(500))
@@ -1206,9 +1207,9 @@ describe("App", () => {
       )
 
       forgetProject.mockResolvedValue({ ok: true, projectDirectory: "/tmp/project-a.rxncanvas" })
-      fireEvent.click(screen.getByRole("button", { name: "Project actions for Project A" }))
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Project A" }), { button: 0, ctrlKey: false })
       fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Remove Project A from sidebar" })).getByRole("button", { name: "Remove from sidebar" }))
+      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Remove “Project A” from the sidebar?" })).getByRole("button", { name: "Remove from sidebar" }))
       await act(async () => vi.advanceTimersByTimeAsync(0))
 
       expect(screen.queryByRole("button", { name: "Project A open" })).not.toBeInTheDocument()
@@ -1222,7 +1223,7 @@ describe("App", () => {
   it("creates canvases from project actions and only deletes them from the sidebar", async () => {
     await renderWorkbench()
 
-    fireEvent.click(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }), { button: 0, ctrlKey: false })
     expect(screen.getByRole("menuitem", { name: "New canvas" })).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Import files into project" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("menuitem", { name: "New canvas" }))
@@ -1239,7 +1240,7 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Diels-Alder Study 1" }))
     expect(within(tabList).getByRole("tab", { name: "Diels-Alder Study 1" })).toHaveAttribute("aria-selected", "true")
 
-    fireEvent.click(screen.getByRole("button", { name: "Canvas actions for Diels-Alder Study 1" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Canvas actions for Diels-Alder Study 1" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete canvas" }))
 
     expect(within(tabList).queryByRole("tab", { name: "Diels-Alder Study 1" })).not.toBeInTheDocument()
@@ -1280,7 +1281,7 @@ describe("App", () => {
 
     expect(within(tabList).getByRole("tab", { name: "Alternative route" })).toHaveAttribute("aria-selected", "true")
     expect(within(tabList).getByRole("img", { name: "Unsaved changes in Alternative route" })).toBeInTheDocument()
-    fireEvent.click(within(tabList).getByRole("tab", { name: "Diels-Alder Study" }))
+    fireEvent.mouseDown(within(tabList).getByRole("tab", { name: "Diels-Alder Study" }), { button: 0 })
     expect(within(tabList).getByRole("img", { name: "Unsaved changes in Alternative route" })).toBeInTheDocument()
     fireEvent.keyDown(window, { key: "s", metaKey: true })
     await waitFor(() => expect(saveProjectPackage).toHaveBeenCalledTimes(2))
@@ -1538,14 +1539,15 @@ describe("App", () => {
       expect(within(rail).queryByRole("button", { name: fileButtonName("i1p6-sol.log", "Gaussian") })).not.toBeInTheDocument()
       expect(within(rail).queryByRole("button", { name: fileButtonName("i1p6-sol.log", "Raw") })).not.toBeInTheDocument()
     })
+    const dialog = await screen.findByRole("alertdialog", { name: "Unsupported import format" })
+    expect(dialog).toHaveTextContent("i1p6-sol.log")
+    expect(dialog).toHaveTextContent("No supported parser recognized this source full-file.")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close import error" }))
     const finalGasButton = await within(rail).findByRole("button", { name: fileButtonName("i1p6.log", "Gaussian") })
     expect(finalGasButton).toHaveAttribute("aria-label", expect.stringContaining("No paired solvation log"))
     const finalGasRow = finalGasButton.closest(".project-file-card") as HTMLElement
     expect(finalGasRow.querySelector(".project-file-phase-badges.has-missing-solution")).toBeInTheDocument()
     expect(node.querySelector(":scope > .node-status-light-corner.status-light-missing")).toBeInTheDocument()
-    const dialog = await screen.findByRole("alertdialog", { name: "Unsupported import format" })
-    expect(dialog).toHaveTextContent("i1p6-sol.log")
-    expect(dialog).toHaveTextContent("No supported parser recognized this source full-file.")
   })
 
   it("clears grouped file progress when a duplicate Electron sol import resolves first", async () => {
@@ -1856,8 +1858,8 @@ describe("App", () => {
 
     const firstRow = firstButton.closest(".project-file-card") as HTMLElement
     const secondRow = secondButton.closest(".project-file-card") as HTMLElement
-    expect(firstRow).toHaveClass("project-file-card--selected")
-    expect(secondRow).toHaveClass("project-file-card--selected")
+    expect(firstRow).toHaveAttribute("data-active", "true")
+    expect(secondRow).toHaveAttribute("data-active", "true")
 
     const dataTransfer = new TestDataTransfer()
     fireEvent.dragStart(secondRow, { dataTransfer })
@@ -1900,6 +1902,7 @@ describe("App", () => {
       await Promise.resolve()
     })
 
+    fireEvent.click(await screen.findByRole("button", { name: "Close import error" }))
     const groupedRowButton = await within(rail).findByRole("button", { name: fileButtonName("i1p6", "Gaussian") })
     expect(groupedRowButton).toBeInTheDocument()
     expect(groupedRowButton).toHaveAttribute("aria-label", expect.stringContaining("No supported parser recognized this source full-file."))
@@ -1967,7 +1970,7 @@ describe("App", () => {
     expect(screen.queryByRole("region", { name: "Energy table" })).not.toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole("button", { name: "Close 3D Structure" }))
     expect(screen.queryByRole("dialog", { name: "3D Structure" })).not.toBeInTheDocument()
-    expect(openStructure).toHaveFocus()
+    await waitFor(() => expect(openStructure).toHaveFocus())
   })
 
   it.each([false, true])("syncs the inspector when opening a node card structure preview (pending edge: %s)", async (pendingEdge) => {
@@ -1995,7 +1998,7 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Node Endo Adduct" })).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toHaveAttribute("aria-pressed", "false")
     expect(screen.getByRole("button", { name: "Start edge from TS1 (Endo)" })).toHaveAttribute("aria-pressed", "false")
-    expect(opener).toHaveFocus()
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 
   it("preserves the original structure opener through the 3D to 2D handoff", async () => {
@@ -2016,7 +2019,7 @@ describe("App", () => {
 
     expect(fireEvent.keyDown(cancelButton, { key: "Escape" })).toBe(false)
     expect(screen.queryByRole("dialog", { name: "Edit 2D structure for TS1 (Endo)" })).not.toBeInTheDocument()
-    expect(openStructure).toHaveFocus()
+    await waitFor(() => expect(openStructure).toHaveFocus())
   })
 
   it("sets the relative energy zero point from a canvas node", async () => {
@@ -2577,8 +2580,8 @@ describe("App", () => {
 
     fireEvent.click(gaussianButton)
     fireEvent.click(orcaButton, { metaKey: true })
-    expect(gaussianRow).toHaveClass("project-file-card--selected")
-    expect(orcaRow).toHaveClass("project-file-card--selected")
+    expect(gaussianRow).toHaveAttribute("data-active", "true")
+    expect(orcaRow).toHaveAttribute("data-active", "true")
 
     const batchDrag = new TestDataTransfer()
     fireEvent.dragStart(orcaRow, { dataTransfer: batchDrag })
@@ -2593,9 +2596,9 @@ describe("App", () => {
 
     fireEvent.click(gaussianButton)
     fireEvent.click(mapleButton, { shiftKey: true })
-    expect(gaussianRow).toHaveClass("project-file-card--selected")
-    expect(orcaRow).toHaveClass("project-file-card--selected")
-    expect(mapleRow).toHaveClass("project-file-card--selected")
+    expect(gaussianRow).toHaveAttribute("data-active", "true")
+    expect(orcaRow).toHaveAttribute("data-active", "true")
+    expect(mapleRow).toHaveAttribute("data-active", "true")
     expect(screen.queryByRole("button", { name: "More actions for orca.out" })).not.toBeInTheDocument()
 
     fireEvent.contextMenu(screen.getByRole("button", { name: "Node Maleic Anhydride" }), { clientX: 420, clientY: 520 })
@@ -2603,7 +2606,7 @@ describe("App", () => {
     fireEvent.keyDown(document, { key: "Escape" })
 
     fireEvent.click(orcaButton)
-    expect(orcaRow).toHaveClass("project-file-card--selected")
+    expect(orcaRow).toHaveAttribute("data-active", "true")
     fireEvent.contextMenu(orcaRow, { clientX: 240, clientY: 360 })
     expect(screen.getByRole("menu", { name: "File actions for orca.out" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete file and nodes" }))
@@ -2777,11 +2780,11 @@ describe("App", () => {
     expect(closeCandidates).toHaveFocus()
     expect(fireEvent.keyDown(closeCandidates, { key: "Escape" })).toBe(false)
     expect(screen.queryByRole("dialog", { name: "Import candidates" })).not.toBeInTheDocument()
-    expect(reviewTrigger).toHaveFocus()
+    await waitFor(() => expect(reviewTrigger).toHaveFocus())
 
     const settingsTrigger = screen.getByRole("button", { name: "Settings" })
     fireEvent.click(settingsTrigger)
-    const settings = screen.getByRole("dialog", { name: "Settings" })
+    const settings = await screen.findByRole("dialog", { name: "Settings" })
     fireEvent.click(reviewTrigger)
     expect(screen.queryByRole("dialog", { name: "Import candidates" })).not.toBeInTheDocument()
     expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1)
@@ -2793,7 +2796,7 @@ describe("App", () => {
     expect(document.querySelectorAll('[aria-modal="true"]')).toHaveLength(1)
     fireEvent.keyDown(queuedCloseCandidates, { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "Import candidates" })).not.toBeInTheDocument()
-    expect(settingsTrigger).toHaveFocus()
+    await waitFor(() => expect(settingsTrigger).toHaveFocus())
 
     fireEvent.click(reviewTrigger)
     reopenedDialog = await screen.findByRole("dialog", { name: "Import candidates" })
@@ -3049,6 +3052,9 @@ describe("App", () => {
         await Promise.resolve()
       })
 
+      const issue = await screen.findByRole("alertdialog", { name: "Unsupported import format" })
+      expect(issue).toHaveTextContent("batch-bad.dat")
+      fireEvent.click(within(issue).getByRole("button", { name: "Close import error" }))
       const rail = screen.getByRole("complementary", { name: "Project rail" })
       expect(await within(rail).findByRole("button", { name: fileButtonName("batch-good.log", "Gaussian") })).toBeInTheDocument()
       await waitFor(() => {
@@ -3056,7 +3062,6 @@ describe("App", () => {
         expect(screen.queryByRole("progressbar", { name: "Parsing batch-good.log" })).not.toBeInTheDocument()
         expect(screen.queryByRole("progressbar", { name: "Parsing batch-bad.dat" })).not.toBeInTheDocument()
       })
-      expect(await screen.findByRole("alertdialog", { name: "Unsupported import format" })).toHaveTextContent("batch-bad.dat")
     } finally {
       requestFrame.mockRestore()
       cancelFrame.mockRestore()
@@ -3803,7 +3808,7 @@ describe("App", () => {
 
     fireEvent.keyDown(closeImportError, { key: "Escape" })
     expect(screen.queryByRole("alertdialog", { name: "Unsupported import format" })).not.toBeInTheDocument()
-    expect(importTrigger).toHaveFocus()
+    await waitFor(() => expect(importTrigger).toHaveFocus())
   })
 
   it("uses the native Electron import issue dialog when available", async () => {

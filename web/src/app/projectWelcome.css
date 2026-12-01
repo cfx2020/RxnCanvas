@@ -44,8 +44,8 @@
   color: var(--rxn-ink-strong);
   font-size: var(--rxn-font-display);
   font-weight: var(--rxn-weight-medium);
-  letter-spacing: -0.5px;
   line-height: 1.3;
+  letter-spacing: -0.5px;
 }
 
 .project-welcome-heading p {
@@ -53,29 +53,11 @@
   color: var(--rxn-ink-muted);
 }
 
-.project-welcome-actions,
-.project-welcome-create {
+.project-welcome-actions {
   overflow: hidden;
   border: 1px solid var(--rxn-line-strong);
   border-radius: var(--rxn-radius-md);
   background: var(--rxn-surface-solid);
-}
-
-.project-welcome-action {
-  display: flex;
-  align-items: center;
-  gap: var(--rxn-space-4);
-  width: 100%;
-  min-height: 78px;
-  padding: var(--rxn-space-4) var(--rxn-space-5);
-  border: 0;
-  background: transparent;
-  color: var(--rxn-ink);
-  text-align: left;
-}
-
-.project-welcome-action + .project-welcome-action {
-  border-top: 1px solid var(--rxn-line);
 }
 
 .project-welcome-action > svg {
@@ -102,76 +84,7 @@
   margin-top: 3px;
   color: var(--rxn-ink-muted);
   font-size: var(--rxn-font-ui);
-}
-
-.project-welcome-action:hover:not(:disabled) {
-  background: var(--rxn-surface-muted);
-}
-
-.project-welcome-action:focus-visible {
-  outline: 2px solid var(--rxn-accent);
-  outline-offset: -3px;
-}
-
-.project-welcome-create {
-  display: grid;
-  gap: var(--rxn-space-2);
-  padding: var(--rxn-space-5);
-}
-
-.project-welcome-create label {
-  font-weight: var(--rxn-weight-medium);
-}
-
-.project-welcome-create input {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--rxn-control-height);
-  padding: 7px 10px;
-  border: 1px solid var(--rxn-line-strong);
-  border-radius: var(--rxn-radius-control);
-  background: var(--rxn-surface-raised);
-  color: var(--rxn-ink);
-}
-
-.project-welcome-create p {
-  margin: 0;
-  color: var(--rxn-ink-muted);
-  font-size: var(--rxn-font-ui);
-}
-
-.project-welcome-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--rxn-space-2);
-  margin-top: var(--rxn-space-2);
-}
-
-.project-welcome-button {
-  min-height: var(--rxn-control-height);
-  padding: 6px 12px;
-  border: 1px solid var(--rxn-line-strong);
-  border-radius: var(--rxn-radius-control);
-  background: var(--rxn-surface-raised);
-  color: var(--rxn-ink);
-  font-size: var(--rxn-font-ui);
-  font-weight: var(--rxn-weight-medium);
-}
-
-.project-welcome-button.is-primary {
-  border-color: var(--rxn-accent);
-  background: var(--rxn-accent);
-  color: var(--rxn-surface-solid);
-}
-
-.project-welcome-button:hover:not(:disabled) {
-  border-color: var(--rxn-accent);
-}
-
-.project-welcome :disabled {
-  opacity: var(--rxn-disabled-opacity);
-  cursor: default;
+  font-weight: var(--rxn-weight-regular);
 }
 
 .project-welcome-guide {

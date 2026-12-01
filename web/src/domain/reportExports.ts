@@ -426,7 +426,7 @@ type EnergyDiagramModel = {
   links: EnergyDiagramLink[]
 }
 
-function buildEnergyDiagramModel(context: ReportExportContext): EnergyDiagramModel {
+export function buildEnergyDiagramModel(context: ReportExportContext): EnergyDiagramModel {
   const rows = visibleEnergyTableRows(sortedReportRows(context), "relative")
   const levelsSource = rows.length > 0 ? rows : sortedReportRows(context)
   const layout = graphDepthLayout(context, levelsSource)

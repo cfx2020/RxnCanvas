@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { Plus, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { CanvasTabState } from "./projectCanvasState"
 
 export function CanvasTabBar({
@@ -52,16 +55,15 @@ export function CanvasTabBar({
   }
 
   return (
-    <nav className="canvas-tab-bar" aria-label="Canvas tabs">
-      <div ref={tabListRef} className="canvas-tab-list" role="tablist" aria-label="Project canvases">
+    <Tabs asChild value={activeTabId} onValueChange={onSelectTab}><nav className="canvas-tab-bar" aria-label="Canvas tabs">
+      <TabsList ref={tabListRef} className="canvas-tab-list" aria-label="Project canvases">
         {tabs.map((tab) => {
           const editing = editingTabId === tab.id
           const dirty = dirtyTabIds.includes(tab.id)
           return (
             <span key={tab.id} className={`canvas-tab-shell${tab.id === activeTabId ? " is-active" : ""}${dirty ? " is-dirty" : ""}`}>
               {editing ? (
-                <input
-                  className="canvas-tab-input"
+                <Input compact className={`canvas-tab-input ml-1.5 h-6.5 rounded-[5px] border-primary px-1.5 font-semibold text-(--rxn-ink-strong) enabled:hover:border-primary ${dirty ? "mr-10.75 w-[calc(100%-49px)]" : "mr-7 w-[calc(100%-34px)]"}`}
                   aria-label={`Rename canvas ${tab.label}`}
                   value={draftLabel}
                   onChange={(event) => setDraftLabel(event.currentTarget.value)}
@@ -76,25 +78,20 @@ export function CanvasTabBar({
                   autoFocus
                 />
               ) : (
-                <button
-                  type="button"
-                  role="tab"
+                <TabsTrigger value={tab.id} id={`canvas-tab-${tab.id}`} aria-controls={tab.id === activeTabId ? "current-canvas-panel" : undefined}
                   className={tab.id === activeTabId ? "canvas-tab is-active" : "canvas-tab"}
-                  aria-selected={tab.id === activeTabId}
-                  onClick={() => onSelectTab(tab.id)}
                   onDoubleClick={() => beginRename(tab)}
                   title={`${tab.label} — Double-click to rename`}
                 >
                   {tab.label}
-                </button>
+                </TabsTrigger>
               )}
               {dirty ? (
                 <span className="canvas-tab-unsaved" role="img" aria-label={`Unsaved changes in ${tab.label}`} title="Unsaved changes" />
               ) : null}
               {tabs.length > 1 ? (
-                <button
-                  type="button"
-                  className="canvas-tab-close"
+                <Button variant="ghost" size="icon-xs"
+                  className="canvas-tab-close absolute top-1.25 right-1.25 size-5.5 rounded-[5px] border-0 text-inherit enabled:hover:bg-border enabled:hover:text-inherit"
                   aria-label={`Close canvas ${tab.label}`}
                   title={`Close ${tab.label}`}
                   onClick={(event) => {
@@ -103,15 +100,15 @@ export function CanvasTabBar({
                   }}
                 >
                   <X size={14} aria-hidden="true" />
-                </button>
+                </Button>
               ) : null}
             </span>
           )
         })}
-      </div>
-      <button type="button" className="canvas-tab-add" aria-label="New canvas" title="New canvas" onClick={() => onCreateTab()}>
+      </TabsList>
+      <Button variant="ghost" size="icon-sm" className="canvas-tab-add mr-2 enabled:hover:bg-border max-[760px]:mr-0" aria-label="New canvas" title="New canvas" onClick={() => onCreateTab()}>
         <Plus size={15} />
-      </button>
-    </nav>
+      </Button>
+    </nav></Tabs>
   )
 }

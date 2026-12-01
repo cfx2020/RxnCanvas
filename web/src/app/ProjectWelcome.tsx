@@ -1,13 +1,16 @@
-import { useState, type FormEvent } from "react"
+import { Button } from "@/components/ui/button"
+import { useState } from "react"
+import { CreateProjectForm } from "./CreateProjectForm"
 import { ChevronRight, Download, FileUp, FolderOpen, FolderPlus, GitBranch } from "lucide-react"
-import "./projectWelcome.css"
+
+// The second action draws the divider; the base Button border stays transparent elsewhere.
+const welcomeAction = "project-welcome-action min-h-[78px] gap-4 rounded-none px-5 py-4 [&+&]:border-t-border"
 
 export function ProjectWelcome({ onCreate, onOpen }: {
   onCreate: (label: string) => boolean | Promise<boolean>
   onOpen: () => Promise<void>
 }) {
   const [creating, setCreating] = useState(false)
-  const [name, setName] = useState("")
   const [busy, setBusy] = useState(false)
 
   const open = async () => {
@@ -15,17 +18,6 @@ export function ProjectWelcome({ onCreate, onOpen }: {
     setBusy(true)
     try {
       await onOpen()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!name.trim() || busy) return
-    setBusy(true)
-    try {
-      await onCreate(name.trim())
     } finally {
       setBusy(false)
     }
@@ -46,27 +38,19 @@ export function ProjectWelcome({ onCreate, onOpen }: {
           <p>Bring your calculations together on a reaction canvas.</p>
         </header>
         {creating ? (
-          <form className="project-welcome-create" aria-label="Create your first project" onSubmit={(event) => void submit(event)}>
-            <label htmlFor="welcome-project-name">Project name</label>
-            <input id="welcome-project-name" value={name} onChange={(event) => setName(event.target.value)} autoFocus autoComplete="off" required disabled={busy} />
-            <p>You can import calculation files after creating the project.</p>
-            <div className="project-welcome-form-actions">
-              <button type="button" className="project-welcome-button" disabled={busy} onClick={() => setCreating(false)}>Cancel</button>
-              <button type="submit" className="project-welcome-button is-primary" disabled={busy || !name.trim()}>{busy ? "Creating…" : "Create project"}</button>
-            </div>
-          </form>
+          <CreateProjectForm onCreate={onCreate} onCancel={() => setCreating(false)} />
         ) : (
           <div className="project-welcome-actions">
-            <button type="button" className="project-welcome-action" aria-label="New project" aria-describedby="welcome-create-description" disabled={busy} onClick={() => setCreating(true)}>
+            <Button variant="row" size="row" className={welcomeAction} aria-label="New project" aria-describedby="welcome-create-description" disabled={busy} onClick={() => setCreating(true)}>
               <FolderPlus size={20} aria-hidden="true" />
               <span><strong>New project</strong><span id="welcome-create-description">Start with an empty canvas.</span></span>
               <ChevronRight size={16} aria-hidden="true" />
-            </button>
-            <button type="button" className="project-welcome-action" aria-label="Open project" aria-describedby="welcome-open-description" disabled={busy} onClick={() => void open()}>
+            </Button>
+            <Button variant="row" size="row" className={welcomeAction} aria-label="Open project" aria-describedby="welcome-open-description" disabled={busy} onClick={() => void open()}>
               <FolderOpen size={20} aria-hidden="true" />
               <span><strong>Open project</strong><span id="welcome-open-description">Continue from a saved project.</span></span>
               <ChevronRight size={16} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
         )}
         <ol className="project-welcome-guide" aria-label="Getting started">

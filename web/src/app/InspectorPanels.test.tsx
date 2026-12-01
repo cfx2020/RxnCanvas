@@ -221,7 +221,7 @@ describe("InspectorPanels", () => {
     expect(heavyEditorPreloadMocks.preloadKetcherEditorHost).toHaveBeenCalledTimes(2)
   })
 
-  it("contains 3D dialog focus and hands the original opener to the 2D editor", () => {
+  it("contains 3D dialog focus and hands the original opener to the 2D editor", async () => {
     const opener = document.createElement("button")
     opener.textContent = "Open structure preview"
     document.body.append(opener)
@@ -248,7 +248,7 @@ describe("InspectorPanels", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
 
     directView.unmount()
-    expect(opener).toHaveFocus()
+    await waitFor(() => expect(opener).toHaveFocus())
 
     opener.focus()
     const handoffView = render(

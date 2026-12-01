@@ -102,6 +102,7 @@ async function openEditor(initialStructure = "") {
   await waitFor(() => expect(document.querySelector('link[data-rxncanvas-ketcher-style="true"]')).not.toBeNull())
   fireEvent.load(document.querySelector('link[data-rxncanvas-ketcher-style="true"]')!)
   await waitFor(() => expect(onReady).toHaveBeenCalledOnce())
+  await waitFor(() => expect(mocks.observe).toHaveBeenCalled())
   return { ketcher: onReady.mock.calls[0][0] as Ketcher, onReady, unmount }
 }
 

@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { EmptyState } from "@/components/ui/empty"
+import { Checkbox } from "@/components/ui/input"
+import { PropertyList } from "@/components/ui/property-list"
+import { SectionLabel } from "@/components/ui/section-label"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
+import { Sidebar } from "@/components/ui/sidebar"
+import { cn } from "@/lib/utils"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react"
 import { ChevronDown, ExternalLink, FilePlus2, Maximize2, PanelRight, Pause, PencilLine, Play, RotateCcw, X } from "lucide-react"
 import type { FlowNode, SourceFile } from "../domain/projectPackages"
 import type { ParseCandidate, SourceParseResult, VibrationalMode } from "../domain/sourceParseTypes"
@@ -6,12 +15,15 @@ import { type EnergyDisplayOptions, type EnergyExpressionTerm, type EnergyTableR
 import { Molecule3DmolViewer } from "./Molecule3DmolViewer"
 import { preload3Dmol } from "./Molecule3DmolViewer.loader"
 import { Molecule2DDepiction } from "./Molecule2DDepiction"
+import { ChemicalFormula } from "./ChemicalFormula"
 import { preloadKetcherEditorHost } from "./KetcherEditorHost.loader"
 import { sourceFileDisplayGroupKey, sourceFileLooksLikeSolutionLog } from "./fileDisplay"
 
 export type InspectorMode = "inspector" | "export"
 
 import { candidateReviewKey, nodeKindFromCandidate, type CandidateReviewEntry, type CandidateReviewViewState } from "./importRegistration"
+
+const terminationTone = { normal: "success", error: "danger", running: "warning", unknown: "neutral" } as const
 
 export const InspectorPanel = memo(function InspectorPanel({
   collapsed = false,
@@ -67,7 +79,7 @@ export const InspectorPanel = memo(function InspectorPanel({
   }
   const panelStyle = width ? ({ "--rxncanvas-inspector-width": `${width}px` } as CSSProperties) : undefined
   return (
-    <aside
+    <Sidebar
       className={`inspector-panel${collapsed ? " is-collapsed" : ""}`}
       aria-label="Inspector"
       aria-hidden={collapsed || undefined}
@@ -99,7 +111,7 @@ export const InspectorPanel = memo(function InspectorPanel({
         onReviewCandidates={onReviewCandidates}
         onOpenSourceFile={onOpenSourceFile}
       />
-    </aside>
+    </Sidebar>
   )
 })
 
@@ -127,35 +139,15 @@ function NodeInspector({
   if (!node) {
     if (file) {
       return (
-        <div className="node-inspector-stack">
-          <section className="node-panel-summary" aria-label="Source summary">
-            <div className="node-panel-section-heading">
-              <div>
-                <span>Source</span>
-                <strong>{file.parse?.label ?? file.name}</strong>
-              </div>
-              <span className={`termination-pill termination-${file.parse?.terminationStatus ?? "unknown"}`}>
+        <div className="node-inspector-stack grid">
+          <section className="pb-3" aria-label="Source summary">
+            <InspectorSectionHeading label="Source" title={file.parse?.label ?? file.name}>
+              <Badge tone={terminationTone[file.parse?.terminationStatus ?? "unknown"]}>
                 {file.parse?.terminationLabel ?? file.parse?.terminationStatus ?? "source"}
-              </span>
-            </div>
-            <dl className="node-summary-grid">
-              <div>
-                <dt>File</dt>
-                <dd>{file.name}</dd>
-              </div>
-              <div>
-                <dt>Type</dt>
-                <dd>{file.kind}</dd>
-              </div>
-              <div>
-                <dt>Status</dt>
-                <dd>{file.status}</dd>
-              </div>
-              <div>
-                <dt>Objects</dt>
-                <dd>{file.parse?.objectCount ?? file.parse?.candidates?.length ?? "pending"}</dd>
-              </div>
-            </dl>
+              </Badge>
+            </InspectorSectionHeading>
+            <PropertyList items={[["File", file.name], ["Type", file.kind], ["Status", file.status],
+              ["Objects", file.parse?.objectCount ?? file.parse?.candidates?.length ?? "pending"]]} />
           </section>
           <NodeSourceBrief
             files={sourceFiles}
@@ -166,82 +158,31 @@ function NodeInspector({
       )
     }
     return (
-      <div className="inspector-empty">
-        <PanelRight size={20} />
-        <strong>No node selected</strong>
-      </div>
+      <EmptyState icon={PanelRight} title="No node selected" />
     )
   }
 
   return (
-    <div className="node-inspector-stack">
-      <section className="node-panel-summary" aria-label="Node summary">
-        <div className="node-panel-section-heading">
-          <div>
-            <span>Node</span>
-            <strong>{node.label}</strong>
-          </div>
-          <span
-            className={`termination-pill termination-${overview?.terminationStatus ?? "unknown"}`}
+    <div className="node-inspector-stack grid">
+      <section className="pb-3" aria-label="Node summary">
+        <InspectorSectionHeading label="Node" title={node.label}>
+          <Badge tone={terminationTone[overview?.terminationStatus ?? "unknown"]}
             aria-label={`Termination ${overview?.terminationLabel ?? "unknown"}`}
           >
             {overview?.terminationLabel ?? "unknown"}
-          </span>
-        </div>
-        <dl className="node-summary-grid">
-          <div>
-            <dt>Type</dt>
-            <dd>{node.kind}</dd>
-          </div>
-          <div>
-            <dt>Formula</dt>
-            <dd><FormulaWithCount formula={node.formula} coordinateAtomCount={coordinatePreview?.atomCount ?? null} /></dd>
-          </div>
-          <div>
-            <dt>Method</dt>
-            <dd>{overview?.method ?? node.method}</dd>
-          </div>
-          <div>
-            <dt>Basis</dt>
-            <dd>{overview?.basisSet ?? "unavailable"}</dd>
-          </div>
-          <div>
-            <dt>Basis functions</dt>
-            <dd>{overview?.basisFunctions ?? "unavailable"}</dd>
-          </div>
-          <div>
-            <dt>Charge</dt>
-            <dd>{overview?.charge ?? chargeLabel(node)}</dd>
-          </div>
-          <div>
-            <dt>Multiplicity</dt>
-            <dd>{overview?.multiplicity ?? multiplicityLabel(node)}</dd>
-          </div>
-          <div>
-            <dt>Solvent</dt>
-            <dd>{node.solvent}</dd>
-          </div>
-          <div>
-            <dt>Energy</dt>
-            <dd>{overview?.energy ?? formatEnergy(node.energyGas, node.energyUnit)}</dd>
-          </div>
-          <div>
-            <dt>Free energy</dt>
-            <dd>{overview?.freeEnergy ?? formatEnergy(node.energySolution, node.energyUnit)}</dd>
-          </div>
-          <div>
-            <dt>Job CPU</dt>
-            <dd>{overview?.jobCpuTime ?? "unavailable"}</dd>
-          </div>
-          <div>
-            <dt>Elapsed</dt>
-            <dd>{overview?.elapsedTime ?? "unavailable"}</dd>
-          </div>
-          <div>
-            <dt>{energyDisplayOptions.energySource === "solution" ? "ΔG rel" : "ΔE rel"}</dt>
-            <dd>{row ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit) : "pending"}</dd>
-          </div>
-        </dl>
+          </Badge>
+        </InspectorSectionHeading>
+        <PropertyList items={[
+          ["Type", node.kind],
+          ["Formula", <FormulaWithCount formula={node.formula} coordinateAtomCount={coordinatePreview?.atomCount ?? null} />],
+          ["Method", overview?.method ?? node.method], ["Basis", overview?.basisSet ?? "unavailable"],
+          ["Basis functions", overview?.basisFunctions ?? "unavailable"], ["Charge", overview?.charge ?? chargeLabel(node)],
+          ["Multiplicity", overview?.multiplicity ?? multiplicityLabel(node)], ["Solvent", node.solvent],
+          ["Energy", overview?.energy ?? formatEnergy(node.energyGas, node.energyUnit)],
+          ["Free energy", overview?.freeEnergy ?? formatEnergy(node.energySolution, node.energyUnit)],
+          ["Job CPU", overview?.jobCpuTime ?? "unavailable"], ["Elapsed", overview?.elapsedTime ?? "unavailable"],
+          [energyDisplayOptions.energySource === "solution" ? "ΔG rel" : "ΔE rel", row ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit) : "pending"],
+        ]} />
         <NodeEnergyCalculation
           node={node}
           row={row}
@@ -249,26 +190,23 @@ function NodeInspector({
         />
       </section>
 
-      <section className="node-panel-card node-structure-card" aria-label="Structure views">
-        <div className="node-panel-section-heading">
-          <span>Structure</span>
-        </div>
-        <button
-          type="button"
-          className="node-structure-open-button"
+      <section className={cn(inspectorDivider, "py-3")} aria-label="Structure views">
+        <InspectorSectionHeading label="Structure" className="mb-2" />
+        <Button variant="soft" size="row"
+          className="grid min-h-11 w-full grid-cols-[28px_minmax(0,1fr)] items-center justify-items-start gap-2 rounded-(--rxn-radius-sm) bg-accent/50 p-2 text-left enabled:hover:border-transparent enabled:hover:bg-accent"
           aria-label="Open 3D Structure"
           onMouseEnter={preload3DmolOnIntent}
           onFocus={preload3DmolOnIntent}
           onClick={() => onOpenStructure(node.id)}
         >
-          <span className="node-structure-open-icon" aria-hidden="true">
+          <span className="inline-grid size-7 place-items-center rounded-control bg-accent text-accent-foreground" aria-hidden="true">
             <Maximize2 size={15} />
           </span>
-          <span className="node-structure-open-copy">
-            <strong>Open structure</strong>
-            <em>2D + 3D preview</em>
+          <span className="grid min-w-0 gap-0.5">
+            <strong className="truncate text-ui leading-tight font-semibold text-(--rxn-ink-strong)">Open structure</strong>
+            <em className="truncate text-caption leading-tight font-medium text-muted-foreground not-italic">2D + 3D preview</em>
           </span>
-        </button>
+        </Button>
       </section>
 
       <NodeSourceBrief
@@ -276,6 +214,26 @@ function NodeInspector({
         onReviewCandidates={onReviewCandidates}
         onOpenSourceFile={onOpenSourceFile}
       />
+    </div>
+  )
+}
+
+// Sections are separated by spacing plus one hairline above every section after the first.
+const inspectorDivider = "border-0 border-t border-solid border-border"
+
+function InspectorSectionHeading({ label, title, className, children }: {
+  label: string
+  title?: ReactNode
+  className?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className={cn("mb-3 flex items-start justify-between gap-2.5", className)}>
+      <div className="grid min-w-0 gap-1">
+        <SectionLabel>{label}</SectionLabel>
+        {title ? <strong className="text-label leading-[1.3] font-semibold wrap-anywhere text-(--rxn-ink-strong)">{title}</strong> : null}
+      </div>
+      {children}
     </div>
   )
 }
@@ -295,14 +253,14 @@ function NodeEnergyCalculation({
     ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit)
     : null
   return (
-    <div className="node-energy-calculation" aria-label={`${symbol} calculation`}>
-      <span className="node-energy-symbol">{symbol}</span>
-      <span className="node-energy-equals" aria-hidden="true">=</span>
-      <code>{expression}</code>
+    <div className="mt-3 grid grid-cols-[max-content_max-content_minmax(0,1fr)] items-baseline gap-x-1.5 gap-y-0.5 text-ui leading-[1.3] font-semibold text-muted-foreground" aria-label={`${symbol} calculation`}>
+      <span>{symbol}</span>
+      <span aria-hidden="true">=</span>
+      <code className="min-w-0 font-sans wrap-anywhere text-(--rxn-ink-strong)">{expression}</code>
       {value ? (
         <>
-          <span className="node-energy-result-equals" aria-hidden="true">=</span>
-          <strong>{value}</strong>
+          <span className="col-start-2" aria-hidden="true">=</span>
+          <strong className="font-semibold text-accent-foreground">{value}</strong>
         </>
       ) : null}
     </div>
@@ -379,26 +337,11 @@ function nodeComputationOverview(node: FlowNode, file: SourceFile | null): NodeC
 function FormulaWithCount({ formula, coordinateAtomCount }: { formula: string; coordinateAtomCount: number | null }) {
   const atomCount = formulaAtomCount(formula) ?? coordinateAtomCount
   return (
-    <span className="formula-with-mass">
-      <span>{formulaParts(formula).map((part, index) => part.kind === "count"
-        ? <sub key={`${part.text}-${index}`}>{part.text}</sub>
-        : <span key={`${part.text}-${index}`}>{part.text}</span>)}</span>
-      {typeof atomCount === "number" ? <em>({atomCount})</em> : null}
+    <span className="flex min-w-0 flex-wrap items-baseline justify-end gap-x-1.5 [&_sub]:text-[0.68em] [&_sub]:leading-0">
+      <ChemicalFormula formula={formula} />
+      {typeof atomCount === "number" ? <em className="text-small font-medium whitespace-nowrap text-muted-foreground not-italic">({atomCount})</em> : null}
     </span>
   )
-}
-
-function formulaParts(formula: string): Array<{ kind: "text" | "count"; text: string }> {
-  const parts: Array<{ kind: "text" | "count"; text: string }> = []
-  let cursor = 0
-  for (const match of formula.matchAll(/(\d+)/g)) {
-    if (typeof match.index !== "number") continue
-    if (match.index > cursor) parts.push({ kind: "text", text: formula.slice(cursor, match.index) })
-    parts.push({ kind: "count", text: match[1] })
-    cursor = match.index + match[1].length
-  }
-  if (cursor < formula.length) parts.push({ kind: "text", text: formula.slice(cursor) })
-  return parts.length > 0 ? parts : [{ kind: "text", text: formula }]
 }
 
 function formulaAtomCount(formula: string): number | null {
@@ -453,46 +396,44 @@ function NodeSourceBrief({
 }) {
   if (files.length === 0) {
     return (
-      <section className="node-source-brief is-empty" aria-label="Source inspector">
+      <section className={cn(inspectorDivider, "flex items-center gap-2 pt-3 text-ui text-muted-foreground")} aria-label="Source inspector">
         <FilePlus2 size={16} aria-hidden="true" />
-        <strong>No source linked</strong>
+        <strong className="font-semibold">No source linked</strong>
       </section>
     )
   }
   return (
-    <section className="node-source-brief" aria-label="Source inspector">
-      <div className="node-source-list">
-        <span className="node-source-heading">Source</span>
+    <section className={cn(inspectorDivider, "pt-3")} aria-label="Source inspector">
+      <div className="grid gap-1">
+        <SectionLabel>Source</SectionLabel>
         {files.map((file) => {
           const canOpenRaw = Boolean(file.storedPath || file.sourcePath)
           const candidateCount = file.parse?.objectCount ?? file.parse?.candidates?.length ?? 0
           const sourceLabel = sourceFileLooksLikeSolutionLog(file) ? "Sol" : "Gas"
           return (
-            <div className="node-source-row" key={file.id}>
-              <div>
-                <strong>{file.name}</strong>
-                <em>{sourceLabel} · {file.kind} · {file.status}</em>
+            <div className="grid min-h-9 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1" key={file.id}>
+              <div className="grid min-w-0 gap-px">
+                <strong className="truncate text-ui leading-[1.22] font-semibold text-(--rxn-ink-strong)">{file.name}</strong>
+                <em className="truncate text-caption leading-[1.2] font-medium text-muted-foreground not-italic">{sourceLabel} · {file.kind} · {file.status}</em>
               </div>
-              <span className="node-source-actions">
+              <span className="flex items-center gap-1.5">
                 {candidateCount > 1 ? (
-                  <button
-                    type="button"
+                  <Button variant="outline" size="icon-sm" className="font-semibold tabular-nums"
                     aria-label={files.length > 1 ? `Review candidates for ${file.name}` : "Review candidates"}
                     title="Review candidates"
                     onClick={() => onReviewCandidates(file.id)}
                   >
                     {candidateCount}
-                  </button>
+                  </Button>
                 ) : null}
-                <button
-                  type="button"
+                <Button variant="soft" size="icon" className="rounded-menu"
                   aria-label={files.length > 1 ? `Open ${sourceLabel.toLowerCase()} source with external app` : "Open with external app"}
                   disabled={!canOpenRaw}
                   title={canOpenRaw ? "Open with external app" : "No project copy or source path is available"}
                   onClick={() => void onOpenSourceFile(file.id)}
                 >
                   <ExternalLink size={14} aria-hidden="true" />
-                </button>
+                </Button>
               </span>
             </div>
           )
@@ -518,25 +459,8 @@ export function CandidateReviewSheet({
   onRegisterAll: () => void
 }) {
   const selectedCount = review.selectedKeys.length
-  const sheetRef = useRef<HTMLElement | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    const activeElement = document.activeElement
-    if (
-      activeElement instanceof HTMLElement
-      && activeElement !== document.body
-      && !sheetRef.current?.contains(activeElement)
-    ) {
-      returnFocusRef.current = activeElement
-    }
-    closeButtonRef.current?.focus({ preventScroll: true })
-    return () => {
-      const returnFocus = returnFocusRef.current
-      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
-    }
-  }, [])
 
   useEffect(() => {
     if (!busy) return
@@ -551,44 +475,16 @@ export function CandidateReviewSheet({
   }, [busy])
 
   return (
-    <div className="candidate-review-scrim" role="presentation">
-      <section
-        ref={sheetRef}
-        className="candidate-review-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Import candidates"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault()
-            event.stopPropagation()
-            onClose()
-            return
-          }
-          if (event.key !== "Tab") return
-          const focusableElements = Array.from(
-            event.currentTarget.querySelectorAll<HTMLElement>("input:not([disabled]), button:not([disabled])"),
-          )
-          const firstElement = focusableElements[0]
-          const lastElement = focusableElements[focusableElements.length - 1]
-          if (!firstElement || !lastElement) return
-          if (event.shiftKey && document.activeElement === firstElement) {
-            event.preventDefault()
-            lastElement.focus({ preventScroll: true })
-          } else if (!event.shiftKey && document.activeElement === lastElement) {
-            event.preventDefault()
-            firstElement.focus({ preventScroll: true })
-          }
-        }}
-      >
+    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent ref={sheetRef} aria-describedby={undefined} className="w-[min(40rem,calc(100vw-2rem))]" onPointerDownOutside={event => event.preventDefault()}>
         <header className="candidate-review-header">
           <div>
-            <span>Import Preview</span>
+            <DialogTitle>Import candidates</DialogTitle>
             <strong>{review.entries.length} candidates</strong>
           </div>
-          <button ref={closeButtonRef} type="button" onClick={onClose} aria-label="Close import candidates">
+          <Button variant="ghost" size="icon-sm" ref={closeButtonRef} onClick={onClose} aria-label="Close import candidates">
             <ChevronDown size={18} aria-hidden="true" />
-          </button>
+          </Button>
         </header>
 
         <div className="candidate-review-list">
@@ -597,8 +493,7 @@ export function CandidateReviewSheet({
             const selected = review.selectedKeys.includes(key)
             return (
               <label key={key} className={selected ? "candidate-option is-selected" : "candidate-option"}>
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selected}
                   disabled={busy}
                   onChange={() => onToggleCandidate(key)}
@@ -618,17 +513,17 @@ export function CandidateReviewSheet({
           })}
         </div>
 
-        <footer className="candidate-review-actions">
-          <button type="button" onClick={onClose} disabled={busy}>Later</button>
-          <button type="button" onClick={onRegisterSelected} disabled={busy || selectedCount === 0}>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>Later</Button>
+          <Button variant="default" size="sm" onClick={onRegisterSelected} disabled={busy || selectedCount === 0}>
             {busy ? "Registering..." : "Register selected"}
-          </button>
-          <button type="button" className="command-button" onClick={onRegisterAll} disabled={busy}>
+          </Button>
+          <Button variant="outline" size="sm" onClick={onRegisterAll} disabled={busy}>
             Register all
-          </button>
-        </footer>
-      </section>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -653,8 +548,6 @@ export function StructurePreviewDialog({
   node,
   file,
   abbreviateGroups = true,
-  leftSidebarOpen = false,
-  rightSidebarOpen = false,
   onClose,
   onEdit2DStructure,
   onReset2DStructure,
@@ -663,8 +556,6 @@ export function StructurePreviewDialog({
   node: FlowNode
   file: SourceFile | null
   abbreviateGroups?: boolean
-  leftSidebarOpen?: boolean
-  rightSidebarOpen?: boolean
   onClose: () => void
   onEdit2DStructure?: (nodeId: string, returnFocusTo?: HTMLElement | null) => void
   onReset2DStructure?: (nodeId: string) => void
@@ -689,9 +580,7 @@ export function StructurePreviewDialog({
   }, [vibrationPreview?.vibrationModes])
   const [vibrationPlaying, setVibrationPlaying] = useState(false)
   const ketcherPreloadTimerRef = useRef<number | null>(null)
-  const dialogRef = useRef<HTMLElement | null>(null)
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const [opener] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null)
   const hasManualStructure = Boolean(node.manualStructureKet || node.manualStructureMolfile || node.manualStructureCdxml)
   const canAttemptVibrationHydration = Boolean(file && onHydrateSourceParse && defaultVibrationMode && !vibrationalModeHasFullDisplacements(defaultVibrationMode, coordinateAtoms.length))
   const playableVibrationMode = defaultVibrationMode && vibrationalModeHasFullDisplacements(defaultVibrationMode, coordinateAtoms.length) ? defaultVibrationMode : null
@@ -720,9 +609,7 @@ export function StructurePreviewDialog({
   }, [coordinateAtoms.length, defaultVibrationMode, file, hydratingVibration, node, onHydrateSourceParse, playableVibrationMode])
 
   const edit2DStructure = () => {
-    const returnFocusTo = returnFocusRef.current
-    onEdit2DStructure?.(node.id, returnFocusTo)
-    returnFocusRef.current = null
+    onEdit2DStructure?.(node.id, opener)
   }
 
   const cancelKetcherHoverPreload = useCallback(() => {
@@ -750,72 +637,22 @@ export function StructurePreviewDialog({
   }, [file?.id, node.id])
 
   useEffect(() => {
-    const activeElement = document.activeElement
-    if (
-      activeElement instanceof HTMLElement
-      && activeElement !== document.body
-      && !dialogRef.current?.contains(activeElement)
-    ) {
-      returnFocusRef.current = activeElement
-    }
-    closeButtonRef.current?.focus({ preventScroll: true })
-    return () => {
-      const returnFocusTo = returnFocusRef.current
-      if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true })
-    }
-  }, [])
-
-  useEffect(() => {
     if (!playableVibrationMode) setVibrationPlaying(false)
   }, [playableVibrationMode])
 
   useEffect(() => cancelKetcherHoverPreload, [cancelKetcherHoverPreload])
 
   return (
-    <div
-      className={`structure-preview-scrim${leftSidebarOpen ? " has-left-sidebar" : ""}${rightSidebarOpen ? " has-right-sidebar" : ""}`}
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
-      <section
-        ref={dialogRef}
-        className="structure-preview-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="3D Structure"
-        onKeyDown={(event) => {
-          if (event.defaultPrevented) return
-          if (event.key === "Escape") {
-            event.preventDefault()
-            event.stopPropagation()
-            onClose()
-            return
-          }
-          if (event.key !== "Tab") return
-          const focusableElements = Array.from(
-            event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])"),
-          )
-          const firstElement = focusableElements[0]
-          const lastElement = focusableElements[focusableElements.length - 1]
-          if (!firstElement || !lastElement) return
-          if (event.shiftKey && document.activeElement === firstElement) {
-            event.preventDefault()
-            lastElement.focus({ preventScroll: true })
-          } else if (!event.shiftKey && document.activeElement === lastElement) {
-            event.preventDefault()
-            firstElement.focus({ preventScroll: true })
-          }
-        }}
-      >
+    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent aria-describedby={undefined} className="w-[min(48rem,calc(100vw-2rem))]">
         <header className="structure-preview-header">
           <div>
-            <span>Structure Preview</span>
+            <DialogTitle className="m-0 text-ui text-muted-foreground">3D Structure</DialogTitle>
             <strong>{node.label}</strong>
           </div>
-          <button ref={closeButtonRef} type="button" className="structure-preview-close-button" aria-label="Close 3D Structure" onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" aria-label="Close 3D Structure" onClick={onClose}>
             <X size={18} aria-hidden="true" />
-          </button>
+          </Button>
         </header>
         <div className="structure-preview-body">
           <article className="structure-dialog-pane structure-dialog-pane-2d" aria-label="2D structure">
@@ -834,20 +671,16 @@ export function StructurePreviewDialog({
             />
             <span className="structure-dialog-preview-actions structure-dialog-preview-actions-2d">
               {hasManualStructure ? (
-                <button
-                  type="button"
-                  className="structure-dialog-action"
+                <Button variant="outline" size="icon-sm"
                   aria-label={`Reset 2D structure for ${node.label}`}
                   title={`Reset 2D structure for ${node.label}`}
                   onClick={() => onReset2DStructure?.(node.id)}
                 >
                   <RotateCcw size={14} aria-hidden="true" />
-                </button>
+                </Button>
               ) : null}
               {onEdit2DStructure ? (
-                <button
-                  type="button"
-                  className="structure-dialog-action"
+                <Button variant="outline" size="icon-sm"
                   aria-label={`Edit 2D structure for ${node.label}`}
                   title={`Edit 2D structure for ${node.label}`}
                   onMouseEnter={scheduleKetcherHoverPreload}
@@ -856,7 +689,7 @@ export function StructurePreviewDialog({
                   onClick={edit2DStructure}
                 >
                   <PencilLine size={14} aria-hidden="true" />
-                </button>
+                </Button>
               ) : null}
             </span>
           </article>
@@ -869,21 +702,19 @@ export function StructurePreviewDialog({
               vibrationPlaying={vibrationPlaying}
             />
             <span className="structure-dialog-preview-actions structure-dialog-preview-actions-3d">
-              <button
-                type="button"
-                className={`structure-dialog-action structure-dialog-vibration-action${vibrationPlaying ? " is-active" : ""}`}
+              <Button variant="outline" size="icon-sm" aria-pressed={vibrationPlaying}
                 aria-label={vibrationPlaying ? "Pause vibration" : "Play vibration"}
                 title={vibrationActionTitle(defaultVibrationMode, playableVibrationMode, canAttemptVibrationHydration, hydratingVibration, vibrationPlaying)}
                 disabled={!defaultVibrationMode || hydratingVibration || (!playableVibrationMode && !canAttemptVibrationHydration)}
                 onClick={toggleVibration}
               >
                 {vibrationPlaying ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
-              </button>
+              </Button>
             </span>
           </article>
         </div>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

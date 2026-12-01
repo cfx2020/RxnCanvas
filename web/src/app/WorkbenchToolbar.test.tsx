@@ -37,11 +37,11 @@ describe("WorkbenchToolbar tooltips", () => {
       within(toolbar).getByRole("combobox", { name: "Energy" }),
     ]
     for (const control of controls) {
-      fireEvent.pointerOver(control, { pointerType: "mouse" })
+      fireEvent.pointerMove(control, { pointerType: "mouse" })
       act(() => vi.advanceTimersByTime(300))
       expect(screen.getByRole("tooltip")).not.toBeEmptyDOMElement()
       expect(toolbar).not.toContainElement(screen.getByRole("tooltip"))
-      fireEvent.pointerLeave(toolbar)
+      fireEvent.pointerLeave(control.closest('[data-state]') ?? control)
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
     }
   })
@@ -55,12 +55,15 @@ describe("WorkbenchToolbar tooltips", () => {
     expect(screen.getByRole("tooltip")).toHaveTextContent("Select tool")
     expect(button).toHaveAttribute("aria-describedby", screen.getByRole("tooltip").id)
     fireEvent.scroll(screen.getByRole("toolbar", { name: "Canvas commands" }))
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Select tool")
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
+    fireEvent.pointerMove(button, { pointerType: "mouse" })
+    act(() => vi.advanceTimersByTime(300))
     fireEvent.keyDown(button, { key: "Escape" })
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
     expect(button).not.toHaveAttribute("aria-describedby")
 
-    fireEvent.pointerOver(button, { pointerType: "mouse" })
+    fireEvent.pointerLeave(button)
+    fireEvent.pointerMove(button, { pointerType: "mouse" })
     act(() => vi.advanceTimersByTime(300))
     fireEvent.pointerDown(button)
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()

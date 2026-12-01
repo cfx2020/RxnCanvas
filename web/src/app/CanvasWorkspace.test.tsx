@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { CanvasViewport, FlowEdge, FlowNode } from "../domain/projectPackages"
 import { defaultEnergyDisplayOptions, type EnergyTableRow } from "./energyDisplay"
+import { ZoomControls } from "./ZoomControls"
 import {
   CanvasSurface,
   MiniMap,
-  ZoomControls,
   canvasSizeFromElement,
   normalizedSelectionRect,
   selectionRectIsClick,

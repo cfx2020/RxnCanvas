@@ -1,3 +1,8 @@
+import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/ui/empty"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { Table } from "@/components/ui/table"
+import { PositionedMenu, PositionedMenuItem } from "@/components/ui/dropdown-menu"
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { FileCode2, FileImage, Table2, X } from "lucide-react"
 import type { FlowEdge, FlowNode } from "../domain/projectPackages"
@@ -20,10 +25,12 @@ export function ExportDock({
   busy,
   status,
   onExportFormat,
+  onClose,
 }: {
   busy: boolean
   status: string
   onExportFormat: (format: ReportExportFormat) => void | Promise<void>
+  onClose: () => void
 }) {
   const formats: ReportExportFormat[] = ["png", "xlsx", "cdxml"]
   const failed = status.startsWith("Export failed:")
@@ -34,31 +41,25 @@ export function ExportDock({
   }
 
   return (
-    <section className="export-panel export-menu" aria-label="Export panel">
-      <div className="export-menu-list" role="menu" aria-label="Export formats">
+    <PositionedMenu label="Export formats" x={window.innerWidth - 12} y={(document.querySelector('.window-toolbar')?.getBoundingClientRect().bottom ?? 40) + 6} align="end" onClose={onClose}>
+      <section aria-label="Export panel">
         {formats.map((format) => (
-          <button
+          <PositionedMenuItem
             key={format}
-            type="button"
-            role="menuitem"
             aria-label={reportExportCapability(format).label}
-            className="export-menu-item"
             disabled={busy}
-            onClick={() => onExportFormat(format)}
+            onSelect={() => onExportFormat(format)}
           >
-            <span className="export-menu-item-icon" aria-hidden="true">{formatMeta[format].icon}</span>
-            <span className="export-menu-item-copy" data-description={formatMeta[format].description}>
-              <strong>{reportExportCapability(format).label}</strong>
-            </span>
-          </button>
+            {formatMeta[format].icon}<span title={formatMeta[format].description}>{reportExportCapability(format).label}</span>
+          </PositionedMenuItem>
         ))}
-      </div>
       {status ? (
         <p className={`export-menu-status${failed ? " is-error" : ""}`} role={failed ? "alert" : "status"}>
           {status}
         </p>
       ) : null}
-    </section>
+      </section>
+    </PositionedMenu>
   )
 }
 
@@ -66,6 +67,7 @@ export const EnergyTableView = memo(function EnergyTableView({
   rows,
   nodes = [],
   edges = [],
+  selectedNodeId,
   outputUnit: _outputUnit,
   onSelectNode,
   onClose,
@@ -73,13 +75,13 @@ export const EnergyTableView = memo(function EnergyTableView({
   rows: EnergyTableRow[]
   nodes?: FlowNode[]
   edges?: FlowEdge[]
+  selectedNodeId?: string | null
   outputUnit: EnergyDisplayOptions["outputUnit"]
   onSelectNode: (nodeId: string) => void
   onClose?: () => void
 }) {
   const [tableMode, setTableMode] = useState<EnergyTableMode>("relative")
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
-  const modeAnimationKey = tableMode === "relative" ? "relative" : "absolute"
   const orderedRows = useMemo(
     () => sortedEnergyTableRows(rows, nodes, edges),
     [edges, nodes, rows],
@@ -91,78 +93,54 @@ export const EnergyTableView = memo(function EnergyTableView({
 
   useEffect(() => {
     if (typeof tableWrapRef.current?.scrollTo === "function") {
-      tableWrapRef.current.scrollTo({ top: 0, left: 0, behavior: "smooth" })
+      tableWrapRef.current.scrollTo({ top: 0, left: 0 })
     }
   }, [tableMode])
 
   return (
     <section className="workbench-energy-table-panel" aria-label="Energy table">
       <header className="workbench-energy-table-header">
-        <div>
-          <p className="section-kicker">Table</p>
-          <h2>Energy Table</h2>
-        </div>
+        <h2>Energy Table</h2>
         <div className="workbench-energy-table-header-actions">
-          <div className={`workbench-energy-table-mode is-${tableMode}`} role="group" aria-label="Energy table mode">
-            <button
-              type="button"
-              className={tableMode === "relative" ? "workbench-energy-table-mode-button--active" : ""}
-              aria-pressed={tableMode === "relative"}
-              onClick={() => setTableMode("relative")}
-            >
-              Relative
-            </button>
-            <button
-              type="button"
-              className={tableMode === "absolute" ? "workbench-energy-table-mode-button--active" : ""}
-              aria-pressed={tableMode === "absolute"}
-              onClick={() => setTableMode("absolute")}
-            >
-              Absolute
-            </button>
-          </div>
+          <SegmentedControl label="Energy table mode" value={tableMode} onChange={setTableMode}
+            options={[{ value: "relative", label: "Relative" }, { value: "absolute", label: "Absolute" }]} />
           <span>{visibleRows.length} rows</span>
           {onClose ? (
-            <button
-              type="button"
+            <Button variant="ghost" size="icon-sm"
               className="workbench-energy-table-close"
               aria-label="Close table view"
               title="Close table"
               onClick={onClose}
             >
               <X size={16} />
-            </button>
+            </Button>
           ) : null}
         </div>
       </header>
       {orderedRows.length === 0 ? (
-        <div className="workbench-energy-table-empty">
-          <strong>No nodes</strong>
-        </div>
+        <EmptyState icon={Table2} title="No nodes" />
       ) : (
-        <div ref={tableWrapRef} className="workbench-energy-table-wrap">
-          <table key={modeAnimationKey} className="workbench-energy-table">
-            <thead>
-              <tr>
-                {energyTableColumnSpecs.map((column) => (
-                  <th key={column.id}>{renderEnergyTableHeader(column, tableMode)}</th>
+        <Table containerRef={tableWrapRef} aria-label="Node energies">
+          <thead>
+            <tr>
+              {energyTableColumnSpecs.map((column) => (
+                <th key={column.id} scope="col">{renderEnergyTableHeader(column, tableMode)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visibleRows.map((row) => (
+              <tr key={row.nodeId} data-selected={row.nodeId === selectedNodeId || undefined}>
+                <th scope="row">
+                  <Button variant="ghost" size="inline" aria-current={row.nodeId === selectedNodeId || undefined} onClick={() => onSelectNode(row.nodeId)}>{row.label}</Button>
+                </th>
+                {energyTableColumnSpecs.slice(1).map((column) => (
+                  <td key={column.id}>{energyTableCellText(row, column, tableMode)}</td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {visibleRows.map((row) => (
-                <tr key={row.nodeId}>
-                  <th scope="row">
-                    <button type="button" onClick={() => onSelectNode(row.nodeId)}>{row.label}</button>
-                  </th>
-                  {energyTableColumnSpecs.slice(1).map((column) => (
-                    <td key={column.id}>{energyTableCellText(row, column, tableMode)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Table>
       )}
     </section>
   )

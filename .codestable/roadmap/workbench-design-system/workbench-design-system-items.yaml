@@ -1,0 +1,17 @@
+slug: workbench-design-system
+items:
+  - slug: foundation
+    description: 主题与共享控件支撑新建、保存
+    depends_on: []
+    status: done
+    feature: null
+  - slug: workbench
+    description: 迁移工作台通用界面与交互
+    depends_on: [foundation]
+    status: done
+    feature: null
+  - slug: verification
+    description: 复用指南、真实组件样例和端到端验收
+    depends_on: [workbench]
+    status: done
+    feature: null
