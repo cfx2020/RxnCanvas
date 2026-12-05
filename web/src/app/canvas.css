@@ -49,10 +49,11 @@
   position: absolute;
   inset: 0;
   transform-origin: 0 0;
+  backface-visibility: hidden;
 }
 
-.canvas-world > .reaction-node {
-  /* Keep offscreen nodes out of the visible nodes' raster work. */
+.canvas-world > * {
+  /* Keep each graph element's raster independent when the viewport changes. */
   backface-visibility: hidden;
 }
 
