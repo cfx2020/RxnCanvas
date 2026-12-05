@@ -6,6 +6,7 @@ describe("desktopPreferences", () => {
     expect(normalizeDesktopPreferences({
       appearance: "neon",
       energyOutputUnit: "cal",
+      energyDecimalPlaces: 20,
       abbreviateGroups: "false",
       sourceOpeners: {
         gaussian: { appPath: 42 },
@@ -16,6 +17,7 @@ describe("desktopPreferences", () => {
       autosaveEnabled: false,
       appearance: "system",
       energyOutputUnit: "kcal/mol",
+      energyDecimalPlaces: null,
       abbreviateGroups: true,
       sourceOpeners: {
         text: { appPath: "/Applications/TextEdit.app", label: "TextEdit" },

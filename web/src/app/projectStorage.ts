@@ -100,7 +100,7 @@ function browserPayload<T>(payload: T): T {
 
 async function prepareImages(project: RxnCanvasProjectPackage, session: Session) {
   const images = new Map<string, Uint8Array>()
-  for (const canvas of project.canvases ?? []) for (const annotation of canvas.annotations ?? []) {
+  for (const canvas of project.canvases ?? []) for (const annotation of [...(canvas.annotations ?? []), ...(canvas.comparisonAnnotations ?? [])]) {
     if (annotation.type !== "image") continue
     if (!annotation.imageFile) {
       const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(annotation.dataUrl)
@@ -112,6 +112,7 @@ async function prepareImages(project: RxnCanvasProjectPackage, session: Session)
       annotation.imageMediaType = match[1]
       session.images.set(annotation.imageFile, bytes)
     }
+    annotation.dataUrl = ""
     if (session.imageNames.has(annotation.imageFile)) continue
     let bytes = session.images.get(annotation.imageFile)
     if (!bytes && annotation.imageFile) {

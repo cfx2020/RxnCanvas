@@ -491,12 +491,6 @@
   font-weight: var(--rxn-weight-strong);
 }
 
-.table-view-pane {
-  display: grid;
-  place-items: center;
-  padding: 92px 22px 22px;
-}
-
 .section-kicker {
   margin: 0 0 var(--rxn-space-1);
   color: #75899a;

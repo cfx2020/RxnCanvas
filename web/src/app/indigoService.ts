@@ -12,7 +12,7 @@ let pending: Promise<unknown> = Promise.resolve()
 export function withIndigo<T>(operation: (service: StructService) => Promise<T>): Promise<T> {
   // Standalone shares one runtime and does not correlate simultaneous responses.
   const result = pending.then(async () => {
-    const service = await (servicePromise ??= import("ketcher-standalone/dist/jsNoRender")
+    const service = await (servicePromise ??= import("ketcher-standalone/dist/binaryWasmNoRender")
       // Per-call options require an attached Ketcher editor in standalone 3.15.
       .then(({ StandaloneStructServiceProvider }) => new StandaloneStructServiceProvider().createStructService({
         "molfile-saving-mode": "3000",

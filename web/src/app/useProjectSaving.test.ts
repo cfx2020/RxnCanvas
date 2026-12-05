@@ -326,5 +326,12 @@ it("ignores view changes but detects exact image, energy, edge and node edits", 
   const withImage = { ...original, canvases: [{ ...original.canvases[0], annotations: [image] }] }
   const differentImage = { ...original, canvases: [{ ...original.canvases[0], annotations: [{ ...image, dataUrl: "data:image/png;base64,BBBB" }] }] }
   expect(sameProjectDocumentState(projectDocumentState(withImage), projectDocumentState(differentImage))).toBe(false)
+
+  const withCmpText = { ...original, canvases: [{ ...original.canvases[0], comparisonAnnotations: [{ id: "cmp-1", type: "text" as const, text: "Barrier", position: { x: 10, y: 20 } }] }] }
+  expect(sameProjectDocumentState(projectDocumentState(withCmpText), base)).toBe(false)
+  const savedCmpImg = { ...original, canvases: [{ ...original.canvases[0], comparisonAnnotations: [{ ...image, imageFile: "images/" + "a".repeat(64) + ".png", imageMediaType: "image/png", dataUrl: "" }] }] }
+  const hydratedCmpImg = { ...original, canvases: [{ ...original.canvases[0], comparisonAnnotations: [{ ...image, imageFile: "images/" + "a".repeat(64) + ".png", imageMediaType: "image/png", dataUrl: "data:image/png;base64,AAAA" }] }] }
+  expect(sameProjectDocumentState(projectDocumentState(hydratedCmpImg), projectDocumentState(savedCmpImg))).toBe(true)
+
   expect(buildProjectPackage(changed.project, [], changed.canvases, { activeCanvasId: changed.activeCanvasId, energySettings: changed.energySettings }).energySettings).toEqual(changed.energySettings)
 })

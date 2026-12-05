@@ -1,11 +1,10 @@
-import type { EdgeStepRole, FlowEdge, FlowNode, NodeKind } from "../domain/projectPackages"
+import type { EdgeStepRole, FlowEdge, FlowNode, NodeKind, ProjectEnergySettings } from "../domain/projectPackages"
 import { sideSpeciesParticipantNodeIds } from "../domain/reactionGraphRoles"
 import type { ParsedEnergyTableData, ParsedEnergyUnit } from "../domain/sourceParseTypes"
 
-export type EnergyDisplayOptions = {
-  baselineNodeId: string | null
-  energySource: "solution" | "gas"
+export type EnergyDisplayOptions = ProjectEnergySettings & {
   outputUnit: "hartree" | "kcal/mol" | "kj/mol"
+  decimalPlaces?: number
 }
 
 export type RelativeEnergyRole = "standalone" | "baseline" | "path-point" | "addition-term" | "release-term" | "participant-term"
@@ -74,9 +73,13 @@ export const energyTableColumnSpecs: readonly EnergyTableColumnSpec[] = [
   { id: "gsolKcal" },
 ] as const
 
-export const defaultEnergyDisplayOptions: EnergyDisplayOptions = {
+export const defaultProjectEnergySettings: ProjectEnergySettings = {
   baselineNodeId: null,
   energySource: "solution",
+}
+
+export const defaultEnergyDisplayOptions: EnergyDisplayOptions = {
+  ...defaultProjectEnergySettings,
   outputUnit: "kcal/mol",
 }
 
@@ -107,7 +110,7 @@ type PathParticipantContext = {
 }
 
 export type RelativeEnergyZeroSelectionTransition = {
-  energyDisplayOptions: EnergyDisplayOptions
+  energySettings: ProjectEnergySettings
   selection: {
     nodeIds: string[]
     edgeIds: string[]
@@ -128,11 +131,11 @@ export type EnergyTableNodeSelectionTransition = {
 }
 
 export function relativeEnergyZeroSelectionTransition(
-  current: EnergyDisplayOptions,
+  current: ProjectEnergySettings,
   nodeId: string,
 ): RelativeEnergyZeroSelectionTransition {
   return {
-    energyDisplayOptions: current.baselineNodeId === nodeId ? current : { ...current, baselineNodeId: nodeId },
+    energySettings: current.baselineNodeId === nodeId ? current : { ...current, baselineNodeId: nodeId },
     selection: {
       nodeIds: [nodeId],
       edgeIds: [],
@@ -537,10 +540,10 @@ export function formatEnergy(value: number | null, unit: ParsedEnergyUnit): stri
   return unit === "hartree" ? `${value.toFixed(6)} Eh` : `${value.toFixed(2)} kcal/mol`
 }
 
-export function formatRelativeEnergy(value: number | null, unit: EnergyDisplayOptions["outputUnit"]): string {
+export function formatRelativeEnergy(value: number | null, unit: EnergyDisplayOptions["outputUnit"], decimalPlaces?: number): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "pending"
   const converted = relativeEnergyValueFromKcal(value, unit)
-  return `${formatRelativeEnergyValue(converted, unit)} ${energyDisplayUnitLabel(unit)}`
+  return `${formatRelativeEnergyValue(converted, unit, decimalPlaces)} ${energyDisplayUnitLabel(unit)}`
 }
 
 export function relativeEnergyValueFromKcal(value: number, unit: EnergyDisplayOptions["outputUnit"]): number {
@@ -549,12 +552,13 @@ export function relativeEnergyValueFromKcal(value: number, unit: EnergyDisplayOp
   return value
 }
 
-export function formatRelativeEnergyValue(value: number, unit: EnergyDisplayOptions["outputUnit"]): string {
-  return unit === "hartree" ? value.toFixed(6) : value.toFixed(2)
+export function defaultEnergyDecimalPlaces(unit: EnergyDisplayOptions["outputUnit"]): number {
+  return unit === "hartree" ? 6 : 2
 }
 
-export function formatBarrierValue(value: number, unit: EnergyDisplayOptions["outputUnit"]): string {
-  return unit === "hartree" ? value.toFixed(6) : value.toFixed(2)
+export function formatRelativeEnergyValue(value: number, unit: EnergyDisplayOptions["outputUnit"], decimalPlaces = defaultEnergyDecimalPlaces(unit)): string {
+  const magnitude = Math.abs(value).toFixed(decimalPlaces)
+  return value < 0 && Number(magnitude) > 0 ? `-${magnitude}` : magnitude
 }
 
 export function energyDisplayUnitLabel(unit: EnergyDisplayOptions["outputUnit"]): string {

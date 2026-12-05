@@ -155,4 +155,98 @@ test("missing images and failed source staging roll back without losing previous
   assert.equal(f.database.overview().annotations[0].text, "中文 label")
 })
 
+test("comparison annotations persist per canvas and surface while sharing deduplicated image blobs safely", async t => {
+  const f = await fixture(t)
+  const sharedBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4])
+  const sharedImageFile = `images/${hashBytes(sharedBytes)}.png`
+  f.state.canvases.push({
+    id: "c2", label: "Alt", viewport: { x: 0, y: 0, zoom: 1 },
+    selectedNodeIds: [], selectedEdgeIds: [], selectedBarrierIds: [],
+    nodes: [], edges: [], barriers: [],
+    annotations: [{ id: "c2-canvas-note", type: "text", text: "Canvas 2 only", position: { x: 10, y: 20 } }],
+    comparisonAnnotations: [{ id: "c2-cmp-note", type: "text", text: "Comparison 2 only", position: { x: 30, y: 40 } }],
+  })
+  f.state.canvases[0].annotations = [
+    { id: "shared-id", type: "text", text: "Canvas note", position: { x: 11, y: 22 } },
+    { id: "canvas-img", type: "image", imageFile: sharedImageFile, imageMediaType: "image/png", name: "shared.png", position: { x: 50, y: 60 }, width: 120, height: 80 },
+  ]
+  f.state.canvases[0].comparisonAnnotations = [
+    { id: "shared-id", type: "text", text: "Comparison note", position: { x: 111, y: 222 } },
+    { id: "cmp-img", type: "image", imageFile: sharedImageFile, imageMediaType: "image/png", name: "shared.png", position: { x: 150, y: 160 }, width: 120, height: 80 },
+  ]
+  let rows = graphRows(f.state, f.rows)
+  f.database.apply({ tables: diffRows(f.rows, rows), sources: f.sources, images: [{ name: sharedImageFile, bytes: sharedBytes }] })
+
+  const output = path.join(f.directory, "Comparison.rxncanvas")
+  await publishDatabase(f.database.db, output, null, validateSnapshot)
+  const nextDir = path.join(f.directory, "reopen-cmp")
+  await fs.mkdir(nextDir)
+  await copyDocument(output, path.join(nextDir, "working.sqlite"))
+  const reopened = new ProjectDatabase(nextDir, { existing: true })
+  try {
+    const decoded = decodeOverview(reopened.overview(), "reopened")
+    assert.deepEqual(decoded.canvases[0].annotations.map(a => [a.id, a.type, a.position]), [
+      ["shared-id", "text", { x: 11, y: 22 }],
+      ["canvas-img", "image", { x: 50, y: 60 }],
+    ])
+    assert.deepEqual(decoded.canvases[0].comparisonAnnotations.map(a => [a.id, a.type, a.position]), [
+      ["shared-id", "text", { x: 111, y: 222 }],
+      ["cmp-img", "image", { x: 150, y: 160 }],
+    ])
+    assert.equal(decoded.canvases[1].annotations[0].text, "Canvas 2 only")
+    assert.equal(decoded.canvases[1].comparisonAnnotations[0].text, "Comparison 2 only")
+    assert.deepEqual(await reopened.readImage(sharedImageFile), sharedBytes)
+  } finally { reopened.close() }
+
+  // Deleting the shared image from comparison keeps sqlar intact for canvas.
+  f.state.canvases[0].comparisonAnnotations = f.state.canvases[0].comparisonAnnotations.filter(a => a.id !== "cmp-img")
+  let nextRows = graphRows(f.state, rows)
+  f.database.apply({ tables: diffRows(rows, nextRows), sources: f.sources, images: [] })
+  rows = nextRows
+  assert.equal(f.database.db.prepare("SELECT COUNT(*) AS count FROM sqlar WHERE name = ?").get(sharedImageFile).count, 1)
+  assert.deepEqual(await f.database.readImage(sharedImageFile), sharedBytes)
+
+  // Moving the image only to comparison and deleting from canvas also keeps sqlar intact.
+  f.state.canvases[0].comparisonAnnotations.push({ id: "cmp-img", type: "image", imageFile: sharedImageFile, imageMediaType: "image/png", name: "shared.png", position: { x: 150, y: 160 }, width: 120, height: 80 })
+  f.state.canvases[0].annotations = f.state.canvases[0].annotations.filter(a => a.id !== "canvas-img")
+  nextRows = graphRows(f.state, rows)
+  f.database.apply({ tables: diffRows(rows, nextRows), sources: f.sources, images: [] })
+  rows = nextRows
+  assert.equal(f.database.db.prepare("SELECT COUNT(*) AS count FROM sqlar WHERE name = ?").get(sharedImageFile).count, 1)
+
+  // Removing from both surfaces garbage-collects the sqlar entry.
+  f.state.canvases[0].comparisonAnnotations = f.state.canvases[0].comparisonAnnotations.filter(a => a.id !== "cmp-img")
+  nextRows = graphRows(f.state, rows)
+  f.database.apply({ tables: diffRows(rows, nextRows), sources: f.sources, images: [] })
+  assert.equal(f.database.db.prepare("SELECT COUNT(*) AS count FROM sqlar WHERE name = ?").get(sharedImageFile).count, 0)
+})
+
+test("legacy v1 SQLite documents migrate seamlessly to v3 surface-scoped annotations", async t => {
+  const { connect } = require("./sqlite-driver.cjs")
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rxncanvas-v1-migrate-"))
+  t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  const v1Schema = (await fs.readFile(path.join(__dirname, "project-schema.sql"), "utf8"))
+    .replace("  surface          TEXT NOT NULL DEFAULT 'canvas' CHECK (surface IN ('canvas', 'comparison')),\n", "")
+    .replace("PRIMARY KEY (canvas_id, surface, id)", "PRIMARY KEY (canvas_id, id)")
+  const v1Path = path.join(dir, "working.sqlite")
+  const rawDb = connect(v1Path)
+  try {
+    rawDb.exec(`PRAGMA auto_vacuum = FULL; PRAGMA application_id = 0x52584e43; PRAGMA user_version = 1; ${v1Schema}`)
+    rawDb.prepare("INSERT INTO project VALUES (1, 'Legacy', 'solution', NULL, 'c1')").run()
+    rawDb.prepare("INSERT INTO canvases VALUES ('c1', 0, 'Main', 0, 0, 1, '[]', '[]', '[]')").run()
+    rawDb.prepare("INSERT INTO annotations VALUES ('c1', 'legacy-note', 0, 'text', 12, 34, NULL, NULL, 'Old canvas note', NULL, NULL, NULL)").run()
+  } finally { rawDb.close() }
+
+  const migrated = new ProjectDatabase(dir, { existing: true })
+  try {
+    assert.equal(migrated.db.prepare("PRAGMA user_version").get().user_version, 3)
+    const decoded = decodeOverview(migrated.overview(), "legacy")
+    assert.equal(decoded.canvases[0].annotations.length, 1)
+    assert.equal(decoded.canvases[0].annotations[0].text, "Old canvas note")
+    assert.deepEqual(decoded.canvases[0].comparisonAnnotations, [])
+    const published = path.join(dir, "Migrated.rxncanvas")
+    await publishDatabase(migrated.db, published, null, validateSnapshot)
+  } finally { migrated.close() }
+})
+
 module.exports = { project, source }

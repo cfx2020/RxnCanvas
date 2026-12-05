@@ -19,6 +19,8 @@ describe("automatic abbreviation selection", () => {
       { label: "Boc", atomMaps: [24, 25, 26, 27, 28, 29, 30] },
     ]
     expect(selectStructureAbbreviations(chain(14), candidates.slice(0, 2))).toEqual([])
+    expect(selectStructureAbbreviations(chain(23), candidates.slice(0, 2))).toEqual([])
+    expect(selectStructureAbbreviations(chain(24), candidates.slice(0, 2)).map(group => group.label)).toEqual(["Bn"])
     expect(selectStructureAbbreviations(chain(30), candidates).map(group => group.label)).toEqual(["Bn", "Boc"])
   })
 

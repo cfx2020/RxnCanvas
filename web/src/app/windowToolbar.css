@@ -1,72 +1,201 @@
+/* Unified three-column rounded workbench shell.
+ * Left sidebar, center hero canvas (with its own 40px tab header), and right sidebar
+ * sit as distinct rounded surfaces inside a quiet outer shell frame. */
+
 .app-shell {
   --rxncanvas-titlebar-height: 40px !important;
-  --rxncanvas-window-leading-inset: 12px;
-  padding-top: var(--rxncanvas-titlebar-height) !important;
+  --rxncanvas-window-leading-inset: 10px;
+  padding-top: 0 !important;
+  height: 100vh !important;
+  min-height: 0 !important;
+  overflow: hidden;
+  background: var(--rxn-shell-bg) !important;
+}
+
+/* Electron keeps native traffic lights visible in windowed/maximized macOS states.
+ * Outer shell inset is 6px; traffic lights span x=18..70px, so 84px inset clears them cleanly. */
+.app-shell.is-macos-desktop:not(.is-window-fullscreen) {
+  --rxncanvas-window-leading-inset: 84px;
 }
 
 .app-shell > .workspace {
+  position: relative;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch;
+  width: 100%;
+  height: 100vh !important;
+  min-height: 0 !important;
+  padding: var(--rxn-shell-inset, 6px);
+  background: var(--rxn-shell-bg);
+  overflow: hidden !important;
+  transition: none !important;
+}
+
+/* Rigid sidebar animation slots: outer slot animates width including the gutter gap,
+ * inner rounded panel stays fixed-width and anchored to the inner edge so header + body
+ * move as one solid sheet with zero gutter jump. */
+.sidebar-slot {
+  position: relative;
+  flex: 0 0 auto;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  transition: width 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: width;
+}
+
+body.is-resizing-sidebar .sidebar-slot,
+body.is-resizing-sidebar .window-toolbar {
+  transition: none !important;
+}
+
+.sidebar-slot-left {
+  z-index: var(--rxn-z-rail);
+  width: 0;
+}
+
+.sidebar-slot-left[data-open] {
+  width: calc(var(--rxncanvas-project-rail-width, 228px) + var(--rxn-shell-gap, 6px));
+}
+
+.sidebar-slot-left > .project-rail {
+  position: absolute !important;
+  top: 0 !important;
+  right: var(--rxn-shell-gap, 6px) !important;
+  bottom: 0 !important;
+  left: auto !important;
+  width: var(--rxncanvas-project-rail-width, 228px) !important;
+  height: 100% !important;
+}
+
+.sidebar-slot-right {
+  z-index: var(--rxn-z-inspector);
+  width: 0;
+}
+
+.sidebar-slot-right[data-open] {
+  width: calc(var(--rxncanvas-right-panel-width, 360px) + var(--rxn-shell-gap, 6px));
+}
+
+.sidebar-slot-right > .inspector-panel {
+  position: absolute !important;
+  top: 0 !important;
+  left: var(--rxn-shell-gap, 6px) !important;
+  right: auto !important;
+  bottom: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: var(--rxncanvas-right-panel-width, 360px) !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  padding: 0 !important;
+  border: 1px solid var(--rxn-panel-border) !important;
+  border-radius: var(--rxn-shell-radius, 12px) !important;
+  background: var(--rxn-surface-solid) !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+  transform: none !important;
+  opacity: 1 !important;
+  transition: none !important;
+  container: right-sidebar / inline-size;
+}
+
+.sidebar-slot-right > .inspector-panel::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* Center hero workbench column: owns its own 40px tab header, notices, and rounded stage. */
+.app-shell .workbench-shell {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
   height: 100% !important;
   min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden;
+  border: 1px solid var(--rxn-canvas-border);
+  border-radius: var(--rxn-shell-radius, 12px);
+  background: var(--rxn-canvas-bg);
+  box-shadow: var(--rxn-canvas-shadow);
 }
 
-.window-toolbar {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: var(--rxn-z-titlebar);
-  display: flex;
+.workbench-shell > .window-toolbar {
+  position: relative !important;
+  inset: auto !important;
+  z-index: 20;
+  display: flex !important;
+  flex: 0 0 var(--rxncanvas-titlebar-height);
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   height: var(--rxncanvas-titlebar-height);
-  padding: 0 12px 0 var(--rxncanvas-window-leading-inset);
-  background: var(--rxn-bg);
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rxn-line);
+  background: var(--rxn-surface-solid);
   -webkit-app-region: drag;
+  transition: padding-left 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Electron keeps its native traffic lights visible in every macOS window state. */
-.app-shell.is-macos-desktop {
-  --rxncanvas-window-leading-inset: 104px;
+.app-shell.is-macos-desktop:not(.is-window-fullscreen).is-left-collapsed .workbench-shell > .window-toolbar {
+  padding-left: var(--rxncanvas-window-leading-inset);
 }
 
 .window-toolbar-leading {
   display: flex;
-  flex: 0 0 30px;
-}
-
-.app-shell:not(.is-left-collapsed):not(.is-compact-layout) .window-toolbar-leading {
-  flex-basis: max(30px, calc(var(--rxncanvas-project-rail-width) - var(--rxncanvas-window-leading-inset) - 8px));
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
 }
 
 .window-toolbar-actions {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  justify-content: flex-end;
+  gap: 4px;
+  -webkit-app-region: no-drag;
 }
 
-.app-shell .workbench-shell {
-  grid-template-rows: minmax(0, 1fr) !important;
+.workbench-shell > .window-toolbar.is-welcome {
+  border-bottom-color: transparent;
+  background: transparent;
 }
 
-.workbench-shell > .canvas-stage {
-  grid-row: 1;
+.window-toolbar-spacer {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
+.workbench-shell > .canvas-stage,
+.workbench-shell > .comparison-stage,
+.workbench-shell > .project-welcome {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Canvas tab bar inside the center topbar. */
 .canvas-tab-bar {
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   height: 100%;
   -webkit-app-region: drag;
 }
 
-.canvas-tab-bar::before {
+.window-toolbar-leading + .canvas-tab-bar::before {
   content: "";
   flex: 0 0 1px;
-  height: 22px;
-  margin-right: 2px;
+  height: 16px;
+  margin-right: 4px;
   background: var(--rxn-line);
   pointer-events: none;
 }
@@ -76,7 +205,7 @@
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
   min-width: 0;
   height: 100%;
   overflow-x: auto;
@@ -90,118 +219,449 @@
 .canvas-tab-shell {
   position: relative;
   display: flex;
-  flex: 0 1 240px;
-  width: 240px;
+  flex: 0 1 auto;
   align-items: center;
-  min-width: 100px;
-  max-width: 240px;
-  height: 32px;
-  border-radius: 9px;
+  gap: 5px;
+  min-width: 96px;
+  max-width: 212px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: var(--rxn-surface-muted);
   color: var(--rxn-ink-muted);
-  transition: background-color 120ms ease;
-}
-
-.canvas-tab-shell.is-active {
-  background: var(--rxn-surface-raised);
-  color: var(--rxn-ink-strong);
-  box-shadow: inset 0 0 0 1px var(--rxn-line);
-}
-
-.canvas-tab-shell:not(.is-active):hover {
-  background: var(--rxn-line);
-  color: var(--rxn-ink);
-}
-
-.canvas-tab {
-  display: block;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-  padding: 0 32px 0 12px;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.canvas-tab-unsaved {
-  position: absolute;
-  right: 33px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  pointer-events: none;
-}
-
-.canvas-tab-shell.is-dirty .canvas-tab {
-  padding-right: 47px;
-}
-
-.canvas-tab-shell {
+  transition: background-color 140ms ease, color 140ms ease;
   -webkit-app-region: no-drag;
 }
 
+.canvas-tab-shell.is-closable {
+  padding-right: 4px;
+}
+
+.canvas-tab-shell.is-editing {
+  min-width: 128px;
+  padding-left: 4px;
+}
+
+.canvas-tab-shell:not(.is-active):hover {
+  background: color-mix(in srgb, var(--rxn-surface-muted), var(--rxn-ink) 5%);
+  color: var(--rxn-ink);
+}
+
+.canvas-tab-shell.is-active {
+  background: var(--rxn-canvas-bg);
+  color: var(--rxn-ink-strong);
+}
+
+.canvas-tab-shell:has(.canvas-tab:focus-visible:not([data-pointer-focus])) {
+  outline: 2px solid var(--rxn-accent);
+  outline-offset: -1px;
+}
+
+.canvas-tab-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+.canvas-tab-unsaved {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rxn-accent);
+  pointer-events: none;
+}
+
+.canvas-tab-shell:not(.is-active) .canvas-tab-close {
+  opacity: 0.85;
+}
+
+.canvas-tab-shell:hover .canvas-tab-close,
+.canvas-tab-shell:focus-within .canvas-tab-close,
+.canvas-tab-shell.is-active .canvas-tab-close {
+  opacity: 1;
+}
+
+/* Unified Right Sidebar header: tabbar height (40px border-box) and bottom divider
+ * align pixel-for-pixel with the center window-toolbar across every panel. */
+.right-sidebar-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  background: var(--rxn-surface-solid);
+}
+
+.right-sidebar-tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: var(--rxncanvas-titlebar-height, 40px);
+  box-sizing: border-box;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--rxn-line);
+  background: var(--rxn-surface-solid);
+  -webkit-app-region: drag;
+}
+
+.right-sidebar-tabs-root {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.right-sidebar-tabs {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.right-sidebar-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.right-sidebar-tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: 1px;
+  z-index: 2;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--rxn-accent);
+  pointer-events: none;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease;
+}
+
+.right-sidebar-collapse {
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+}
+
+.right-sidebar-subbar {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rxn-line);
+  background: var(--rxn-surface-solid);
+  -webkit-app-region: no-drag;
+}
+
+.right-sidebar-subbar.is-empty {
+  display: none;
+}
+
+.right-sidebar-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 20px;
+  scrollbar-width: thin;
+}
+
+.right-sidebar-body.is-comparison-structures {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.is-comparison-panel .right-sidebar-body:not(.is-comparison-structures) {
+  padding: 0;
+}
+
+.right-sidebar-comparison-host {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.right-sidebar-pane {
+  animation: right-sidebar-pane-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes right-sidebar-pane-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Stacked 2D (top) + 3D (bottom) Structure view inside Right Sidebar. */
+.right-sidebar-structure-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.right-sidebar-structure-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.right-sidebar-structure-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--rxn-line);
+  border-radius: var(--rxn-radius-md);
+  background: var(--rxn-canvas-bg);
+}
+
+.right-sidebar-structure-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 8px 4px 10px;
+  border-bottom: 1px solid var(--rxn-line);
+  background: color-mix(in srgb, var(--rxn-surface-muted) 42%, var(--rxn-canvas-bg));
+}
+
+.right-sidebar-structure-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.right-sidebar-structure-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  overflow: hidden;
+  background: var(--rxn-canvas-bg);
+}
+
+.right-sidebar-structure-stage-2d {
+  height: 204px;
+}
+
+.right-sidebar-structure-stage-3d {
+  height: 236px;
+}
+
+.right-sidebar-structure-stage .structure-art,
+.right-sidebar-structure-stage .right-sidebar-structure-2d {
+  border: 0;
+  background: transparent;
+}
+
+.theme-dark .right-sidebar-structure-stage .right-sidebar-structure-2d img {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.right-sidebar-structure-stage .structure-orbit {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.right-sidebar-structure-stage .molecule-3dmol-canvas canvas {
+  border-radius: 0;
+}
+
+/* Right sidebar resize handle positioned in the center of the gutter between panels. */
+.inspector-resize-handle {
+  position: absolute !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  z-index: 4 !important;
+  width: var(--rxn-shell-gap, 6px) !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  cursor: col-resize !important;
+  touch-action: none !important;
+  -webkit-app-region: no-drag !important;
+}
+
+.inspector-resize-handle::after {
+  content: "" !important;
+  position: absolute !important;
+  top: var(--rxn-shell-radius, 12px) !important;
+  bottom: var(--rxn-shell-radius, 12px) !important;
+  left: 50% !important;
+  right: auto !important;
+  width: 2px !important;
+  transform: translateX(-50%) !important;
+  border-radius: var(--rxn-radius-pill, 999px) !important;
+  background: transparent !important;
+  transition: background-color var(--rxn-transition-fast) !important;
+}
+
+.inspector-resize-handle:hover::after,
+.inspector-resize-handle:focus-visible::after,
+body.is-resizing-right-sidebar .inspector-resize-handle::after {
+  background: var(--rxn-accent) !important;
+  box-shadow: none !important;
+}
+
+.inspector-resize-handle:focus-visible {
+  outline: none !important;
+}
+
+.sidebar-slot-right:not([data-open]) > .inspector-resize-handle {
+  display: none !important;
+}
+
+/* Overlay backdrops for narrow/compact drawers. */
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 37, 53, 0.16);
+  animation: ui-appear var(--rxn-transition-fast);
+}
+
+.theme-dark .sidebar-backdrop {
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.sidebar-backdrop-left {
+  z-index: calc(var(--rxn-z-rail-overlay) - 1);
+}
+
+.sidebar-backdrop-right {
+  display: none;
+  z-index: calc(var(--rxn-z-rail-overlay) - 1);
+}
+
+/* Compact desktop (<= 1180px): left sidebar becomes a rounded overlay drawer;
+ * right sidebar stays docked with a single unified width clamp across both views. */
+@media (max-width: 1180px) {
+  .app-shell {
+    --rxncanvas-right-panel-width: min(var(--rxncanvas-right-panel-raw-width, 360px), 38vw);
+  }
+
+  .sidebar-slot-left,
+  .sidebar-slot-left[data-open] {
+    z-index: var(--rxn-z-rail-overlay);
+    width: 0;
+    overflow: visible;
+    transition: none;
+  }
+
+  .sidebar-slot-left > .project-rail {
+    position: fixed !important;
+    top: var(--rxn-shell-inset, 6px) !important;
+    bottom: var(--rxn-shell-inset, 6px) !important;
+    left: var(--rxn-shell-inset, 6px) !important;
+    right: auto !important;
+    z-index: var(--rxn-z-rail-overlay);
+    width: min(var(--rxncanvas-project-rail-width, 240px), calc(100vw - 24px)) !important;
+    height: auto !important;
+    max-height: calc(100dvh - var(--rxn-shell-inset, 6px) * 2);
+    transform: translate3d(calc(-100% - 12px), 0, 0);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 210ms;
+  }
+
+  .sidebar-slot-left[data-open] > .project-rail {
+    transform: translate3d(0, 0, 0);
+    visibility: visible;
+    pointer-events: auto;
+    box-shadow: var(--rxn-shadow-panel);
+    transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+  }
+}
+
+/* Narrow windows (<= 960px, including 390px): right sidebar also becomes a unified
+ * rounded slide-over panel so header + body stay locked together and the canvas keeps full width. */
+@media (max-width: 960px) {
+  .sidebar-backdrop-right {
+    display: block;
+  }
+
+  .sidebar-slot-right,
+  .sidebar-slot-right[data-open] {
+    z-index: var(--rxn-z-rail-overlay);
+    width: 0;
+    overflow: visible;
+    transition: none;
+  }
+
+  .sidebar-slot-right > .inspector-panel {
+    position: fixed !important;
+    top: var(--rxn-shell-inset, 6px) !important;
+    right: var(--rxn-shell-inset, 6px) !important;
+    bottom: var(--rxn-shell-inset, 6px) !important;
+    left: auto !important;
+    z-index: var(--rxn-z-rail-overlay);
+    width: min(var(--rxncanvas-right-panel-raw-width, 360px), calc(100vw - 12px)) !important;
+    height: auto !important;
+    max-height: calc(100dvh - var(--rxn-shell-inset, 6px) * 2) !important;
+    transform: translate3d(calc(100% + 12px), 0, 0) !important;
+    visibility: hidden;
+    pointer-events: none !important;
+    transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 210ms !important;
+  }
+
+  .sidebar-slot-right[data-open] > .inspector-panel {
+    transform: translate3d(0, 0, 0) !important;
+    visibility: visible;
+    pointer-events: auto !important;
+    box-shadow: var(--rxn-shadow-panel) !important;
+    transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s !important;
+  }
+
+  .inspector-resize-handle {
+    display: none !important;
+  }
+}
+
 @media (max-width: 760px) {
-  .window-toolbar,
+  .workbench-shell > .window-toolbar,
   .window-toolbar-actions,
   .canvas-tab-bar {
     gap: 4px;
   }
 
+  .workbench-shell > .window-toolbar {
+    padding: 0 6px;
+  }
+
   .canvas-tab-shell {
-    flex-basis: 180px;
-    min-width: 80px;
+    min-width: 76px;
+    max-width: 164px;
   }
 }
 
-.workspace > .project-rail,
-.workspace:not(.is-left-collapsed) > .project-rail {
-  padding-top: 14px !important;
-}
-
-.workspace:not(.is-right-collapsed) > .inspector-panel {
-  top: 0 !important;
-  height: 100% !important;
-  max-height: 100% !important;
-}
-
-@media (max-width: 1180px) {
-  .app-shell.is-compact-layout .workspace > .project-rail {
-    top: var(--rxncanvas-titlebar-height) !important;
-    height: calc(100vh - var(--rxncanvas-titlebar-height)) !important;
-    max-height: calc(100vh - var(--rxncanvas-titlebar-height)) !important;
-    padding-top: 14px !important;
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-slot,
+  .sidebar-slot-left > .project-rail,
+  .sidebar-slot-right > .inspector-panel,
+  .workbench-shell > .window-toolbar,
+  .canvas-tab-shell,
+  .right-sidebar-tab-indicator,
+  .right-sidebar-pane {
+    transition: none !important;
+    animation: none !important;
   }
-}
-
-@media (581px <= width <= 960px) {
-  .app-shell.is-compact-layout .workspace:not(.is-right-collapsed) > .inspector-panel {
-    top: var(--rxncanvas-titlebar-height) !important;
-    height: calc(100vh - var(--rxncanvas-titlebar-height)) !important;
-    max-height: calc(100vh - var(--rxncanvas-titlebar-height)) !important;
-  }
-}
-
-@media (max-width: 580px) {
-  .app-shell.is-compact-layout .workspace:not(.is-right-collapsed) {
-    grid-template-rows: minmax(0, 1fr) min(38%, 320px) !important;
-  }
-
-  .app-shell.is-compact-layout .workspace:not(.is-right-collapsed) > .inspector-panel {
-    grid-area: 2 / 2;
-    position: relative !important;
-    inset: auto !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    height: 100% !important;
-    max-height: 100% !important;
-    border: 0 !important;
-    border-top: 1px solid var(--rxn-line-strong) !important;
-    background: var(--rxn-surface-solid) !important;
-    box-shadow: none !important;
-  }
-
-  .inspector-resize-handle { display: none; }
 }

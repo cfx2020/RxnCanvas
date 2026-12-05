@@ -8,7 +8,7 @@ import path from "node:path"
 import { afterAll, beforeAll, expect, it, vi } from "vitest"
 import { buildProjectPackage, parseProjectPackage } from "../domain/projectPackages"
 import { openBrowserProjectArchive } from "./browserProjectDocuments"
-import { createStoredProject, saveStoredProject, stageStoredSource, loadSourceDetails, forgetStorageSession } from "./projectStorage"
+import { createStoredProject, saveStoredProject, stageStoredSource, loadSourceDetails, loadProjectImage, forgetStorageSession } from "./projectStorage"
 import { downloadData } from "./browserDownloads"
 import type { ProjectPackageSerializationInput } from "./projectPackageWorkflow"
 
@@ -104,4 +104,77 @@ it("rejects unsupported files and cross-origin requests", async () => {
     method: "POST", headers: { "content-type": "application/json", "x-rxncanvas-request": "1", origin: "https://elsewhere.invalid" }, body: "{}",
   })
   expect(response.status).toBe(403)
+})
+
+it("roundtrips path comparison text and deduplicated images through browser SQLite without duplicating dataUrl or leaking across surfaces", async () => {
+  const state = input("comparison-study")
+  state.canvases.push({
+    id: "canvas-2", label: "Second", nodes: [], edges: [], barriers: [],
+    annotations: [], comparisonAnnotations: [],
+    viewport: { x: 0, y: 0, zoom: 1 }, selectedNodeIds: [], selectedEdgeIds: [], selectedBarrierIds: [],
+  })
+  await createStoredProject(state)
+  const sharedDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+  state.canvases[0].annotations = [
+    { id: "canvas-note", type: "text", text: "Graph note", position: { x: 25, y: 35 } },
+    { id: "canvas-img", type: "image", dataUrl: sharedDataUrl, position: { x: 40, y: 50 }, width: 100, height: 80, name: "shared.png" },
+  ]
+  state.canvases[0].comparisonAnnotations = [
+    { id: "cmp-note", type: "text", text: "Comparison barrier note", position: { x: 180, y: 210 } },
+    { id: "cmp-img", type: "image", dataUrl: sharedDataUrl, position: { x: 260, y: 140 }, width: 120, height: 90, name: "shared.png" },
+  ]
+  state.canvases[1].comparisonAnnotations = [
+    { id: "cmp-c2-note", type: "text", text: "Canvas 2 comparison note", position: { x: 75, y: 95 } },
+  ]
+
+  const saved = await saveStoredProject(state, "ComparisonStudy.rxncanvas", false)
+  expect(saved.canceled).toBe(false)
+  // Saved JSON summary must reference imageFile and not duplicate base64 dataUrl.
+  expect(saved.content).not.toContain("iVBORw0KGgo")
+
+  const downloaded = vi.mocked(downloadData).mock.calls.at(-1)![1] as Uint8Array
+  const reopenedContent = await openBrowserProjectArchive(new NodeFile([new Uint8Array(downloaded).buffer], "ComparisonStudy.rxncanvas") as unknown as File)
+  const reopened = parseProjectPackage(reopenedContent)!
+  ids.add(reopened.project.id)
+
+  const c1 = reopened.canvases![0]
+  const c2 = reopened.canvases![1]
+  expect(c1.annotations).toHaveLength(2)
+  expect(c1.comparisonAnnotations).toHaveLength(2)
+  expect(c2.annotations).toEqual([])
+  expect(c2.comparisonAnnotations).toEqual([
+    { id: "cmp-c2-note", type: "text", text: "Canvas 2 comparison note", position: { x: 75, y: 95 }, width: undefined },
+  ])
+  expect(c1.comparisonAnnotations![0]).toMatchObject({ id: "cmp-note", type: "text", text: "Comparison barrier note", position: { x: 180, y: 210 } })
+
+  const canvasImg = c1.annotations![1]
+  const cmpImg = c1.comparisonAnnotations![1]
+  expect(canvasImg.type === "image" && cmpImg.type === "image").toBe(true)
+  if (canvasImg.type === "image" && cmpImg.type === "image") {
+    expect(cmpImg.imageFile).toBe(canvasImg.imageFile)
+    expect(cmpImg.dataUrl).toBe("")
+    expect(cmpImg.position).toEqual({ x: 260, y: 140 })
+    const hydrated = await loadProjectImage(reopened.project.id, cmpImg.imageFile!, cmpImg.imageMediaType!)
+    expect(hydrated).toBe(sharedDataUrl)
+  }
+
+  // Delete image from comparison only, re-save, reopen -> canvas image must remain readable!
+  const nextInput: ProjectPackageSerializationInput = {
+    ...reopened,
+    canvases: reopened.canvases!.map((canvas, idx) => idx === 0
+      ? { ...canvas, comparisonAnnotations: canvas.comparisonAnnotations!.filter(a => a.id !== "cmp-img") }
+      : canvas),
+    activeCanvasId: reopened.activeCanvasId!,
+  }
+  await saveStoredProject(nextInput, "ComparisonStudyAfterDelete.rxncanvas", false)
+  const downloadedAfterDelete = vi.mocked(downloadData).mock.calls.at(-1)![1] as Uint8Array
+  const reopenedAfterDelete = parseProjectPackage(
+    await openBrowserProjectArchive(new NodeFile([new Uint8Array(downloadedAfterDelete).buffer], "ComparisonStudyAfterDelete.rxncanvas") as unknown as File),
+  )!
+  ids.add(reopenedAfterDelete.project.id)
+  const remainingCanvasImg = reopenedAfterDelete.canvases![0].annotations!.find(a => a.id === "canvas-img")
+  expect(remainingCanvasImg?.type).toBe("image")
+  if (remainingCanvasImg?.type === "image") {
+    expect(await loadProjectImage(reopenedAfterDelete.project.id, remainingCanvasImg.imageFile!, remainingCanvasImg.imageMediaType!)).toBe(sharedDataUrl)
+  }
 })

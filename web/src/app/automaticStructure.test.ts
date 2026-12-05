@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("./browserEngine", () => ({ perceiveBrowserStructure: mocks.perceive }))
-vi.mock("ketcher-standalone/dist/jsNoRender", () => ({
+vi.mock("ketcher-standalone/dist/binaryWasmNoRender", () => ({
   StandaloneStructServiceProvider: class {
     createStructService() {
       return { layout: mocks.layout, convert: mocks.convert, destroy: mocks.destroy }

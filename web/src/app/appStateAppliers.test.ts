@@ -5,7 +5,7 @@ import {
   applyImportedWorkspaceSnapshotState,
   applyProjectTransitionState,
 } from "./appStateAppliers"
-import { defaultEnergyDisplayOptions } from "./energyDisplay"
+import { defaultProjectEnergySettings } from "./energyDisplay"
 
 function setterBag() {
   return {
@@ -24,8 +24,7 @@ function setterBag() {
     setSelectedFileId: vi.fn(),
     setSelectedFileIds: vi.fn(),
     setLastSelectedFileId: vi.fn(),
-    setEnergyDisplayOptions: vi.fn(),
-    setViewMode: vi.fn(),
+    setEnergySettings: vi.fn(),
     setInspectorMode: vi.fn(),
     setKeyboardEdgeSourceId: vi.fn(),
     setConnectionDraft: vi.fn(),
@@ -72,7 +71,7 @@ const workspace = (() => {
     selectedFileId: "file-1",
     selectedFileIds: ["file-1"],
     lastSelectedFileId: "file-1",
-    energyDisplayOptions: defaultEnergyDisplayOptions,
+    energySettings: defaultProjectEnergySettings,
     viewMode: "canvas" as const,
     inspectorMode: "inspector" as const,
   }

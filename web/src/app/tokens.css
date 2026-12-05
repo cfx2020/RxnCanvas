@@ -29,10 +29,23 @@
   --rxn-font-mono: "SF Mono", "Cascadia Mono", "Roboto Mono", ui-monospace, monospace;
   --font-mono: var(--rxn-font-mono);
   --rxn-bg: #edf3f6;
+  --rxn-shell-bg: #dfe7ec;
+  --rxn-canvas-bg: #ffffff;
   --rxn-surface: rgba(249, 252, 253, 0.88);
-  --rxn-surface-solid: #f8fbfc;
+  --rxn-surface-solid: #f2f6f8;
   --rxn-surface-raised: #ffffff;
-  --rxn-surface-muted: #e6eef1;
+  --rxn-surface-muted: #e5edf1;
+  --rxn-panel-border: rgba(102, 130, 148, 0.22);
+  --rxn-canvas-border: rgba(102, 130, 148, 0.28);
+  --rxn-canvas-shadow: 0 1px 3px rgba(16, 37, 53, 0.06);
+  --rxn-tab-track: rgba(120, 146, 164, 0.14);
+  --rxn-tab-active-bg: #ffffff;
+  --rxn-tab-active-border: rgba(102, 130, 148, 0.28);
+  --rxn-tab-active-shadow: 0 1px 2px rgba(16, 37, 53, 0.09);
+  --rxn-canvas-tab-hover-bg: rgba(25, 48, 64, 0.055);
+  --rxn-shell-inset: 6px;
+  --rxn-shell-gap: 6px;
+  --rxn-shell-radius: 12px;
   --rxn-ink: #193040;
   --rxn-ink-strong: #102535;
   --rxn-ink-muted: #586c7b;
@@ -51,12 +64,12 @@
   --rxn-shadow-sm: 0 4px 14px rgba(34, 64, 79, 0.08);
   --rxn-shadow-panel: 0 18px 46px rgba(34, 64, 79, 0.12);
   --rxn-shadow-float: 0 22px 58px rgba(34, 64, 79, 0.18);
-  --rxn-shadow-pressed: inset 0 0 0 1px rgba(22, 126, 104, 0.12), 0 7px 18px rgba(22, 126, 104, 0.16);
+  --rxn-shadow-pressed: inset 0 0 0 1px rgba(22, 126, 104, 0.24);
   --rxn-radius-sm: 8px;
   --rxn-radius-md: 12px;
   --rxn-radius-lg: 16px;
-  --rxn-radius-tool: 14px;
-  --rxn-radius-toolbar: 22px;
+  --rxn-radius-tool: 10px;
+  --rxn-radius-toolbar: 14px;
   --rxn-radius-pill: 999px;
   --rxn-tracking-label: 0.1em;
   --rxn-control-height: 34px;
@@ -73,10 +86,20 @@
 
 .theme-dark {
   --rxn-bg: #0d1821;
+  --rxn-shell-bg: #081016;
+  --rxn-canvas-bg: #15232e;
   --rxn-surface: rgba(17, 29, 40, 0.84);
-  --rxn-surface-solid: #101f2a;
-  --rxn-surface-raised: #192b38;
-  --rxn-surface-muted: #1c2e3b;
+  --rxn-surface-solid: #0f1b24;
+  --rxn-surface-raised: #1c2e3c;
+  --rxn-surface-muted: #172733;
+  --rxn-panel-border: rgba(145, 180, 199, 0.14);
+  --rxn-canvas-border: rgba(145, 180, 199, 0.22);
+  --rxn-canvas-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --rxn-tab-track: rgba(255, 255, 255, 0.05);
+  --rxn-tab-active-bg: #1f3342;
+  --rxn-tab-active-border: rgba(154, 194, 214, 0.24);
+  --rxn-tab-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.36);
+  --rxn-canvas-tab-hover-bg: rgba(220, 234, 244, 0.065);
   --rxn-ink: #dceaf4;
   --rxn-ink-strong: #f1f7fb;
   --rxn-ink-muted: #93a9ba;
@@ -95,5 +118,5 @@
   --rxn-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.16);
   --rxn-shadow-panel: 0 18px 46px rgba(0, 0, 0, 0.24);
   --rxn-shadow-float: 0 22px 58px rgba(0, 0, 0, 0.34);
-  --rxn-shadow-pressed: inset 0 0 0 1px rgba(98, 212, 179, 0.16), 0 7px 18px rgba(0, 0, 0, 0.2);
+  --rxn-shadow-pressed: inset 0 0 0 1px rgba(98, 212, 179, 0.28);
 }

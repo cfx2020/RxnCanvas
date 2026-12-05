@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react"
-import type { CanvasAnnotation, CanvasViewport, FlowBarrier, FlowEdge, FlowNode, ProjectSummary, SourceFile } from "../domain/projectPackages"
+import type { CanvasAnnotation, CanvasViewport, FlowBarrier, FlowEdge, FlowNode, ProjectEnergySettings, ProjectSummary, SourceFile } from "../domain/projectPackages"
 import { restoreCanvasEditInteractionTransition, type CanvasDragState, type CanvasSelectionIds } from "./canvasEditState"
 import type { BarrierDraft, ConnectionDraft } from "./CanvasWorkspace"
 import type { CandidateReviewState } from "./importRegistration"
@@ -11,9 +11,7 @@ import {
   type ProjectWorkspaceApplyTransition,
   type ProjectWorkspaceSnapshot,
   type WorkbenchInspectorMode,
-  type WorkbenchViewMode,
 } from "./projectWorkspace"
-import type { EnergyDisplayOptions } from "./energyDisplay"
 import type { ProjectValidationPayload } from "./projectPackageWorkflow"
 
 export type Setter<T> = Dispatch<SetStateAction<T>>
@@ -38,12 +36,12 @@ export type ProjectWorkspaceStateSetters = CanvasSelectionSetters & {
   setEdges: Setter<FlowEdge[]>
   setBarriers: Setter<FlowBarrier[]>
   setAnnotations?: Setter<CanvasAnnotation[]>
+  setComparisonAnnotations?: Setter<CanvasAnnotation[]>
   setViewport: Setter<CanvasViewport>
   setSelectedFileId: Setter<string | null>
   setSelectedFileIds: Setter<string[]>
   setLastSelectedFileId: Setter<string | null>
-  setEnergyDisplayOptions: Setter<EnergyDisplayOptions>
-  setViewMode: Setter<WorkbenchViewMode>
+  setEnergySettings: Setter<ProjectEnergySettings>
   setInspectorMode: Setter<WorkbenchInspectorMode>
   setKeyboardEdgeSourceId: Setter<string | null>
   setConnectionDraft: Setter<ConnectionDraft | null>
@@ -113,6 +111,7 @@ export function applyProjectWorkspaceApplyTransitionState(
   setters.setEdges(activeCanvas.edges)
   setters.setBarriers(activeCanvas.barriers)
   setters.setAnnotations?.(activeCanvas.annotations ?? [])
+  setters.setComparisonAnnotations?.(activeCanvas.comparisonAnnotations ?? [])
   setters.setViewport(activeCanvas.viewport)
   applyCanvasSelectionState(setters, {
     nodeIds: activeCanvas.selectedNodeIds,
@@ -122,8 +121,7 @@ export function applyProjectWorkspaceApplyTransitionState(
   setters.setSelectedFileId(workspace.selectedFileId)
   setters.setSelectedFileIds(workspace.selectedFileIds)
   setters.setLastSelectedFileId(workspace.lastSelectedFileId)
-  setters.setEnergyDisplayOptions(workspace.energyDisplayOptions)
-  setters.setViewMode(workspace.viewMode)
+  setters.setEnergySettings(workspace.energySettings)
   setters.setInspectorMode(workspace.inspectorMode)
   setters.setKeyboardEdgeSourceId(transition.keyboardEdgeSourceId)
   setters.setConnectionDraft(transition.connectionDraft)

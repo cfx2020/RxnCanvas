@@ -10,9 +10,12 @@ import { PositionedMenu, PositionedMenuItem } from "@/components/ui/dropdown-men
 import { ProjectWelcome } from "./ProjectWelcome"
 import { ProjectValidationNotice } from "./ProjectValidationNotice"
 import { CanvasTabBar } from "./CanvasTabBar"
+import { useCanvasViews } from "./useCanvasViews"
 import { useCanvasPreview } from "./useCanvasPreview"
 import {
   useCallback,
+  lazy,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -24,7 +27,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react"
-import { Moon, PanelLeft, PanelRight, Sun, X } from "lucide-react"
+import { PanelLeft, PanelRight, X } from "lucide-react"
 import {
   defaultReportExportOptions,
   type ReportExportFormat,
@@ -77,7 +80,7 @@ import {
   type CanvasClipboardPayload,
 } from "./canvasClipboardState"
 import {
-  defaultEnergyDisplayOptions,
+  defaultProjectEnergySettings,
   energyTableNodeSelectionTransition,
   energyTableRows,
   nodeCoefficient,
@@ -106,11 +109,11 @@ import {
 import {
   canvasEditSnapshot,
   activeCanvasSnapshot,
+  cloneCanvasAnnotations,
   emptyProjectWorkspace,
   projectWorkspaceSnapshot,
   type CanvasEditSnapshot,
   type ProjectWorkspaceSnapshot,
-  type WorkbenchViewMode,
 } from "./projectWorkspace"
 import {
   canvasTabSnapshotFromState,
@@ -141,6 +144,8 @@ import {
   StructurePreviewDialog,
   sourceCoordinatePreview,
   sourceFileForNode,
+  type CanvasRightTab,
+  type ComparisonRightTab,
   type InspectorMode,
 } from "./InspectorPanels"
 import { type DesktopEngineStatus } from "./desktopRuntime"
@@ -156,13 +161,29 @@ import { SettingsPanel } from "./SettingsPanel"
 import {
   defaultDesktopPreferences,
   effectiveThemeFromAppearance,
-  isEnergyOutputUnitPreference,
   normalizeDesktopPreferences,
   type AppearancePreference,
   type DesktopPreferences,
   type SourceOpenerProfile,
   type SourceOpenerApps,
 } from "./desktopPreferences"
+import {
+  clipboardMayContainImage,
+  createCanvasAnnotationId,
+  imageAnnotationFromFile,
+  imageFilesFromClipboardData,
+  imageFilesFromSystemClipboard,
+  isCanvasImageFile,
+  isEditablePasteTarget,
+} from "./canvasAnnotations"
+import {
+  insertAnnotationsIntoCanvases,
+  withAppendedAnnotations,
+  type AnnotationInsertTarget,
+  type AnnotationLayer,
+} from "./annotationInsertTargets"
+import { appendCanvasEditHistory } from "./canvasEditHistory"
+import type { ComparisonToolbarActions, ComparisonToolbarState } from "./pathComparison/PathComparison"
 import { WorkbenchToolbar } from "./WorkbenchToolbar"
 import { CommandPalette, type WorkbenchCommand } from "./CommandPalette"
 import { loadWorkbenchLayoutPreference, saveWorkbenchLayoutPreference } from "./workbenchLayoutPreferences"
@@ -261,13 +282,15 @@ function fitViewportToNodes(nodes: FlowNode[], canvas: HTMLDivElement | null): C
 
 const energyUnitStorageKey = "rxncanvas-energy-output-unit"
 const abbreviateGroupsStorageKey = "rxncanvas-abbreviate-groups"
+const energyDecimalPlacesStorageKey = "rxncanvas-energy-decimal-places"
 const projectRailWidthStorageKey = "rxncanvas-project-rail-width"
-const inspectorWidthStorageKey = "rxncanvas-inspector-width"
-const projectRailMinWidth = 212
+const rightSidebarWidthStorageKey = "rxncanvas-right-sidebar-width"
+const projectRailMinWidth = 196
+const projectRailDefaultWidth = 228
 const projectRailMaxWidth = 360
-const inspectorMinWidth = 248
-const inspectorMaxWidth = 520
-const inspectorDefaultWidth = 280
+const rightSidebarMinWidth = 280
+const rightSidebarDefaultWidth = 360
+const rightSidebarMaxWidth = 600
 
 type ProjectRestoreRuntimeState = {
   projects: ProjectSummary[]
@@ -300,55 +323,56 @@ const desktopImportRejectedWarningCodes = new Set([
   "import_preview_failed",
 ])
 const maxBrowserProjectPackageBytes = 512 * 1024 * 1024
-const maxCanvasImageFileBytes = 10 * 1024 * 1024
+
+type WorkspaceMaximizeRestore = {
+  leftSidebarOpen: boolean
+  compactLeftRailOpen: boolean
+  rightSidebarOpen: boolean
+  structuresOpen: boolean
+}
+
+function sameToolbarPlacement(a: ToolbarPlacement, b: ToolbarPlacement): boolean {
+  if (a.mode !== b.mode) return false
+  if (a.mode === "floating" && b.mode === "floating") return a.x === b.x && a.y === b.y
+  return a.y === b.y
+}
 
 function initialDesktopPreferences(): DesktopPreferences {
   if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
     return defaultDesktopPreferences
   }
-  const legacyTheme = window.localStorage.getItem("rxncanvas-theme")
-  const storedUnit = window.localStorage.getItem(energyUnitStorageKey)
+  const storedDecimals = window.localStorage.getItem(energyDecimalPlacesStorageKey)
   return normalizeDesktopPreferences({
     ...defaultDesktopPreferences,
-    appearance: legacyTheme === "dark" || legacyTheme === "light" ? legacyTheme : "system",
-    energyOutputUnit: isEnergyOutputUnitPreference(storedUnit) ? storedUnit : "kcal/mol",
+    appearance: window.localStorage.getItem("rxncanvas-appearance"),
+    energyOutputUnit: window.localStorage.getItem(energyUnitStorageKey),
+    energyDecimalPlaces: storedDecimals?.trim() ? Number(storedDecimals) : null,
     abbreviateGroups: window.localStorage.getItem(abbreviateGroupsStorageKey) !== "false",
   })
 }
 
-function isEnergyOutputUnit(value: string | null): value is EnergyDisplayOptions["outputUnit"] {
-  return value === "hartree" || value === "kcal/mol" || value === "kj/mol"
-}
-
-function initialEnergyDisplayOptions(): EnergyDisplayOptions {
-  if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
-    return { ...defaultEnergyDisplayOptions }
-  }
-  const storedUnit = window.localStorage.getItem(energyUnitStorageKey)
-  return {
-    ...defaultEnergyDisplayOptions,
-    outputUnit: isEnergyOutputUnit(storedUnit) ? storedUnit : "kcal/mol",
-  }
-}
-
 function initialProjectRailWidth(): number {
   if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
-    return projectRailMinWidth
+    return projectRailDefaultWidth
   }
-  const storedWidth = Number(window.localStorage.getItem(projectRailWidthStorageKey))
+  const stored = window.localStorage.getItem(projectRailWidthStorageKey)
+  if (stored === null) return projectRailDefaultWidth
+  const storedWidth = Number(stored)
   return Number.isFinite(storedWidth)
     ? clamp(storedWidth, projectRailMinWidth, projectRailMaxWidth)
-    : projectRailMinWidth
+    : projectRailDefaultWidth
 }
 
-function initialInspectorWidth(): number {
+function initialRightSidebarWidth(): number {
   if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
-    return inspectorDefaultWidth
+    return rightSidebarDefaultWidth
   }
-  const storedWidth = Number(window.localStorage.getItem(inspectorWidthStorageKey) ?? inspectorDefaultWidth)
+  const stored = window.localStorage.getItem(rightSidebarWidthStorageKey)
+  if (stored === null) return rightSidebarDefaultWidth
+  const storedWidth = Number(stored)
   return Number.isFinite(storedWidth)
-    ? clamp(storedWidth, inspectorMinWidth, inspectorMaxWidth)
-    : inspectorDefaultWidth
+    ? clamp(storedWidth, rightSidebarMinWidth, rightSidebarMaxWidth)
+    : rightSidebarDefaultWidth
 }
 
 function initialToolbarPlacement(): ToolbarPlacement {
@@ -374,6 +398,8 @@ function initialToolbarPlacement(): ToolbarPlacement {
   }
   return { mode: "floating", x: 0, y: 10 }
 }
+
+const PathComparison = lazy(() => import("./pathComparison/PathComparison"))
 
 export function App() {
   const canvasRef = useRef<HTMLDivElement | null>(null)
@@ -403,12 +429,17 @@ export function App() {
   const canvasClipboardPasteIndexRef = useRef(0)
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [projectWorkspaces, setProjectWorkspaces] = useState<Record<string, ProjectWorkspaceSnapshot>>({})
+  const projectWorkspacesRef = useRef<Record<string, ProjectWorkspaceSnapshot>>({})
+  useLayoutEffect(() => { projectWorkspacesRef.current = projectWorkspaces }, [projectWorkspaces])
   const [activeProjectId, setActiveProjectId] = useState("")
   const [files, setFiles] = useState<SourceFile[]>([])
   const [nodes, setNodes] = useState<FlowNode[]>([])
   const [edges, setEdges] = useState<FlowEdge[]>([])
   const [barriers, setBarriers] = useState<FlowBarrier[]>([])
   const [annotations, setAnnotations] = useState<CanvasAnnotation[]>([])
+  const [comparisonAnnotations, setComparisonAnnotations] = useState<CanvasAnnotation[]>([])
+  const comparisonAnnotationsRef = useRef<CanvasAnnotation[]>([])
+  useLayoutEffect(() => { comparisonAnnotationsRef.current = comparisonAnnotations }, [comparisonAnnotations])
   const [viewport, setViewport] = useState<CanvasViewport>(() => defaultCanvasViewport(null))
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([])
@@ -420,13 +451,12 @@ export function App() {
   const [connectionDraft, setConnectionDraft] = useState<ConnectionDraft | null>(null)
   const [barrierDraft, setBarrierDraft] = useState<BarrierDraft | null>(null)
   const [tool, setTool] = useState<CanvasTool>("pan")
-  const [viewMode, setViewMode] = useState<WorkbenchViewMode>("canvas")
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>("inspector")
   const initialLayoutPreference = useMemo(() => loadWorkbenchLayoutPreference(), [])
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(initialLayoutPreference.leftSidebarOpen)
   const [projectRailWidth, setProjectRailWidth] = useState(() => initialProjectRailWidth())
   const [rightSidebarOpen, setRightSidebarOpen] = useState(initialLayoutPreference.rightSidebarOpen)
-  const [inspectorWidth, setInspectorWidth] = useState(() => initialInspectorWidth())
+  const [rightSidebarWidth, setRightSidebarWidth] = useState(() => initialRightSidebarWidth())
   const [isCompactLayout, setIsCompactLayout] = useState(() => (
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(max-width: 1180px)").matches
@@ -435,13 +465,16 @@ export function App() {
   const [compactLeftRailOpen, setCompactLeftRailOpen] = useState(false)
   const [canvasTabs, setCanvasTabs] = useState<CanvasTabState[]>([])
   const [activeCanvasTabId, setActiveCanvasTabId] = useState("canvas-1")
+  const canvasTabsRef = useRef<CanvasTabState[]>([])
+  useLayoutEffect(() => { canvasTabsRef.current = canvasTabs }, [canvasTabs])
+  const { key: canvasViewKey, viewMode, setViewMode, comparison, comparisonFor, structuresOpen, setStructuresOpen, forgetViews } = useCanvasViews(activeProjectId, activeCanvasTabId)
   const [keyboardEdgeSourceId, setKeyboardEdgeSourceId] = useState<string | null>(null)
   const [exportBusy, setExportBusy] = useState(false)
   const [exportStatus, setExportStatus] = useState("")
   const exportFailure = useMemo<ProjectValidationPayload | null>(() => exportStatus.startsWith("Export failed:")
     ? { title: "Could not export report", valid: false, summary: {}, issues: [{ severity: "error", code: "export_failed", message: exportStatus }] }
     : null, [exportStatus])
-  const [energyDisplayOptions, setEnergyDisplayOptions] = useState<EnergyDisplayOptions>(() => initialEnergyDisplayOptions())
+  const [energySettings, setEnergySettings] = useState(defaultProjectEnergySettings)
   const [engineStatus, setEngineStatus] = useState<DesktopEngineStatus | null>(null)
   const [engineStartupAttempt, setEngineStartupAttempt] = useState(0)
   const [projectValidation, setProjectValidation] = useState<ProjectValidationPayload | null>(null)
@@ -454,6 +487,11 @@ export function App() {
   const [historyPast, setHistoryPast] = useState<CanvasEditSnapshot[]>([])
   const [historyFuture, setHistoryFuture] = useState<CanvasEditSnapshot[]>([])
   const [desktopPreferences, setDesktopPreferences] = useState<DesktopPreferences>(() => initialDesktopPreferences())
+  const energyDisplayOptions = useMemo<EnergyDisplayOptions>(() => ({
+    ...energySettings,
+    outputUnit: desktopPreferences.energyOutputUnit,
+    decimalPlaces: desktopPreferences.energyDecimalPlaces ?? undefined,
+  }), [energySettings, desktopPreferences.energyOutputUnit, desktopPreferences.energyDecimalPlaces])
   const [systemPrefersDark, setSystemPrefersDark] = useState(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false
     return window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -466,6 +504,24 @@ export function App() {
   const [editingAnnotationId, setEditingAnnotationId] = useState<string | null>(null)
   const [toolbarPlacement, setToolbarPlacement] = useState<ToolbarPlacement>(() => initialToolbarPlacement())
   const [toolbarMetrics, setToolbarMetrics] = useState<ToolbarMetrics | null>(null)
+  const [toolbarExtraHost, setToolbarExtraHost] = useState<HTMLSpanElement | null>(null)
+  const comparisonActionsRef = useRef<ComparisonToolbarActions | null>(null)
+  const [comparisonToolbarState, setComparisonToolbarState] = useState<ComparisonToolbarState>({
+    canUndo: false,
+    canRedo: false,
+    editable: false,
+  })
+  const [maximizeRestore, setMaximizeRestore] = useState<WorkspaceMaximizeRestore | null>(null)
+  const [canvasRightTab, setCanvasRightTab] = useState<CanvasRightTab>("node")
+  const [comparisonRightTab, setComparisonRightTab] = useState<ComparisonRightTab>("structure")
+  const autoSourceTabRef = useRef(false)
+  const handleCanvasRightTabChange = useCallback((tab: CanvasRightTab) => {
+    autoSourceTabRef.current = false
+    setCanvasRightTab(tab)
+  }, [])
+  const [comparisonControlsHost, setComparisonControlsHost] = useState<HTMLDivElement | null>(null)
+  const [comparisonSidebarHost, setComparisonSidebarHost] = useState<HTMLDivElement | null>(null)
+  const [comparisonHasRoute, setComparisonHasRoute] = useState(true)
   const [startupRestorePending, setStartupRestorePending] = useState(() => Boolean(window.rxncanvasDesktop?.getStartupProjectContent))
 
   useEffect(() => {
@@ -512,6 +568,23 @@ export function App() {
     return () => { canceled = true }
   }, [activeProjectId, activeCanvasTabId, annotations])
 
+  useEffect(() => {
+    if (!activeProjectId) return
+    let canceled = false
+    const missing = comparisonAnnotations.filter((item): item is Extract<CanvasAnnotation, { type: "image" }> => item.type === "image" && Boolean(item.imageFile) && !item.dataUrl)
+    if (missing.length) void Promise.all(missing.map(async item => ({ ...item, dataUrl: await loadProjectImage(activeProjectId, item.imageFile!, item.imageMediaType!) }))).then(loaded => {
+      if (canceled) return
+      const replacements = new Map(loaded.map(item => [item.id, item]))
+      setComparisonAnnotations(current => current.map(item => {
+        const replacement = replacements.get(item.id)
+        return item.type === "image" && replacement && replacement.imageFile === item.imageFile ? { ...item, dataUrl: replacement.dataUrl } : item
+      }))
+    }).catch(error => {
+      if (!canceled) setProjectValidation({ valid: false, summary: {}, issues: [{ severity: "error", code: "image_load_failed", message: error.message }] })
+    })
+    return () => { canceled = true }
+  }, [activeProjectId, activeCanvasTabId, comparisonAnnotations])
+
   const beginAutosaveImportGate = useCallback((projectId: string) => {
     autosaveImportDepthRef.current.set(
       projectId,
@@ -537,6 +610,14 @@ export function App() {
   useEffect(() => {
     saveWorkbenchLayoutPreference({ schemaVersion: 1, leftSidebarOpen, rightSidebarOpen })
   }, [leftSidebarOpen, rightSidebarOpen])
+
+  useEffect(() => {
+    if (viewMode !== "comparison") {
+      setComparisonHasRoute(true)
+      return
+    }
+    setComparisonHasRoute(nodes.length > 0)
+  }, [canvasViewKey, nodes.length, viewMode])
 
   const rememberProjectDirectory = useCallback((projectId: string, projectDirectory?: string | null) => {
     if (!projectId) return
@@ -564,6 +645,7 @@ export function App() {
     setEdges,
     setBarriers,
     setAnnotations,
+    setComparisonAnnotations,
     setViewport,
     setSelectedNodeIds,
     setSelectedEdgeIds,
@@ -571,8 +653,7 @@ export function App() {
     setSelectedFileId,
     setSelectedFileIds,
     setLastSelectedFileId,
-    setEnergyDisplayOptions,
-    setViewMode,
+    setEnergySettings,
     setInspectorMode,
     setKeyboardEdgeSourceId,
     setConnectionDraft,
@@ -592,20 +673,46 @@ export function App() {
   const selectedNodeId = lastSelectedId(selectedNodeIds)
   const selectedNode = selectedNodeId ? nodes.find((node) => node.id === selectedNodeId) ?? null : null
   const selectedFile = selectedFileId ? files.find((file) => file.id === selectedFileId) ?? null : null
+  const selectionContextKey = `${selectedNode?.id ?? ""}|${selectedFile?.id ?? ""}`
+  const lastSelectionContextRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (lastSelectionContextRef.current === selectionContextKey) return
+    lastSelectionContextRef.current = selectionContextKey
+    if (!selectedNode && selectedFile) {
+      autoSourceTabRef.current = true
+      setCanvasRightTab("source")
+      return
+    }
+    if (selectedNode && autoSourceTabRef.current) {
+      autoSourceTabRef.current = false
+      setCanvasRightTab("node")
+    }
+  }, [selectedFile, selectedNode, selectionContextKey])
   const structurePreviewNode = structurePreviewNodeId ? nodes.find((node) => node.id === structurePreviewNodeId) ?? null : null
   const structureEditorNode = structureEditorNodeId ? nodes.find((node) => node.id === structureEditorNodeId) ?? null : null
-  const tableDrawerOpen = viewMode === "table"
+  const activeCanvasTab = canvasTabs.find(tab => tab.id === activeCanvasTabId)
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? projects[0]
+  const comparing = viewMode === "comparison"
+  const leftSidebarVisible = isCompactLayout ? compactLeftRailOpen : leftSidebarOpen
+  const rightPanelVisible = comparing ? (structuresOpen && comparisonHasRoute) : rightSidebarOpen
+  const rightPanelOpen = Boolean(activeProject) && rightPanelVisible
+  const anySidebarOpen = leftSidebarVisible || rightPanelVisible
+  const workspaceMaximized = Boolean(maximizeRestore) && !anySidebarOpen
+  const canToggleWorkspaceMaximize = anySidebarOpen || Boolean(maximizeRestore)
+  const rightPanelAction = `${rightPanelVisible ? "Collapse" : "Expand"} ${comparing ? "structures" : "node sidebar"}`
+  const tableDrawerOpen = viewMode === "table"
+  const canvasEditing = viewMode === "canvas"
   const currentCanvasSnapshot = useMemo(() => canvasTabSnapshotFromState({
     nodes,
     edges,
     barriers,
     annotations,
+    comparisonAnnotations,
     viewport,
     selectedNodeIds,
     selectedEdgeIds,
     selectedBarrierIds,
-  }), [annotations, barriers, edges, nodes, selectedBarrierIds, selectedEdgeIds, selectedNodeIds, viewport])
+  }), [annotations, barriers, comparisonAnnotations, edges, nodes, selectedBarrierIds, selectedEdgeIds, selectedNodeIds, viewport])
   const projectCanvases = useMemo(() => projectCanvasesFromCanvasTabs({
     tabs: canvasTabs,
     activeTabId: activeCanvasTabId,
@@ -616,15 +723,15 @@ export function App() {
     edgeIds: projectCanvases.flatMap((canvas) => canvas.edges.map((edge) => edge.id)),
     barrierIds: projectCanvases.flatMap((canvas) => canvas.barriers.map((barrier) => barrier.id)),
   }), [projectCanvases])
-  const openCanvasTabs = useMemo(() => canvasTabs.filter((tab) => !tab.closed), [canvasTabs])
+  const openCanvasTabs = useMemo(() => canvasTabs.filter(tab => !tab.closed), [canvasTabs])
   const autosaveInput = useMemo<ProjectSaveInput | null>(() => activeProject ? ({
     project: activeProject,
     files,
     canvases: projectCanvases,
     activeCanvasId: activeCanvasTabId,
-    energySettings: { baselineNodeId: energyDisplayOptions.baselineNodeId, energySource: energyDisplayOptions.energySource },
+    energySettings,
     lifecycleGeneration: projectLifecycleGenerationRef.current.get(activeProject.id) ?? 0,
-  }) : null, [activeCanvasTabId, activeProject, files, projectCanvases, energyDisplayOptions.baselineNodeId, energyDisplayOptions.energySource])
+  }) : null, [activeCanvasTabId, activeProject, files, projectCanvases, energySettings])
   const documentInputs = useMemo(() => projects.flatMap((project) => {
     if (project.id === activeProjectId) return autosaveInput ? [autosaveInput] : []
     const snapshot = projectWorkspaces[project.id]
@@ -656,15 +763,17 @@ export function App() {
   const appModalOpen = candidateReviewBlocked || Boolean(candidateReview)
   const nodeMap = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
   const activeProjectLabel = activeProject?.label ?? "Untitled Study"
-  const activeCanvasLabel = canvasTabs.find((tab) => tab.id === activeCanvasTabId)?.label ?? activeProjectLabel
+  const activeCanvasLabel = activeCanvasTab?.label ?? activeProjectLabel
   const isMacDesktop = window.rxncanvasDesktop?.platform === "darwin"
   const isMacCopyDragPlatform = isMacDesktop || /Mac|iPhone|iPad|iPod/.test(window.navigator.platform)
   const theme = effectiveThemeFromAppearance(desktopPreferences.appearance, systemPrefersDark)
   const [desktopWindowState, setDesktopWindowState] = useState({ isFullScreen: false, isMaximized: false })
   const appShellStyle = useMemo(() => ({
     "--rxncanvas-project-rail-width": `${projectRailWidth}px`,
-    "--rxncanvas-inspector-live-width": `${inspectorWidth}px`,
-  } as CSSProperties), [inspectorWidth, projectRailWidth])
+    "--rxncanvas-inspector-width": `${rightSidebarWidth}px`,
+    "--rxncanvas-right-panel-raw-width": `${rightSidebarWidth}px`,
+    "--rxncanvas-right-panel-width": `${rightSidebarWidth}px`,
+  } as CSSProperties), [projectRailWidth, rightSidebarWidth])
   const nodeIdSet = useMemo(() => new Set(nodes.map((node) => node.id)), [nodes])
   const energyRowsSignature = useMemo(
     () => buildEnergyRowsSignature(nodes, edges, energyDisplayOptions),
@@ -710,20 +819,40 @@ export function App() {
     setViewport(nextViewport)
   }, [finishCanvasViewportPreview])
 
+  useEffect(() => {
+    if (anySidebarOpen && maximizeRestore) setMaximizeRestore(null)
+  }, [anySidebarOpen, maximizeRestore])
+
+  useEffect(() => {
+    if (!comparing) {
+      setComparisonToolbarState({ canUndo: false, canRedo: false, editable: false })
+    }
+  }, [comparing])
+
   useLayoutEffect(() => {
+    const stage = canvasStageRef.current
+    const toolbar = toolbarRef.current
+    if (!stage || !toolbar) return
     const updateToolbarMetrics = () => {
-      const stage = canvasStageRef.current
-      const toolbar = toolbarRef.current
-      if (!stage || !toolbar) return
+      if (toolbarDragOffsetRef.current) return
       const stageRect = stage.getBoundingClientRect()
       const toolbarRect = toolbar.getBoundingClientRect()
+      if (stageRect.width <= 0 || stageRect.height <= 0 || toolbarRect.width <= 0 || toolbarRect.height <= 0) return
       const nextMetrics: ToolbarMetrics = {
         stageWidth: stageRect.width,
         stageHeight: stageRect.height,
         toolbarWidth: toolbarRect.width,
         toolbarHeight: toolbarRect.height,
       }
-      setToolbarMetrics(nextMetrics)
+      setToolbarMetrics((current) => (
+        current
+        && current.stageWidth === nextMetrics.stageWidth
+        && current.stageHeight === nextMetrics.stageHeight
+        && current.toolbarWidth === nextMetrics.toolbarWidth
+        && current.toolbarHeight === nextMetrics.toolbarHeight
+          ? current
+          : nextMetrics
+      ))
       if (toolbarPlacement.mode === "floating") {
         toolbarFloatingSizeRef.current = {
           width: toolbarRect.width,
@@ -734,14 +863,33 @@ export function App() {
         const seeded = current.mode === "floating" && current.x === 0
           ? defaultFloatingToolbarPlacement(nextMetrics)
           : current
-        return clampToolbarPlacement(seeded, nextMetrics)
+        const clamped = clampToolbarPlacement(seeded, nextMetrics)
+        return sameToolbarPlacement(current, clamped) ? current : clamped
       })
     }
 
     updateToolbarMetrics()
     window.addEventListener("resize", updateToolbarMetrics)
-    return () => window.removeEventListener("resize", updateToolbarMetrics)
-  }, [activeProjectId, startupRestorePending, leftSidebarOpen, rightSidebarOpen, toolbarPlacement.mode, viewMode])
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateToolbarMetrics) : null
+    observer?.observe(stage)
+    observer?.observe(toolbar)
+    return () => {
+      window.removeEventListener("resize", updateToolbarMetrics)
+      observer?.disconnect()
+    }
+  }, [
+    activeProjectId,
+    startupRestorePending,
+    leftSidebarOpen,
+    rightSidebarOpen,
+    structuresOpen,
+    projectRailWidth,
+    rightSidebarWidth,
+    isCompactLayout,
+    compactLeftRailOpen,
+    toolbarPlacement.mode,
+    viewMode,
+  ])
 
   useEffect(() => {
     if (typeof window.localStorage?.setItem !== "function") return
@@ -755,8 +903,8 @@ export function App() {
 
   useEffect(() => {
     if (typeof window.localStorage?.setItem !== "function") return
-    window.localStorage.setItem(inspectorWidthStorageKey, String(inspectorWidth))
-  }, [inspectorWidth])
+    window.localStorage.setItem(rightSidebarWidthStorageKey, String(rightSidebarWidth))
+  }, [rightSidebarWidth])
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return
@@ -774,15 +922,21 @@ export function App() {
     }
     window.addEventListener("keydown", closeOnEscape)
     return () => window.removeEventListener("keydown", closeOnEscape)
-  }, [tableDrawerOpen])
+  }, [tableDrawerOpen, setViewMode])
 
   const handleToolbarDragStart = useCallback((event: PointerEvent<HTMLButtonElement>) => {
     const stage = canvasStageRef.current
     const toolbar = toolbarRef.current
-    const currentMetrics = toolbarMetrics
-    if (!stage || !toolbar || !currentMetrics) return
+    if (!stage || !toolbar) return
     const stageRect = stage.getBoundingClientRect()
     const toolbarRect = toolbar.getBoundingClientRect()
+    const currentMetrics: ToolbarMetrics = {
+      stageWidth: stageRect.width || toolbarMetrics?.stageWidth || 0,
+      stageHeight: stageRect.height || toolbarMetrics?.stageHeight || 0,
+      toolbarWidth: toolbarRect.width || toolbarMetrics?.toolbarWidth || 0,
+      toolbarHeight: toolbarRect.height || toolbarMetrics?.toolbarHeight || 0,
+    }
+    if (currentMetrics.stageWidth <= 0 || currentMetrics.stageHeight <= 0) return
     const floatingSize = toolbarFloatingSizeRef.current
     const dragMetrics: ToolbarMetrics = toolbarPlacement.mode === "floating"
       ? currentMetrics
@@ -866,18 +1020,12 @@ export function App() {
         "--rxncanvas-toolbar-transform": "none",
       } as CSSProperties
     }
-    if (toolbarPlacement.mode === "right") {
-      return {
-        "--rxncanvas-toolbar-left": "auto",
-        "--rxncanvas-toolbar-right": "10px",
-        "--rxncanvas-toolbar-top": `${toolbarPlacement.y}px`,
-        "--rxncanvas-toolbar-transform": "none",
-      } as CSSProperties
-    }
+    const dockRight = toolbarPlacement.mode === "right"
     return {
-      "--rxncanvas-toolbar-left": "10px",
-      "--rxncanvas-toolbar-right": "auto",
+      "--rxncanvas-toolbar-left": dockRight ? "auto" : "10px",
+      "--rxncanvas-toolbar-right": dockRight ? "10px" : "auto",
       "--rxncanvas-toolbar-top": `${toolbarPlacement.y}px`,
+      "--rxncanvas-docked-toolbar-height": `${toolbarMetrics.toolbarHeight}px`,
       "--rxncanvas-toolbar-transform": "none",
     } as CSSProperties
   }, [toolbarMetrics, toolbarPlacement])
@@ -917,6 +1065,7 @@ export function App() {
     edges,
     barriers,
     annotations,
+    comparisonAnnotations,
     viewport,
     selectedNodeIds,
     selectedEdgeIds,
@@ -924,12 +1073,13 @@ export function App() {
     selectedFileId,
     selectedFileIds,
     lastSelectedFileId,
-    energyDisplayOptions,
+    energySettings,
     viewMode,
     inspectorMode,
   }), [
     annotations,
-    energyDisplayOptions,
+    comparisonAnnotations,
+    energySettings,
     files,
     inspectorMode,
     lastSelectedFileId,
@@ -947,6 +1097,7 @@ export function App() {
     setEdges(snapshot.edges)
     setBarriers(snapshot.barriers)
     setAnnotations(snapshot.annotations ?? [])
+    setComparisonAnnotations(snapshot.comparisonAnnotations ?? [])
     setViewport(snapshot.viewport)
     setSelectedNodeIds(snapshot.selectedNodeIds)
     setSelectedEdgeIds(snapshot.selectedEdgeIds)
@@ -1029,9 +1180,11 @@ export function App() {
   }, [appStateSetters, pushEditHistory])
 
   const switchCanvasTab = useCallback((tabId: string) => {
+    // Read the latest tabs so an image that finished reading for a background canvas is never overwritten.
+    const tabs = canvasTabsRef.current.length > 0 ? canvasTabsRef.current : canvasTabs
     const currentSnapshot = currentCanvasTabSnapshot()
     const transition = switchCanvasTabState({
-      tabs: canvasTabs,
+      tabs,
       activeTabId: activeCanvasTabId,
       nextTabId: tabId,
       currentSnapshot,
@@ -1051,6 +1204,7 @@ export function App() {
       edges: [],
       barriers: [],
       annotations: [],
+      comparisonAnnotations: [],
       viewport: defaultCanvasViewport(canvasRef.current),
       selectedNodeIds: [],
       selectedEdgeIds: [],
@@ -1083,6 +1237,7 @@ export function App() {
         edges: blankSnapshot.edges,
         barriers: blankSnapshot.barriers,
         annotations: blankSnapshot.annotations,
+        comparisonAnnotations: blankSnapshot.comparisonAnnotations,
         viewport: blankSnapshot.viewport,
         selectedNodeIds: blankSnapshot.selectedNodeIds,
         selectedEdgeIds: blankSnapshot.selectedEdgeIds,
@@ -1101,7 +1256,6 @@ export function App() {
       })
       setCanvasTabs(targetTransition.tabs)
       setActiveCanvasTabId(targetTransition.activeTabId)
-      setViewMode("canvas")
       return
     }
     const transition = createCanvasTabState({
@@ -1115,7 +1269,6 @@ export function App() {
     setCanvasTabs(transition.tabs)
     setActiveCanvasTabId(transition.activeTabId)
     applyCanvasTabSnapshot(transition.snapshotToApply)
-    setViewMode("canvas")
   }, [
     activeCanvasTabId,
     activeProjectId,
@@ -1159,8 +1312,8 @@ export function App() {
     setCanvasTabs(transition.tabs)
     setActiveCanvasTabId(transition.activeTabId)
     applyCanvasTabSnapshot(transition.snapshotToApply)
-    setViewMode("canvas")
-  }, [activeCanvasTabId, applyCanvasTabSnapshot, canvasTabs, currentCanvasTabSnapshot])
+    forgetViews(activeProjectId, tabId)
+  }, [activeCanvasTabId, activeProjectId, applyCanvasTabSnapshot, canvasTabs, currentCanvasTabSnapshot, forgetViews])
 
   useEffect(() => {
     projectRestoreStateRef.current = {
@@ -1195,6 +1348,44 @@ export function App() {
   const fitCanvasViewport = useCallback(() => {
     setViewport(fitViewportToNodes(nodes, canvasRef.current))
   }, [nodes])
+
+  const handleComparisonUndo = useCallback(() => {
+    comparisonActionsRef.current?.undo()
+  }, [])
+
+  const handleComparisonRedo = useCallback(() => {
+    comparisonActionsRef.current?.redo()
+  }, [])
+
+  const toggleWorkspaceMaximize = useCallback(() => {
+    if (anySidebarOpen) {
+      setMaximizeRestore({
+        leftSidebarOpen,
+        compactLeftRailOpen,
+        rightSidebarOpen,
+        structuresOpen,
+      })
+      setLeftSidebarOpen(false)
+      setCompactLeftRailOpen(false)
+      setRightSidebarOpen(false)
+      setStructuresOpen(false)
+      return
+    }
+    if (!maximizeRestore) return
+    setLeftSidebarOpen(maximizeRestore.leftSidebarOpen)
+    setCompactLeftRailOpen(maximizeRestore.compactLeftRailOpen)
+    setRightSidebarOpen(maximizeRestore.rightSidebarOpen)
+    setStructuresOpen(maximizeRestore.structuresOpen)
+    setMaximizeRestore(null)
+  }, [
+    anySidebarOpen,
+    compactLeftRailOpen,
+    leftSidebarOpen,
+    maximizeRestore,
+    rightSidebarOpen,
+    setStructuresOpen,
+    structuresOpen,
+  ])
 
   const applyAutoLayout = useCallback(() => {
     if (nodes.length === 0) return
@@ -1232,23 +1423,7 @@ export function App() {
 
   useEffect(() => {
     let disposed = false
-    const apply = (preferences: DesktopPreferences) => {
-      const normalized = normalizeDesktopPreferences(preferences)
-      setDesktopPreferences(normalized)
-      setEnergyDisplayOptions((current) => ({ ...current, outputUnit: normalized.energyOutputUnit }))
-      setProjectWorkspaces((current) => Object.fromEntries(
-        Object.entries(current).map(([projectId, workspace]) => [
-          projectId,
-          {
-            ...workspace,
-            energyDisplayOptions: {
-              ...workspace.energyDisplayOptions,
-              outputUnit: normalized.energyOutputUnit,
-            },
-          },
-        ]),
-      ))
-    }
+    const apply = (preferences: DesktopPreferences) => setDesktopPreferences(normalizeDesktopPreferences(preferences))
     void window.rxncanvasDesktop?.getPreferences?.().then((result) => {
       if (disposed || !result?.preferences) return
       apply(result.preferences)
@@ -1264,16 +1439,17 @@ export function App() {
 
   useEffect(() => {
     if (typeof window.localStorage?.setItem === "function") {
-      window.localStorage.setItem("rxncanvas-theme", theme)
       window.localStorage.setItem("rxncanvas-appearance", desktopPreferences.appearance)
     }
-  }, [desktopPreferences.appearance, theme])
+  }, [desktopPreferences.appearance])
 
   useEffect(() => {
     if (typeof window.localStorage?.setItem === "function") {
-      window.localStorage.setItem(energyUnitStorageKey, energyDisplayOptions.outputUnit)
+      window.localStorage.setItem(energyUnitStorageKey, desktopPreferences.energyOutputUnit)
+      if (desktopPreferences.energyDecimalPlaces === null) window.localStorage.removeItem(energyDecimalPlacesStorageKey)
+      else window.localStorage.setItem(energyDecimalPlacesStorageKey, String(desktopPreferences.energyDecimalPlaces))
     }
-  }, [energyDisplayOptions.outputUnit])
+  }, [desktopPreferences.energyOutputUnit, desktopPreferences.energyDecimalPlaces])
 
   useEffect(() => {
     if (typeof window.localStorage?.setItem === "function") {
@@ -1302,7 +1478,7 @@ export function App() {
   )
 
   useEffect(() => {
-    const canvas = viewMode === "canvas" ? canvasRef.current : null
+    const canvas = canvasEditing ? canvasRef.current : null
     if (!canvas) return
     const start = (event: globalThis.PointerEvent) => {
       const rect = canvas.getBoundingClientRect()
@@ -1328,15 +1504,15 @@ export function App() {
       window.removeEventListener("scroll", invalidate, true)
       pointerSurfaceRef.current = null
     }
-  }, [activeProjectId, activeCanvasTabId, viewMode])
+  }, [activeProjectId, activeCanvasTabId, canvasEditing])
 
   useEffect(() => subscribeCanvasWheel({
-    canvas: viewMode === "canvas" ? canvasRef.current : null,
+    canvas: canvasEditing ? canvasRef.current : null,
     setViewport,
     getViewport,
     previewViewport: previewCanvasViewport,
     finishPreview: finishCanvasViewportPreview,
-  }), [activeProjectId, activeCanvasTabId, finishCanvasViewportPreview, getViewport, previewCanvasViewport, viewMode])
+  }), [activeProjectId, activeCanvasTabId, finishCanvasViewportPreview, getViewport, previewCanvasViewport, canvasEditing])
 
   const handleCanvasPointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
@@ -1715,6 +1891,7 @@ export function App() {
         emptyViewport: defaultCanvasViewport(canvasRef.current),
       })
       savingRef.current?.forget(projectId)
+      forgetViews(projectId)
       projectLifecycleGenerationRef.current.set(
         projectId,
         (projectLifecycleGenerationRef.current.get(projectId) ?? 0) + 1,
@@ -1749,7 +1926,7 @@ export function App() {
     }).finally(() => {
       projectForgetInFlightRef.current.delete(projectId)
     })
-  }, [activeProjectId, applyProjectTransition, currentProjectWorkspaceSnapshot, projectWorkspaces, projects, rememberProjectDirectory])
+  }, [activeProjectId, applyProjectTransition, currentProjectWorkspaceSnapshot, forgetViews, projectWorkspaces, projects, rememberProjectDirectory])
 
   const stageSourceFiles = useCallback(async (
     importedFiles: ImportSourceFile[],
@@ -2031,6 +2208,7 @@ export function App() {
     const selection = nodeSourceDetailsSelection({ nodes, files, nodeId })
     if (!selection) return
     applyNodeSourceDetailsSelectionState(appStateSetters, selection)
+    setCanvasRightTab("source")
   }, [appStateSetters, files, nodes])
 
   const toggleCandidateSelection = useCallback((key: string) => {
@@ -2109,8 +2287,91 @@ export function App() {
     setEditingAnnotationId((current) => current === annotationId ? null : current)
   }, [])
 
+  const beginImageInsert = useCallback((layer: AnnotationLayer): AnnotationInsertTarget | null => {
+    const projectId = activeProjectIdRef.current
+    if (!projectId) return null
+    return {
+      projectId,
+      canvasId: activeCanvasTabIdRef.current,
+      layer,
+      lifecycleGeneration: projectLifecycleGenerationRef.current.get(projectId) ?? 0,
+    }
+  }, [])
+
+  /** Records the pre-insert comparison annotations on the target canvas presentation so its own undo still works. */
+  const seedComparisonHistory = useCallback((target: AnnotationInsertTarget, previous: CanvasAnnotation[]) => {
+    if (target.layer !== "comparison") return
+    const presentation = comparisonFor(target.projectId, target.canvasId)
+    presentation.current.history = {
+      past: appendCanvasEditHistory(presentation.current.history?.past ?? [], {
+        annotations: cloneCanvasAnnotations(previous),
+        selectedAnnotationId: presentation.current.selectedAnnotationId ?? null,
+      }),
+      future: [],
+    }
+  }, [comparisonFor])
+
+  const commitImageInsert = useCallback((target: AnnotationInsertTarget, images: CanvasAnnotation[]) => {
+    if (images.length === 0 || appDisposedRef.current) return false
+    if ((projectLifecycleGenerationRef.current.get(target.projectId) ?? 0) !== target.lifecycleGeneration) return false
+    if (activeProjectIdRef.current === target.projectId && activeCanvasTabIdRef.current === target.canvasId) {
+      if (target.layer === "comparison") {
+        const append = comparisonActionsRef.current?.appendImages
+        if (append) return append(images)
+        seedComparisonHistory(target, comparisonAnnotationsRef.current)
+        setComparisonAnnotations((current) => [...current, ...images])
+        return true
+      }
+      pushEditHistory()
+      setAnnotations((current) => [...current, ...images])
+      return true
+    }
+    if (activeProjectIdRef.current === target.projectId) {
+      const targetTab = canvasTabsRef.current.find((tab) => tab.id === target.canvasId)
+      if (!targetTab?.snapshot) return false
+      seedComparisonHistory(target, targetTab.snapshot.comparisonAnnotations ?? [])
+      setCanvasTabs((current) => current.map((tab) => (tab.id === target.canvasId && tab.snapshot
+        ? { ...tab, snapshot: withAppendedAnnotations(tab.snapshot, target.layer, images) }
+        : tab)))
+      return true
+    }
+    const targetWorkspace = projectWorkspacesRef.current[target.projectId]
+    const targetCanvas = targetWorkspace?.canvases.find((canvas) => canvas.id === target.canvasId)
+    if (!targetWorkspace || !targetCanvas) return false
+    seedComparisonHistory(target, targetCanvas.comparisonAnnotations ?? [])
+    setProjectWorkspaces((current) => {
+      const workspace = current[target.projectId]
+      if (!workspace) return current
+      const canvases = insertAnnotationsIntoCanvases(workspace.canvases, target.canvasId, target.layer, images)
+      if (!canvases) return current
+      // The active canvas is mirrored at the workspace root, so both copies must agree.
+      const next = workspace.activeCanvasId === target.canvasId
+        ? withAppendedAnnotations({ ...workspace, canvases }, target.layer, images)
+        : { ...workspace, canvases }
+      return { ...current, [target.projectId]: next }
+    })
+    return true
+  }, [pushEditHistory, seedComparisonHistory])
+
+  const readImagesForTarget = useCallback(async (
+    target: AnnotationInsertTarget,
+    imageFiles: File[],
+    center: Point,
+  ) => {
+    const prefix = target.layer === "comparison" ? "cmp-image" : "image"
+    const images = (await Promise.all(imageFiles.map(async (file, index) => {
+      const created = await imageAnnotationFromFile(file, {
+        x: center.x + index * 28,
+        y: center.y + index * 28,
+      })
+      return created ? { ...created, id: createCanvasAnnotationId(prefix) } : null
+    }))).filter((item): item is Extract<CanvasAnnotation, { type: "image" }> => Boolean(item))
+    return commitImageInsert(target, images) ? images : []
+  }, [commitImageInsert])
+
   const addImageAnnotations = useCallback(async (imageFiles: File[], center?: Point) => {
-    if (!activeProjectIdRef.current) return false
+    const target = beginImageInsert("canvas")
+    if (!target) return false
     const filesToInsert = imageFiles.filter(isCanvasImageFile)
     if (filesToInsert.length === 0) return false
     const canvas = canvasRef.current
@@ -2119,16 +2380,11 @@ export function App() {
       x: (rect?.left ?? 0) + (rect?.width ?? fallbackCanvasSize.width) / 2,
       y: (rect?.top ?? 0) + (rect?.height ?? fallbackCanvasSize.height) / 2,
     })
-    const images = (await Promise.all(filesToInsert.map((file, index) => imageAnnotationFromFile(file, {
-      x: viewportCenter.x + index * 28,
-      y: viewportCenter.y + index * 28,
-    })))).filter((annotation): annotation is Extract<CanvasAnnotation, { type: "image" }> => Boolean(annotation))
-    if (images.length === 0) return false
-    pushEditHistory()
-    setAnnotations((current) => [...current, ...images])
+    const added = await readImagesForTarget(target, filesToInsert, viewportCenter)
+    if (added.length === 0) return false
     lastImagePasteAtRef.current = Date.now()
     return true
-  }, [pushEditHistory, screenToWorld])
+  }, [beginImageInsert, readImagesForTarget, screenToWorld])
 
   const handleCanvasRawFileDrop = useCallback(async (drop: CanvasRawFileDrop) => {
     if (drop.kind === "external-files") {
@@ -2183,12 +2439,25 @@ export function App() {
     stageSourceFiles,
   ])
 
+  const insertImagesInActiveView = useCallback(async (imageFiles: File[]) => {
+    if (!comparing) return addImageAnnotations(imageFiles)
+    const target = beginImageInsert("comparison")
+    if (!target) return false
+    const filesToInsert = imageFiles.filter(isCanvasImageFile)
+    if (filesToInsert.length === 0) return false
+    const center = comparisonActionsRef.current?.plotCenter() ?? { x: 320, y: 220 }
+    const added = await readImagesForTarget(target, filesToInsert, center)
+    if (added.length === 0) return false
+    lastImagePasteAtRef.current = Date.now()
+    return true
+  }, [addImageAnnotations, beginImageInsert, comparing, readImagesForTarget])
+
   const pasteImagesFromSystemClipboard = useCallback(async () => {
     if (!activeProjectIdRef.current) return false
     const imageFiles = await imageFilesFromSystemClipboard()
     if (imageFiles.length === 0) return false
-    return addImageAnnotations(imageFiles)
-  }, [addImageAnnotations])
+    return insertImagesInActiveView(imageFiles)
+  }, [insertImagesInActiveView])
 
   const openImagePicker = useCallback(() => {
     imageInputRef.current?.click()
@@ -2198,12 +2467,12 @@ export function App() {
     const imageFiles = Array.from(event.currentTarget.files ?? [])
     event.currentTarget.value = ""
     if (imageFiles.length === 0) return
-    void addImageAnnotations(imageFiles)
-  }, [addImageAnnotations])
+    void insertImagesInActiveView(imageFiles)
+  }, [insertImagesInActiveView])
 
   useEffect(() => {
     const handlePaste = (event: ClipboardEvent) => {
-      if (!activeProjectIdRef.current || viewMode !== "canvas") return
+      if (!activeProjectIdRef.current || (!canvasEditing && !comparing)) return
       if (isEditablePasteTarget(event.target)) return
       const files = imageFilesFromClipboardData(event.clipboardData)
       if (files.length === 0) {
@@ -2213,16 +2482,16 @@ export function App() {
         return
       }
       event.preventDefault()
-      void addImageAnnotations(files)
+      void insertImagesInActiveView(files)
     }
     window.addEventListener("paste", handlePaste)
     return () => window.removeEventListener("paste", handlePaste)
-  }, [addImageAnnotations, pasteImagesFromSystemClipboard, viewMode])
+  }, [comparing, insertImagesInActiveView, pasteImagesFromSystemClipboard, canvasEditing])
 
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return
-      if (!activeProjectIdRef.current || viewMode !== "canvas") return
+      if (!activeProjectIdRef.current || (!canvasEditing && !comparing)) return
       if (isEditablePasteTarget(event.target)) return
       if (event.key.toLowerCase() !== "v" || (!event.metaKey && !event.ctrlKey)) return
       window.setTimeout(() => {
@@ -2232,15 +2501,23 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [pasteImagesFromSystemClipboard, viewMode])
+  }, [comparing, pasteImagesFromSystemClipboard, canvasEditing])
 
 
   const zoomCanvasIn = useCallback(() => {
-    setViewport((current) => ({ ...current, zoom: clamp(current.zoom * 1.12, minCanvasZoom, maxCanvasZoom) }))
+    setViewport((current) => {
+      const rawNext = clamp(current.zoom * 1.12, minCanvasZoom, maxCanvasZoom)
+      const next = (current.zoom < 1 - 0.005 && rawNext > 1) || Math.abs(rawNext - 1) < 0.005 ? 1 : rawNext
+      return { ...current, zoom: next }
+    })
   }, [])
 
   const zoomCanvasOut = useCallback(() => {
-    setViewport((current) => ({ ...current, zoom: clamp(current.zoom * 0.88, minCanvasZoom, maxCanvasZoom) }))
+    setViewport((current) => {
+      const rawNext = clamp(current.zoom / 1.12, minCanvasZoom, maxCanvasZoom)
+      const next = (current.zoom > 1 + 0.005 && rawNext < 1) || Math.abs(rawNext - 1) < 0.005 ? 1 : rawNext
+      return { ...current, zoom: next }
+    })
   }, [])
 
   const importDesktopFiles = useCallback(async (projectId = activeProjectId) => {
@@ -2481,6 +2758,8 @@ export function App() {
       const selection = nodeSourceDetailsSelection({ nodes, files, nodeId: relatedNode.id })
       if (selection) {
         applyNodeSourceDetailsSelectionState(appStateSetters, selection)
+        autoSourceTabRef.current = false
+        setCanvasRightTab("source")
         return
       }
     }
@@ -2492,6 +2771,8 @@ export function App() {
       options,
     })
     applySourceFileSelectionState(appStateSetters, transition)
+    autoSourceTabRef.current = true
+    setCanvasRightTab("source")
   }, [appStateSetters, files, lastSelectedFileId, nodes, selectedFileIds])
 
   const deleteProjectFiles = useCallback((fileIds: string[]) => {
@@ -2670,29 +2951,15 @@ export function App() {
   }, [activeProjectId])
 
   const setRelativeEnergyZeroFromNode = useCallback((nodeId: string) => {
-    const transition = relativeEnergyZeroSelectionTransition(energyDisplayOptions, nodeId)
-    setEnergyDisplayOptions(transition.energyDisplayOptions)
+    const transition = relativeEnergyZeroSelectionTransition(energySettings, nodeId)
+    setEnergySettings(transition.energySettings)
     applyCanvasSelection(transition.selection)
     setKeyboardEdgeSourceId(transition.keyboardEdgeSourceId)
     setInspectorMode(transition.inspectorMode)
-  }, [applyCanvasSelection, energyDisplayOptions])
+  }, [applyCanvasSelection, energySettings])
 
-  const setEnergyOutputUnit = useCallback((unit: EnergyDisplayOptions["outputUnit"]) => {
-    setDesktopPreferences((current) => normalizeDesktopPreferences({ ...current, energyOutputUnit: unit }))
-    void window.rxncanvasDesktop?.setPreferences?.({ energyOutputUnit: unit })
-    setEnergyDisplayOptions((current) => ({ ...current, outputUnit: unit }))
-    setProjectWorkspaces((current) => Object.fromEntries(
-      Object.entries(current).map(([projectId, workspace]) => [
-        projectId,
-        {
-          ...workspace,
-          energyDisplayOptions: {
-            ...workspace.energyDisplayOptions,
-            outputUnit: unit,
-          },
-        },
-      ]),
-    ))
+  const setEnergySource = useCallback((energySource: EnergyDisplayOptions["energySource"]) => {
+    setEnergySettings(current => current.energySource === energySource ? current : { ...current, energySource })
   }, [])
 
   const setAppearancePreference = useCallback((appearance: AppearancePreference) => {
@@ -2855,8 +3122,9 @@ export function App() {
     setProjectRailWidth(clamp(nextWidth, projectRailMinWidth, projectRailMaxWidth))
   }, [])
 
-  const setClampedInspectorWidth = useCallback((nextWidth: number) => {
-    setInspectorWidth(clamp(nextWidth, inspectorMinWidth, inspectorMaxWidth))
+  const setClampedRightSidebarWidth = useCallback((nextWidth: number) => {
+    const maxViewportWidth = typeof window !== "undefined" ? Math.max(rightSidebarMinWidth, window.innerWidth - 420) : rightSidebarMaxWidth
+    setRightSidebarWidth(clamp(nextWidth, rightSidebarMinWidth, Math.min(rightSidebarMaxWidth, maxViewportWidth)))
   }, [])
 
   const startProjectRailResize = useCallback((event: PointerEvent<HTMLElement>) => {
@@ -2864,10 +3132,12 @@ export function App() {
     event.preventDefault()
     const startX = event.clientX
     const startWidth = projectRailWidth
+    document.body.classList.add("is-resizing-sidebar", "is-resizing-left-sidebar")
     const moveProjectRail = (moveEvent: globalThis.PointerEvent) => {
       setClampedProjectRailWidth(startWidth + moveEvent.clientX - startX)
     }
     const stopProjectRailResize = () => {
+      document.body.classList.remove("is-resizing-sidebar", "is-resizing-left-sidebar")
       window.removeEventListener("pointermove", moveProjectRail)
       window.removeEventListener("pointerup", stopProjectRailResize)
       window.removeEventListener("pointercancel", stopProjectRailResize)
@@ -2877,23 +3147,38 @@ export function App() {
     window.addEventListener("pointercancel", stopProjectRailResize)
   }, [projectRailWidth, setClampedProjectRailWidth])
 
-  const startInspectorResize = useCallback((event: PointerEvent<HTMLElement>) => {
+  const startRightSidebarResize = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return
     event.preventDefault()
     const startX = event.clientX
-    const startWidth = inspectorWidth
-    const moveInspector = (moveEvent: globalThis.PointerEvent) => {
-      setClampedInspectorWidth(startWidth - (moveEvent.clientX - startX))
+    const startWidth = rightSidebarWidth
+    document.body.classList.add("is-resizing-sidebar", "is-resizing-right-sidebar")
+    const moveRightSidebar = (moveEvent: globalThis.PointerEvent) => {
+      setClampedRightSidebarWidth(startWidth - (moveEvent.clientX - startX))
     }
-    const stopInspectorResize = () => {
-      window.removeEventListener("pointermove", moveInspector)
-      window.removeEventListener("pointerup", stopInspectorResize)
-      window.removeEventListener("pointercancel", stopInspectorResize)
+    const stopRightSidebarResize = () => {
+      document.body.classList.remove("is-resizing-sidebar", "is-resizing-right-sidebar")
+      window.removeEventListener("pointermove", moveRightSidebar)
+      window.removeEventListener("pointerup", stopRightSidebarResize)
+      window.removeEventListener("pointercancel", stopRightSidebarResize)
     }
-    window.addEventListener("pointermove", moveInspector)
-    window.addEventListener("pointerup", stopInspectorResize)
-    window.addEventListener("pointercancel", stopInspectorResize)
-  }, [inspectorWidth, setClampedInspectorWidth])
+    window.addEventListener("pointermove", moveRightSidebar)
+    window.addEventListener("pointerup", stopRightSidebarResize)
+    window.addEventListener("pointercancel", stopRightSidebarResize)
+  }, [rightSidebarWidth, setClampedRightSidebarWidth])
+
+  const toggleLeftSidebar = useCallback(() => {
+    if (isCompactLayout) {
+      setCompactLeftRailOpen((current) => !current)
+    } else {
+      setLeftSidebarOpen((current) => !current)
+    }
+  }, [isCompactLayout])
+
+  const toggleRightPanel = useCallback(() => {
+    if (comparing) setStructuresOpen(!structuresOpen)
+    else setRightSidebarOpen((current) => !current)
+  }, [comparing, setStructuresOpen, structuresOpen])
 
   const openSettings = useCallback((returnFocusTo?: HTMLElement | null) => {
     const activeElement = document.activeElement
@@ -2904,6 +3189,9 @@ export function App() {
 
   const renderProjectRail = () => (
     <ProjectRail
+      collapsed={!leftSidebarVisible}
+      isMacDesktop={isMacDesktop}
+      onCollapse={toggleLeftSidebar}
       projects={projects}
       activeProjectId={activeProjectId}
       files={files}
@@ -2927,21 +3215,27 @@ export function App() {
       maxWidth={projectRailMaxWidth}
       onResizePointerDown={startProjectRailResize}
       onResizeStep={setClampedProjectRailWidth}
-      onCompactMouseEnter={() => setCompactLeftRailOpen(true)}
-      onCompactMouseLeave={() => { if (!settingsOpen) setCompactLeftRailOpen(false) }}
     />
   )
 
   const workbenchCommands = useMemo<WorkbenchCommand[]>(() => ([
+    { id: "comparison", label: comparing ? "Return to Canvas" : "Path Comparison", group: "View", run: () => setViewMode(comparing ? "canvas" : "comparison") },
     { id: "tool-select", label: "Select Tool", group: "Tools", shortcut: "V", run: () => setTool("select") },
     { id: "tool-pan", label: "Pan Tool", group: "Tools", shortcut: "H", run: () => setTool("pan") },
-    { id: "tool-text", label: "Text Tool", group: "Tools", shortcut: "X", run: () => setTool("text") },
-    { id: "insert-image", label: "Insert Image", group: "Tools", shortcut: "I", run: openImagePicker },
+    { id: "tool-text", label: "Text Tool", group: "Tools", shortcut: "X", run: () => setTool("text"), enabled: !comparing || comparisonToolbarState.editable },
+    { id: "insert-image", label: "Insert Image", group: "Tools", shortcut: "I", run: openImagePicker, enabled: !comparing || comparisonToolbarState.editable },
     { id: "table", label: tableDrawerOpen ? "Close Table" : "Open Table", group: "View", shortcut: "T", run: () => setViewMode(tableDrawerOpen ? "canvas" : "table") },
-    { id: "fit-view", label: "Fit View", group: "View", shortcut: "F", run: fitCanvasViewport },
+    { id: "maximize-workspace", label: workspaceMaximized ? "Restore Workspace Layout" : "Maximize Workspace", group: "View", shortcut: "M", run: toggleWorkspaceMaximize, enabled: canToggleWorkspaceMaximize },
+    { id: "fit-view", label: "Reset Canvas View", group: "View", shortcut: "F", run: fitCanvasViewport },
     { id: "auto-layout", label: "Auto Layout", group: "View", shortcut: "A", run: applyAutoLayout, enabled: nodes.length > 0 },
-    { id: "toggle-projects", label: leftSidebarOpen ? "Hide Project Sidebar" : "Show Project Sidebar", group: "View", run: () => setLeftSidebarOpen((current) => !current) },
-    { id: "toggle-inspector", label: rightSidebarOpen ? "Hide Inspector" : "Show Inspector", group: "View", run: () => setRightSidebarOpen((current) => !current) },
+    { id: "toggle-projects", label: leftSidebarVisible ? "Hide Project Sidebar" : "Show Project Sidebar", group: "View", run: () => {
+      if (isCompactLayout) setCompactLeftRailOpen((current) => !current)
+      else setLeftSidebarOpen((current) => !current)
+    } },
+    { id: "toggle-inspector", label: comparing ? (structuresOpen ? "Hide Structures" : "Show Structures") : (rightSidebarOpen ? "Hide Inspector" : "Show Inspector"), group: "View", run: () => {
+      if (comparing) setStructuresOpen(!structuresOpen)
+      else setRightSidebarOpen((current) => !current)
+    } },
     { id: "save", label: "Save Project", group: "Project", shortcut: "⌘S", run: saveProjectPackage },
     { id: "save-as", label: "Save Project As…", group: "Project", shortcut: "⇧⌘S", run: saveProjectAs },
     ...(window.rxncanvasDesktop
@@ -2953,9 +3247,9 @@ export function App() {
     { id: "open-project", label: "Open Project…", group: "Project", shortcut: "⌘O", run: () => void openProjectPackage() },
     { id: "import", label: "Import Calculation Files", group: "Project", shortcut: "⇧⌘I", run: () => openImportPicker() },
     { id: "settings", label: "Open Settings", group: "Project", run: () => openSettings() },
-    { id: "undo", label: "Undo Canvas Edit", group: "Edit", shortcut: "⌘Z", run: undoEdit, enabled: historyPast.length > 0 },
-    { id: "redo", label: "Redo Canvas Edit", group: "Edit", shortcut: "⇧⌘Z", run: redoEdit, enabled: historyFuture.length > 0 },
-  ] satisfies WorkbenchCommand[]).filter((command) => activeProject || command.id === "settings"), [activeProject, applyAutoLayout, exportBusy, exportReportFormat, fitCanvasViewport, historyFuture.length, historyPast.length, leftSidebarOpen, nodes.length, openExportPanel, openImagePicker, openSettings, redoEdit, rightSidebarOpen, tableDrawerOpen, undoEdit, saveProjectPackage, saveProjectAs, openProjectPackage, openImportPicker])
+    { id: "undo", label: comparing ? "Undo Comparison Edit" : "Undo Canvas Edit", group: "Edit", shortcut: "⌘Z", run: comparing ? handleComparisonUndo : undoEdit, enabled: comparing ? comparisonToolbarState.canUndo : historyPast.length > 0 },
+    { id: "redo", label: comparing ? "Redo Comparison Edit" : "Redo Canvas Edit", group: "Edit", shortcut: "⇧⌘Z", run: comparing ? handleComparisonRedo : redoEdit, enabled: comparing ? comparisonToolbarState.canRedo : historyFuture.length > 0 },
+  ] satisfies WorkbenchCommand[]).filter(command => (activeProject || command.id === "settings") && (!comparing || !["auto-layout", "fit-view"].includes(command.id))), [activeProject, comparing, comparisonToolbarState.canRedo, comparisonToolbarState.canUndo, comparisonToolbarState.editable, canToggleWorkspaceMaximize, setViewMode, applyAutoLayout, exportBusy, exportReportFormat, fitCanvasViewport, handleComparisonRedo, handleComparisonUndo, historyFuture.length, historyPast.length, isCompactLayout, leftSidebarVisible, nodes.length, openExportPanel, openImagePicker, openSettings, redoEdit, rightSidebarOpen, setStructuresOpen, structuresOpen, tableDrawerOpen, toggleWorkspaceMaximize, undoEdit, workspaceMaximized, saveProjectPackage, saveProjectAs, openProjectPackage, openImportPicker])
 
   useEffect(() => {
     if (appModalOpen) setCommandPaletteOpen(false)
@@ -2971,7 +3265,7 @@ export function App() {
         return
       }
       if (commandPaletteOpen || isEditablePasteTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
-      const commandByKey: Record<string, string> = { v: "tool-select", h: "tool-pan", x: "tool-text", i: "insert-image", t: "table", f: "fit-view", a: "auto-layout" }
+      const commandByKey: Record<string, string> = { v: "tool-select", h: "tool-pan", x: "tool-text", i: "insert-image", t: "table", m: "maximize-workspace", f: "fit-view", a: "auto-layout" }
       const commandId = commandByKey[event.key.toLowerCase()]
       if (!commandId || document.querySelector('[aria-modal="true"]')) return
       const command = workbenchCommands.find((candidate) => candidate.id === commandId)
@@ -2983,8 +3277,7 @@ export function App() {
     return () => window.removeEventListener("keydown", handleCommandKey)
   }, [appModalOpen, commandPaletteOpen, workbenchCommands])
 
-  const leftSidebarVisible = isCompactLayout ? compactLeftRailOpen : leftSidebarOpen
-  const appShellClassName = `app-shell theme-${theme}${isMacDesktop ? " is-macos-desktop" : ""}${isCompactLayout ? " is-compact-layout" : ""}${isCompactLayout && compactLeftRailOpen ? " is-compact-left-open" : ""}${leftSidebarVisible ? "" : " is-left-collapsed"}${rightSidebarOpen ? "" : " is-right-collapsed"}${desktopWindowState.isFullScreen ? " is-window-fullscreen" : ""}${desktopWindowState.isMaximized ? " is-window-maximized" : ""}${desktopWindowState.isFullScreen || desktopWindowState.isMaximized ? " is-window-edge-to-edge" : ""}${tableDrawerOpen || structurePreviewNode || structureEditorNode ? " has-overlay-view" : ""}`
+  const appShellClassName = `app-shell theme-${theme}${isMacDesktop ? " is-macos-desktop" : ""}${isCompactLayout ? " is-compact-layout" : ""}${isCompactLayout && compactLeftRailOpen ? " is-compact-left-open" : ""}${leftSidebarVisible ? "" : " is-left-collapsed"}${rightPanelOpen ? "" : " is-right-collapsed"}${comparing ? " is-comparison-view" : ""}${desktopWindowState.isFullScreen ? " is-window-fullscreen" : ""}${desktopWindowState.isMaximized ? " is-window-maximized" : ""}${desktopWindowState.isFullScreen || desktopWindowState.isMaximized ? " is-window-edge-to-edge" : ""}${tableDrawerOpen || structurePreviewNode || structureEditorNode ? " has-overlay-view" : ""}`
 
   const desktopEnginePending = Boolean(window.rxncanvasDesktop?.getEngineStatus) && engineStatus === null
   const desktopEngineError = window.rxncanvasDesktop?.getEngineStatus && engineStatus?.ok === false
@@ -3038,51 +3331,6 @@ export function App() {
         onChange={handleProjectInputChange}
         aria-label="Open project package"
       />
-      <header className="window-toolbar" aria-label="Window toolbar">
-        <div className="window-toolbar-leading">
-          <Button variant="ghost" size="icon-sm"
-            aria-label={leftSidebarVisible ? "Collapse project sidebar" : "Expand project sidebar"}
-            title={leftSidebarVisible ? "Collapse project sidebar" : "Expand project sidebar"}
-            aria-pressed={leftSidebarVisible}
-            onClick={() => {
-              if (isCompactLayout) {
-                setCompactLeftRailOpen((current) => !current)
-              } else {
-                setLeftSidebarOpen((current) => !current)
-              }
-            }}
-          >
-            <PanelLeft size={16} />
-          </Button>
-        </div>
-        {activeProject ? <CanvasTabBar
-          tabs={openCanvasTabs}
-          activeTabId={activeCanvasTabId}
-          dirtyTabIds={saving.dirtyCanvasIds.get(activeProject.id) ?? []}
-          onSelectTab={switchCanvasTab}
-          onCreateTab={createCanvasTab}
-          onRenameTab={renameCanvasTab}
-          onCloseTab={closeCanvasTab}
-        /> : <span className="welcome-window-title">RxnCanvas</span>}
-        <div className="window-toolbar-actions" aria-label="Window actions">
-          <Button variant="ghost" size="icon-sm"
-            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            onClick={() => setAppearancePreference(theme === "dark" ? "light" : "dark")}
-          >
-            {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-          </Button>
-          <Button variant="ghost" size="icon-sm"
-            aria-label={rightSidebarOpen ? "Collapse node sidebar" : "Expand node sidebar"}
-            title={rightSidebarOpen ? "Collapse node sidebar" : "Expand node sidebar"}
-            aria-pressed={rightSidebarOpen}
-            disabled={!activeProject}
-            onClick={() => setRightSidebarOpen((current) => !current)}
-          >
-            <PanelRight size={16} />
-          </Button>
-        </div>
-      </header>
 
       {saving.confirmation ? <UnsavedChangesDialog label={saving.confirmation.label} onChoose={saving.choose} /> : null}
       {settingsOpen ? (
@@ -3101,7 +3349,14 @@ export function App() {
             })
           }}
           onAppearanceChange={setAppearancePreference}
-          onEnergyUnitChange={setEnergyOutputUnit}
+          onEnergyUnitChange={energyOutputUnit => {
+            setDesktopPreferences(current => ({ ...current, energyOutputUnit }))
+            void window.rxncanvasDesktop?.setPreferences?.({ energyOutputUnit })
+          }}
+          onEnergyDecimalPlacesChange={energyDecimalPlaces => {
+            setDesktopPreferences(current => ({ ...current, energyDecimalPlaces }))
+            void window.rxncanvasDesktop?.setPreferences?.({ energyDecimalPlaces })
+          }}
           onAbbreviateGroupsChange={(enabled) => {
             setDesktopPreferences((current) => ({ ...current, abbreviateGroups: enabled }))
             void window.rxncanvasDesktop?.setPreferences?.({ abbreviateGroups: enabled })
@@ -3153,40 +3408,108 @@ export function App() {
         </PositionedMenu>
       ) : null}
 
-      <main className={`workspace${leftSidebarVisible ? "" : " is-left-collapsed"}${activeProject && rightSidebarOpen ? "" : " is-right-collapsed"}`}>
-        {isCompactLayout ? (
+      <main className={`workspace${leftSidebarVisible ? "" : " is-left-collapsed"}${rightPanelOpen ? "" : " is-right-collapsed"}`}>
+        {isCompactLayout && compactLeftRailOpen ? (
           <div
-            className="compact-left-rail-hover-zone"
+            className="sidebar-backdrop sidebar-backdrop-left"
             aria-hidden="true"
-            onMouseEnter={() => setCompactLeftRailOpen(true)}
+            onClick={() => setCompactLeftRailOpen(false)}
           />
         ) : null}
-        {renderProjectRail()}
+        <div className="sidebar-slot sidebar-slot-left" data-open={leftSidebarVisible || undefined}>
+          {renderProjectRail()}
+        </div>
 
         <section className={`workbench-shell view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`} aria-label="Reaction flow workspace">
+          <header className={`window-toolbar${!activeProject ? " is-welcome" : ""}`} aria-label="Window toolbar">
+            {!leftSidebarVisible ? (
+              <div className="window-toolbar-leading">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Expand project sidebar"
+                  title="Expand project sidebar"
+                  aria-pressed={false}
+                  onClick={toggleLeftSidebar}
+                >
+                  <PanelLeft size={16} />
+                </Button>
+              </div>
+            ) : null}
+            {activeProject ? <CanvasTabBar
+              tabs={openCanvasTabs}
+              activeTabId={activeCanvasTabId}
+              dirtyTabIds={saving.dirtyCanvasIds.get(activeProject.id) ?? []}
+              onSelectTab={switchCanvasTab}
+              onCreateTab={createCanvasTab}
+              onRenameTab={renameCanvasTab}
+              onCloseTab={closeCanvasTab}
+            /> : <span className="window-toolbar-spacer" aria-hidden="true" />}
+            {activeProject && !rightPanelOpen ? (
+              <div className="window-toolbar-actions" aria-label="Window actions">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={rightPanelAction}
+                  title={rightPanelAction}
+                  aria-pressed={false}
+                  disabled={comparing && !comparisonHasRoute}
+                  onClick={toggleRightPanel}
+                >
+                  <PanelRight size={16} />
+                </Button>
+              </div>
+            ) : null}
+          </header>
           <ProjectValidationNotice key={activeProjectId} validation={projectValidation} onDismiss={dismissed => setProjectValidation(current => current === dismissed ? null : current)} />
           {window.rxncanvasDesktop ? <ProjectValidationNotice validation={exportFailure} onDismiss={dismissed => setExportStatus(current => current === dismissed.issues[0].message ? "" : current)} /> : null}
 
-          {!activeProject ? <ProjectWelcome onCreate={createProject} onOpen={openProjectPackage} /> : <div id="current-canvas-panel" role="tabpanel" aria-labelledby={`canvas-tab-${activeCanvasTabId}`} ref={canvasStageRef} className={`canvas-stage view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`}>
+          {!activeProject ? <ProjectWelcome onCreate={createProject} onOpen={openProjectPackage} /> : <div id="current-canvas-panel" role="tabpanel" aria-labelledby={`canvas-tab-${activeCanvasTabId}`} ref={canvasStageRef} className={comparing ? "comparison-stage" : `canvas-stage view-canvas${tableDrawerOpen ? " has-table-drawer" : ""}`}>
             <WorkbenchToolbar
               tool={tool}
               viewMode={viewMode}
+              inert={tableDrawerOpen}
               onSetTool={setTool}
               onSetViewMode={setViewMode}
-              energyDisplayOptions={energyDisplayOptions}
-              onEnergyDisplayOptionsChange={setEnergyDisplayOptions}
-              canUndo={historyPast.length > 0}
-              canRedo={historyFuture.length > 0}
-              onUndo={undoEdit}
-              onRedo={redoEdit}
+              energySource={energySettings.energySource}
+              onEnergySourceChange={setEnergySource}
+              canUndo={comparing ? comparisonToolbarState.canUndo : historyPast.length > 0}
+              canRedo={comparing ? comparisonToolbarState.canRedo : historyFuture.length > 0}
+              onUndo={comparing ? handleComparisonUndo : undoEdit}
+              onRedo={comparing ? handleComparisonRedo : redoEdit}
+              undoLabel={comparing ? "Undo comparison edit" : "Undo canvas edit"}
+              redoLabel={comparing ? "Redo comparison edit" : "Redo canvas edit"}
+              showAutoLayout={!comparing}
               onAutoLayout={applyAutoLayout}
-              onFitView={fitCanvasViewport}
+              maximized={workspaceMaximized}
+              canToggleMaximize={canToggleWorkspaceMaximize}
+              onToggleMaximize={toggleWorkspaceMaximize}
+              canUseTextTool={!comparing || comparisonToolbarState.editable}
+              canInsertImage={!comparing || comparisonToolbarState.editable}
               onInsertImage={openImagePicker}
+              onExtraHostChange={setToolbarExtraHost}
               placement={toolbarPlacement}
               onDragStart={handleToolbarDragStart}
               toolbarRef={toolbarRef}
               style={toolbarStyle}
             />
+            {comparing && comparison ? <Suspense fallback={<div role="status">Opening comparison…</div>}>
+              <PathComparison key={canvasViewKey} nodes={nodes} edges={edges} files={files} rows={energyRows} energy={energyDisplayOptions}
+                abbreviateGroups={desktopPreferences.abbreviateGroups} showStructures={structuresOpen} rightTab={comparisonRightTab} presentation={comparison}
+                hydrate={hydrateSourceParseForStructure}
+                tool={tool}
+                annotations={comparisonAnnotations}
+                onAnnotationsChange={setComparisonAnnotations}
+                toolbarExtraHost={toolbarExtraHost}
+                controlsHost={comparisonControlsHost}
+                sidebarHost={comparisonSidebarHost}
+                actionsRef={comparisonActionsRef}
+                onToolbarStateChange={setComparisonToolbarState}
+                onHasRouteChange={setComparisonHasRoute}
+                onReviewCandidates={reviewCandidatesForFile}
+                onOpenSourceFile={openSourceFileInSystemApp}
+                onEdit={(id, from) => { structureEditorReturnFocusRef.current = from; setStructureEditorNodeId(id) }} onReset={resetNodeManualStructure} />
+            </Suspense> : <>
             {!window.rxncanvasDesktop && inspectorMode === "export" ? (
                 <ExportDock
                   busy={exportBusy}
@@ -3284,6 +3607,7 @@ export function App() {
                   nodes={nodes}
                   edges={edges}
                   outputUnit={energyDisplayOptions.outputUnit}
+                  onSetViewMode={setViewMode}
                   onClose={() => setViewMode("canvas")}
                   onSelectNode={(nodeId) => {
                     const transition = energyTableNodeSelectionTransition(nodeId)
@@ -3294,30 +3618,51 @@ export function App() {
                 />
               </div>
             ) : null}
+            </>}
           </div>}
         </section>
 
-        {activeProject ? <InspectorPanel
-          collapsed={!rightSidebarOpen}
-          node={selectedNode}
-          file={selectedFile}
-          rows={energyRows}
-          files={files}
-          energyDisplayOptions={energyDisplayOptions}
-          onReviewCandidates={reviewCandidatesForFile}
-          onOpenStructure={openStructurePreview}
-          onEdit2DStructure={(nodeId) => {
-            structureEditorReturnFocusRef.current = null
-            setStructureEditorNodeId(nodeId)
-          }}
-          onReset2DStructure={resetNodeManualStructure}
-          onOpenSourceFile={openSourceFileInSystemApp}
-          width={inspectorWidth}
-          minWidth={inspectorMinWidth}
-          maxWidth={inspectorMaxWidth}
-          onResizePointerDown={startInspectorResize}
-          onResizeStep={setClampedInspectorWidth}
-        /> : null}
+        {rightPanelOpen ? (
+          <div
+            className="sidebar-backdrop sidebar-backdrop-right"
+            aria-hidden="true"
+            onClick={toggleRightPanel}
+          />
+        ) : null}
+        <div className="sidebar-slot sidebar-slot-right" data-open={rightPanelOpen || undefined}>
+          {activeProject ? <InspectorPanel
+            collapsed={!rightPanelOpen}
+            mode={comparing ? "comparison" : "canvas"}
+            canvasTab={canvasRightTab}
+            onCanvasTabChange={handleCanvasRightTabChange}
+            comparisonTab={comparisonRightTab}
+            onComparisonTabChange={setComparisonRightTab}
+            onCollapse={toggleRightPanel}
+            node={selectedNode}
+            file={selectedFile}
+            rows={energyRows}
+            files={files}
+            abbreviateGroups={desktopPreferences.abbreviateGroups}
+            energyDisplayOptions={energyDisplayOptions}
+            onReviewCandidates={reviewCandidatesForFile}
+            onOpenStructure={openStructurePreview}
+            onEdit2DStructure={(nodeId) => {
+              structureEditorReturnFocusRef.current = null
+              setStructureEditorNodeId(nodeId)
+            }}
+            onReset2DStructure={resetNodeManualStructure}
+            onOpenSourceFile={openSourceFileInSystemApp}
+            onHydrateSourceParse={hydrateSourceParseForStructure}
+            comparisonControlsHostRef={setComparisonControlsHost}
+            comparisonBodyHostRef={setComparisonSidebarHost}
+            hasComparisonControls={comparing && comparisonHasRoute}
+            width={rightSidebarWidth}
+            minWidth={rightSidebarMinWidth}
+            maxWidth={rightSidebarMaxWidth}
+            onResizePointerDown={startRightSidebarResize}
+            onResizeStep={setClampedRightSidebarWidth}
+          /> : null}
+        </div>
       </main>
       {structurePreviewNode ? (
         <StructurePreviewDialog
@@ -3399,7 +3744,7 @@ function ImportIssueDialog({ issue, onClose }: { issue: ImportIssueDialogState; 
 function projectSaveInput(project: ProjectSummary, snapshot: ProjectWorkspaceSnapshot, lifecycleGeneration: number): ProjectSaveInput {
   return {
     project, files: snapshot.files, canvases: snapshot.canvases, activeCanvasId: snapshot.activeCanvasId,
-    energySettings: { baselineNodeId: snapshot.energyDisplayOptions.baselineNodeId, energySource: snapshot.energyDisplayOptions.energySource },
+    energySettings: snapshot.energySettings,
     lifecycleGeneration,
   }
 }
@@ -3507,120 +3852,12 @@ function canvasTabSnapshotFromWorkspace(snapshot: ProjectWorkspaceSnapshot): Can
     edges: snapshot.edges,
     barriers: snapshot.barriers,
     annotations: snapshot.annotations,
+    comparisonAnnotations: snapshot.comparisonAnnotations,
     viewport: snapshot.viewport,
     selectedNodeIds: snapshot.selectedNodeIds,
     selectedEdgeIds: snapshot.selectedEdgeIds,
     selectedBarrierIds: snapshot.selectedBarrierIds,
   }
-}
-
-function isEditablePasteTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName.toLowerCase()
-  return target.isContentEditable || tag === "input" || tag === "textarea" || tag === "select"
-}
-
-function imageFilesFromClipboardData(clipboardData: DataTransfer | null): File[] {
-  if (!clipboardData) return []
-  const files = Array.from(clipboardData.files ?? []).filter((file) => file.type.startsWith("image/"))
-  if (files.length > 0) return files
-  return Array.from(clipboardData.items ?? [])
-    .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
-    .map((item) => item.getAsFile())
-    .filter((file): file is File => file !== null && file.type.startsWith("image/"))
-}
-
-function clipboardMayContainImage(clipboardData: DataTransfer | null): boolean {
-  if (!clipboardData) return true
-  const types = Array.from(clipboardData.types ?? [])
-  if (types.length === 0) return true
-  return types.some((type) => (
-    type === "Files"
-    || type.startsWith("image/")
-    || type === "public.tiff"
-    || type === "public.png"
-  ))
-}
-
-async function imageFilesFromSystemClipboard(): Promise<File[]> {
-  const read = navigator.clipboard?.read
-  if (typeof read !== "function") return []
-  try {
-    const clipboardItems = await read.call(navigator.clipboard)
-    const files: File[] = []
-    for (const item of clipboardItems) {
-      const imageType = item.types.find((type) => type.startsWith("image/"))
-      if (!imageType) continue
-      const blob = await item.getType(imageType)
-      const extension = imageType.split("/")[1] || "png"
-      files.push(new File([blob], `Pasted image.${extension}`, { type: imageType }))
-    }
-    return files
-  } catch {
-    return []
-  }
-}
-
-function createCanvasAnnotationId(prefix: string): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") return `${prefix}-${globalThis.crypto.randomUUID()}`
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-}
-
-function isCanvasImageFile(file: File): boolean {
-  const lowerName = file.name.toLowerCase()
-  return file.type.startsWith("image/")
-    || lowerName.endsWith(".png")
-    || lowerName.endsWith(".jpg")
-    || lowerName.endsWith(".jpeg")
-    || lowerName.endsWith(".webp")
-    || lowerName.endsWith(".gif")
-}
-
-async function imageAnnotationFromFile(
-  file: File,
-  center: Point,
-): Promise<Extract<CanvasAnnotation, { type: "image" }> | null> {
-  if (file.size > maxCanvasImageFileBytes) return null
-  const dataUrl = await readFileAsDataUrl(file)
-  if (!dataUrl.startsWith("data:image/")) return null
-  const size = await imageSizeFromDataUrl(dataUrl)
-  const maxWidth = 260
-  const scale = Math.min(1, maxWidth / Math.max(1, size.width))
-  const width = Math.max(48, Math.round(size.width * scale))
-  const height = Math.max(48, Math.round(size.height * scale))
-  return {
-    id: createCanvasAnnotationId("image"),
-    type: "image",
-    position: {
-      x: Math.round(center.x - width / 2),
-      y: Math.round(center.y - height / 2),
-    },
-    dataUrl,
-    width,
-    height,
-    name: file.name || "Pasted image",
-  }
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "")
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read image clipboard item"))
-    reader.readAsDataURL(file)
-  })
-}
-
-function imageSizeFromDataUrl(dataUrl: string): Promise<{ width: number; height: number }> {
-  return new Promise((resolve) => {
-    const image = new Image()
-    image.onload = () => resolve({
-      width: image.naturalWidth || 240,
-      height: image.naturalHeight || 160,
-    })
-    image.onerror = () => resolve({ width: 240, height: 160 })
-    image.src = dataUrl
-  })
 }
 
 function buildEnergyRowsSignature(

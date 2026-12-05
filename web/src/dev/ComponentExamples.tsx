@@ -5,6 +5,7 @@ import { ChemicalFormula } from "@/app/ChemicalFormula"
 import { clamp, maxCanvasZoom, minCanvasZoom } from "@/app/canvasGeometry"
 import { ZoomControls } from "@/app/ZoomControls"
 import { WorkbenchToolbar } from "@/app/WorkbenchToolbar"
+import type { WorkbenchViewMode } from "@/app/projectWorkspace"
 import type { ToolbarPlacement } from "@/app/toolbarPlacement"
 import type { CanvasTabState } from "@/app/projectCanvasState"
 import { CommandPalette } from "@/app/CommandPalette"
@@ -16,16 +17,16 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty"
-import { Checkbox, Input, NativeSelect, PillSelect } from "@/components/ui/input"
+import { Checkbox, Input, NativeSelect } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { PropertyList } from "@/components/ui/property-list"
 import { SectionLabel } from "@/components/ui/section-label"
 import { SegmentedControl } from "@/components/ui/segmented-control"
+import { EnergySourceMenu } from "@/app/EnergySourceMenu"
 import { Sidebar, SidebarGroupLabel, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub } from "@/components/ui/sidebar"
 import { Switch } from "@/components/ui/switch"
 import { ToolButton } from "@/components/ui/tool-button"
-import { Tooltip } from "@/components/ui/tooltip"
 import { MiniInspector } from "./ReactionExample"
 import { exampleNodes, exampleEdges } from "./example-path"
 
@@ -115,12 +116,12 @@ const weights = [
 ]
 const radii = [
   { token: "control", utility: "rounded-control", use: "Buttons, inputs" },
-  { token: "sm", utility: "rounded-(--rxn-radius-sm)", use: "Rail rows, menu items" },
-  { token: "menu", utility: "rounded-menu", use: "Menus, popovers, badges, tool-sm" },
-  { token: "md", utility: "rounded-panel", use: "Dialogs, zoom controls, table panel" },
-  { token: "tool", utility: "rounded-tool", use: "Toolbar tools" },
-  { token: "lg", utility: "rounded-(--rxn-radius-lg)", use: "Docked toolbar ends" },
-  { token: "toolbar", utility: "rounded-toolbar", use: "Floating toolbar capsule" },
+  { token: "sm", utility: "rounded-(--rxn-radius-sm)", use: "Rail rows, menu items, segments, tool-sm" },
+  { token: "menu", utility: "rounded-menu", use: "Badges, compact surfaces" },
+  { token: "md", utility: "rounded-panel", use: "Menus, popovers, dialogs, zoom controls, table panel" },
+  { token: "tool", utility: "rounded-tool", use: "Toolbar tools, dropdown triggers, segmented wells" },
+  { token: "lg", utility: "rounded-(--rxn-radius-lg)", use: "Large panels" },
+  { token: "toolbar", utility: "rounded-toolbar", use: "Floating toolbar capsule (14px = 10px + 4px)" },
 ]
 const shadows = [
   { token: "sm", utility: "shadow-(--rxn-shadow-sm)", use: "Tooltip, selected segment" },
@@ -179,7 +180,7 @@ const buttonVariants = [
 ] as const
 const buttonSizes = [
   { size: "default", note: "34" }, { size: "sm", note: "30" }, { size: "icon", note: "34 square" }, { size: "icon-sm", note: "30 square" },
-  { size: "icon-xs", note: "24 square" }, { size: "tool", note: "36×34, r14" }, { size: "tool-sm", note: "30 square, r10" },
+  { size: "icon-xs", note: "24 square" }, { size: "tool", note: "34×34, r10" }, { size: "tool-sm", note: "30 square, r8" },
 ] as const
 const canvasTools = [
   { tool: "select", label: "Select tool", icon: MousePointer2 },
@@ -254,10 +255,8 @@ export function FieldExamples() {
       <div className="catalog-row"><Input className="w-56" aria-label="Project name" placeholder="Project name" /><Input compact type="search" className="w-48" aria-label="Search files" placeholder="Search files" />
         <Input compact disabled className="w-40" aria-label="Disabled input" value="Read only" readOnly /></div>
     </Specimen>
-    <Specimen title="Pill select" use="WorkbenchToolbar.tsx energy chip">
-      <div className="catalog-row"><PillSelect aria-label="Energy" value={energy} onChange={event => setEnergy(event.currentTarget.value as typeof energy)}>
-        <option value="gas">ΔEgas</option><option value="solution">ΔGsol</option></PillSelect>
-        <span className="catalog-feedback">{energy === "gas" ? "Gas-phase electronic energy" : "Solution free energy"}</span></div>
+    <Specimen title="Native energy selector" use="EnergySourceMenu in the canvas and path comparison">
+      <EnergySourceMenu value={energy} onChange={setEnergy} />
     </Specimen>
     <Specimen title="Segmented control" use="ReportPanels.tsx energy table mode; arrow keys, Home and End move the choice">
       <SegmentedControl label="Energy table mode" options={[{ value: "relative", label: "Relative" }, { value: "absolute", label: "Absolute" }]} value={tableMode} onChange={setTableMode} />
@@ -269,7 +268,7 @@ export function FieldExamples() {
         : <Button variant="outline" onClick={() => { setCreating(true); setStatus("") }}><FilePlus2 size={16} />New project</Button>}</div>
       <span role="status" className="catalog-feedback">{status}</span>
     </Specimen>
-    <Specimen title="Switch, checkbox and select" use="SettingsPanel.tsx switches and InspectorPanels.tsx candidate checkboxes; NativeSelect has no workbench entry yet">
+    <Specimen title="Switch, checkbox and select" use="SettingsPanel.tsx switches and decimal places, and InspectorPanels.tsx candidate checkboxes">
       <div className="catalog-settings-fields"><label htmlFor={unitId}>Energy unit</label>
         <NativeSelect id={unitId} value={unit} onChange={event => setUnit(event.target.value as typeof unit)}><option>kcal/mol</option><option value="kj/mol">kJ/mol</option><option value="hartree">Hartree</option></NativeSelect>
         <Switch checked={showValue} onCheckedChange={setShowValue}>Show relative energy</Switch>
@@ -411,9 +410,8 @@ export function OverlayExamples() {
         </Popover>
       </div>
     </Specimen>
-    <Specimen title="Tooltip" use="ToolButton in WorkbenchToolbar.tsx and ZoomControls.tsx; the PillSelect energy hint">
+    <Specimen title="Tooltip" use="ToolButton in WorkbenchToolbar.tsx and ZoomControls.tsx">
       <div className="catalog-row">
-        <Tooltip label="Solution free energy"><Button variant="outline">ΔGsol</Button></Tooltip>
         {(["top", "right", "bottom", "left"] as const).map(side => <ToolButton key={side} side={side} label={`Tooltip ${side}`}><Plus size={16} /></ToolButton>)}
       </div>
     </Specimen>
@@ -467,10 +465,11 @@ const dockedStyle = {
 export function CompositionExamples() {
   const [mode, setMode] = useState<ToolbarPlacement["mode"]>("floating")
   const [tool, setTool] = useState<"select" | "pan" | "text">("select")
-  const [viewMode, setViewMode] = useState<"canvas" | "table">("canvas")
+  const [viewMode, setViewMode] = useState<WorkbenchViewMode>("canvas")
   const [energy, setEnergy] = useState(defaultEnergyDisplayOptions)
   const [zoom, setZoom] = useState(1)
   const [history, setHistory] = useState(1)
+  const [maximized, setMaximized] = useState(false)
   const [status, setStatus] = useState("")
   const placement: ToolbarPlacement = mode === "floating" ? { mode, x: 0, y: 10 } : { mode, y: 10 }
   const rows = useMemo(() => energyTableRows(exampleNodes, energy, exampleEdges), [energy])
@@ -481,15 +480,19 @@ export function CompositionExamples() {
       <SegmentedControl label="Toolbar placement" options={placements} value={mode} onChange={setMode} />
       <div className="catalog-stage">
         <WorkbenchToolbar tool={tool} viewMode={viewMode} onSetTool={setTool} onSetViewMode={setViewMode}
-          energyDisplayOptions={energy} onEnergyDisplayOptionsChange={setEnergy}
+          energySource={energy.energySource} onEnergySourceChange={energySource => setEnergy(current => ({ ...current, energySource }))}
           canUndo={history > 0} canRedo={history < 2} onUndo={() => setHistory(h => h - 1)} onRedo={() => setHistory(h => h + 1)}
-          onAutoLayout={() => setStatus("Auto layout arranges nodes in the workbench")} onFitView={() => setZoom(1)} onInsertImage={() => setStatus("Insert image opens a file dialog in the workbench")}
+          showAutoLayout={viewMode !== "comparison"}
+          onAutoLayout={() => setStatus("Auto layout arranges nodes in the workbench")}
+          maximized={maximized}
+          onToggleMaximize={() => setMaximized(current => !current)}
+          onInsertImage={() => setStatus("Insert image opens a file dialog in the workbench")}
           placement={placement} onDragStart={() => setStatus("Dragging docks or floats the toolbar in the workbench")}
           style={mode === "floating" ? undefined : dockedStyle[mode] as CSSProperties} />
         <div className="catalog-stage-content" style={{ transform: `scale(${zoom})` }}><ChemicalFormula formula={node.formula} /></div>
         <div className="catalog-stage-zoom"><ZoomControls zoom={zoom} onZoomIn={() => setZoom(z => clamp(z * 1.12, minCanvasZoom, maxCanvasZoom))} onZoomOut={() => setZoom(z => clamp(z * 0.88, minCanvasZoom, maxCanvasZoom))} onReset={() => setZoom(1)} /></div>
       </div>
-      <small className="catalog-feedback">{tool} tool · {viewMode} view · {energy.energySource === "gas" ? "ΔEgas" : "ΔGsol"} · {Math.round(zoom * 100)}%</small>
+      <small className="catalog-feedback">{tool} tool · {viewMode} view · {energy.energySource === "gas" ? "ΔE" : "ΔG"} · {Math.round(zoom * 100)}%</small>
       <p role="status" className="catalog-feedback">{status}</p>
     </Specimen>
     <Specimen title="Node inspector" use="InspectorPanels.tsx NodeInspector, composed from SectionLabel, Badge, PropertyList, Button and ToolButton">

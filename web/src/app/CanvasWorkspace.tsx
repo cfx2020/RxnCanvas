@@ -1,5 +1,7 @@
 import { EmptyState } from "@/components/ui/empty"
 import { ZoomControls } from "./ZoomControls"
+import { CanvasAnnotationView } from "./CanvasAnnotationView"
+import { autoTextBoxWidthForValue, estimatedInlineTextWidth } from "./canvasAnnotations"
 import {
   memo,
   useEffect,
@@ -20,6 +22,7 @@ import {
   createMinimapGeometry,
   fallbackCanvasSize,
   flowNodeSize,
+  isDefaultCanvasZoom,
   minimapRectStyle,
   minimapSize,
   viewportFromCanvasWheel,
@@ -138,36 +141,6 @@ function capsuleWidthForLabel(
 ) {
   const text = label.trim() || "Add label"
   return clamp(Math.ceil(estimatedInlineTextWidth(text) + options.padding), options.min, options.max)
-}
-
-function estimatedInlineTextWidth(text: string): number {
-  const textWidth = Array.from(text).reduce((width, char) => {
-    if (/\s/.test(char)) return width + 4
-    if (/[\u3400-\u9fff]/.test(char)) return width + 12
-    if (/[A-Z0-9Δ‡+=./()[\]{}–—-]/.test(char)) return width + 8.2
-    return width + 6.8
-  }, 0)
-  return textWidth
-}
-
-function autoTextBoxWidthForValue(
-  value: string,
-  options: { placeholder: string; min: number; max: number; padding: number },
-) {
-  const text = value.length > 0 ? value : options.placeholder
-  const longestLine = text.split(/\r?\n/).reduce((longest, line) => (
-    estimatedInlineTextWidth(line) > estimatedInlineTextWidth(longest) ? line : longest
-  ), "")
-  return clamp(Math.ceil(estimatedInlineTextWidth(longestLine || options.placeholder) + options.padding), options.min, options.max)
-}
-
-function canvasTextAnnotationWidth(text: string) {
-  return autoTextBoxWidthForValue(text, {
-    placeholder: "Text",
-    min: 72,
-    max: 420,
-    padding: 26,
-  })
 }
 
 export const CanvasSurface = memo(function CanvasSurface({
@@ -532,6 +505,7 @@ export const CanvasSurface = memo(function CanvasSurface({
             solvationStatus={solvationPairStatusForNode(node, fileById, solvationPairPresenceByGroup)}
             energySource={energyDisplayOptions.energySource}
             outputUnit={energyDisplayOptions.outputUnit}
+            decimalPlaces={energyDisplayOptions.decimalPlaces}
             energyBaseline={node.id === relativeZeroNodeId}
             onPointerDown={stableOnNodePointerDown}
             onResizePointerDown={stableOnNodeResizePointerDown}
@@ -590,13 +564,17 @@ export const CanvasSurface = memo(function CanvasSurface({
             key={annotation.id}
             annotation={annotation}
             editing={annotation.id === editingAnnotationId}
-            viewport={viewport}
+            zoom={viewport.zoom}
             onBeginEdit={onBeginEditAnnotation}
             onBeginMove={onBeginMoveAnnotation}
             onMove={onMoveAnnotation}
             onUpdateText={onUpdateTextAnnotation}
             onDelete={onDeleteAnnotation}
-            onOpenContextMenu={onOpenContextMenu}
+            onOpenContextMenu={({ x, y, annotationId }) => onOpenContextMenu({
+              x,
+              y,
+              target: { kind: "annotation", annotationId },
+            })}
           />
         ))}
         {rubberBandDraft ? <CanvasRubberBand draft={rubberBandDraft} /> : null}
@@ -625,213 +603,6 @@ function CanvasRubberBand({ draft }: { draft: Extract<DragState, { kind: "rubber
   )
 }
 
-function CanvasAnnotationView({
-  annotation,
-  editing,
-  viewport,
-  onBeginEdit,
-  onBeginMove,
-  onMove,
-  onUpdateText,
-  onDelete,
-  onOpenContextMenu,
-}: {
-  annotation: CanvasAnnotation
-  editing: boolean
-  viewport: CanvasViewport
-  onBeginEdit: (annotationId: string) => void
-  onBeginMove: (annotationId: string) => void
-  onMove: (annotationId: string, position: Point) => void
-  onUpdateText: (annotationId: string, text: string) => void
-  onDelete: (annotationId: string) => void
-  onOpenContextMenu: (request: CanvasContextMenuRequest) => void
-}) {
-  const annotationText = annotation.type === "text" ? annotation.text : ""
-  const [textDraft, setTextDraft] = useState(annotationText)
-  const [dragging, setDragging] = useState(false)
-  const imageDragRef = useRef<{
-    pointerId: number
-    start: Point
-    origin: Point
-    moved: boolean
-  } | null>(null)
-  useEffect(() => {
-    if (annotation.type === "text" && !editing) setTextDraft(annotation.text)
-  }, [annotation, editing])
-
-  const openAnnotationContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    event.stopPropagation()
-    onOpenContextMenu({
-      x: event.clientX,
-      y: event.clientY,
-      target: { kind: "annotation", annotationId: annotation.id },
-    })
-  }
-
-  if (annotation.type === "image") {
-    const startImageDrag = (event: PointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
-      event.preventDefault()
-      event.stopPropagation()
-      event.currentTarget.setPointerCapture?.(event.pointerId)
-      imageDragRef.current = {
-        pointerId: event.pointerId,
-        start: { x: event.clientX, y: event.clientY },
-        origin: annotation.position,
-        moved: false,
-      }
-    }
-
-    const moveImageDrag = (event: PointerEvent<HTMLDivElement>) => {
-      const drag = imageDragRef.current
-      if (!drag || drag.pointerId !== event.pointerId) return
-      event.preventDefault()
-      event.stopPropagation()
-      const dx = event.clientX - drag.start.x
-      const dy = event.clientY - drag.start.y
-      if (!drag.moved) {
-        if (Math.hypot(dx, dy) < 2) return
-        drag.moved = true
-        setDragging(true)
-        onBeginMove(annotation.id)
-      }
-      onMove(annotation.id, {
-        x: drag.origin.x + dx / viewport.zoom,
-        y: drag.origin.y + dy / viewport.zoom,
-      })
-    }
-
-    const endImageDrag = (event: PointerEvent<HTMLDivElement>) => {
-      const drag = imageDragRef.current
-      if (!drag || drag.pointerId !== event.pointerId) return
-      event.preventDefault()
-      event.stopPropagation()
-      event.currentTarget.releasePointerCapture?.(event.pointerId)
-      imageDragRef.current = null
-      setDragging(false)
-    }
-
-    return (
-      <div
-        className={`canvas-annotation canvas-image-annotation${dragging ? " is-dragging" : ""}`}
-        style={{
-          transform: `translate(${annotation.position.x}px, ${annotation.position.y}px)`,
-          width: annotation.width,
-          height: annotation.height,
-        }}
-        onPointerDown={startImageDrag}
-        onPointerMove={moveImageDrag}
-        onPointerUp={endImageDrag}
-        onPointerCancel={endImageDrag}
-        onContextMenu={openAnnotationContextMenu}
-      >
-        <img src={annotation.dataUrl} alt={annotation.name ?? "Pasted canvas image"} draggable={false} />
-      </div>
-    )
-  }
-
-  const textWidth = canvasTextAnnotationWidth(editing ? textDraft : annotation.text)
-
-  return (
-    <div
-      className={`canvas-annotation canvas-text-annotation${editing ? " is-editing" : ""}`}
-      style={{
-        transform: `translate(${annotation.position.x}px, ${annotation.position.y}px)`,
-        width: textWidth,
-      }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onContextMenu={openAnnotationContextMenu}
-      onDoubleClick={(event) => {
-        event.stopPropagation()
-        onBeginEdit(annotation.id)
-      }}
-    >
-      {editing ? (
-        <CanvasTextAnnotationEditor
-          annotation={annotation}
-          onUpdateText={onUpdateText}
-          onDelete={onDelete}
-          onDraftChange={setTextDraft}
-        />
-      ) : (
-        <button
-          type="button"
-          className="canvas-text-annotation-button"
-          aria-label={`Edit canvas text ${annotation.text || "empty"}`}
-          onClick={(event) => {
-            event.stopPropagation()
-            onBeginEdit(annotation.id)
-          }}
-        >
-          {annotation.text || "Text"}
-        </button>
-      )}
-    </div>
-  )
-}
-
-function CanvasTextAnnotationEditor({
-  annotation,
-  onUpdateText,
-  onDelete,
-  onDraftChange,
-}: {
-  annotation: Extract<CanvasAnnotation, { type: "text" }>
-  onUpdateText: (annotationId: string, text: string) => void
-  onDelete: (annotationId: string) => void
-  onDraftChange: (text: string) => void
-}) {
-  const [value, setValue] = useState(annotation.text)
-  const inputRef = useRef<HTMLTextAreaElement | null>(null)
-  const finishedRef = useRef(false)
-
-  useEffect(() => {
-    setValue(annotation.text)
-    onDraftChange(annotation.text)
-  }, [annotation.text, onDraftChange])
-
-  useEffect(() => {
-    inputRef.current?.focus()
-    inputRef.current?.select()
-  }, [])
-
-  const finish = (apply: boolean) => {
-    if (finishedRef.current) return
-    finishedRef.current = true
-    const next = apply ? value.trim() : annotation.text.trim()
-    if (next) onUpdateText(annotation.id, next)
-    else onDelete(annotation.id)
-  }
-
-  return (
-    <textarea
-      ref={inputRef}
-      className="canvas-text-annotation-input"
-      aria-label="Canvas text"
-      value={value}
-      placeholder="Type…"
-      rows={1}
-      onChange={(event) => {
-        setValue(event.currentTarget.value)
-        onDraftChange(event.currentTarget.value)
-      }}
-      onBlur={() => finish(true)}
-      onKeyDown={(event) => {
-        event.stopPropagation()
-        if (event.key === "Enter" && !event.shiftKey) {
-          event.preventDefault()
-          finish(true)
-        }
-        if (event.key === "Escape") {
-          event.preventDefault()
-          finish(false)
-        }
-      }}
-    />
-  )
-}
-
 const ReactionNodeCard = memo(function ReactionNodeCard({
   node,
   coordinatePreview,
@@ -847,6 +618,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   solvationStatus,
   energySource,
   outputUnit,
+  decimalPlaces,
   energyBaseline,
   onPointerDown,
   onResizePointerDown,
@@ -877,6 +649,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   solvationStatus: NodeSolvationStatus
   energySource: EnergyDisplayOptions["energySource"]
   outputUnit: EnergyDisplayOptions["outputUnit"]
+  decimalPlaces?: number
   energyBaseline: boolean
   onPointerDown: (event: PointerEvent<HTMLElement>, node: FlowNode) => void
   onResizePointerDown: (event: PointerEvent<HTMLElement>, node: FlowNode) => void
@@ -901,7 +674,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   const nodeStatusLight = solvationStatus === "missing-solution" || solvationStatus === "missing-gas" ? "missing" : (node.sourceStatus ?? solvationStatus)
   const relativeEnergySymbol = energySource === "solution" ? "ΔG" : "ΔE"
   const cardSize = flowNodeSize(node)
-  const relativeEnergyLabel = formatNodeCardRelativeEnergy(relativeEnergy, outputUnit)
+  const relativeEnergyLabel = formatNodeCardRelativeEnergy(relativeEnergy, outputUnit, decimalPlaces)
   const hideRelativeEnergy = relativeRole === "addition-term" || relativeRole === "release-term" || relativeRole === "participant-term"
   const cardWidth = cardSize.width
   const previewSize = {
@@ -1076,9 +849,9 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   )
 }, areReactionNodeCardPropsEqual)
 
-function formatNodeCardRelativeEnergy(value: number | null, unit: EnergyDisplayOptions["outputUnit"]): string {
+function formatNodeCardRelativeEnergy(value: number | null, unit: EnergyDisplayOptions["outputUnit"], decimalPlaces?: number): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "pending"
-  return formatRelativeEnergyValue(relativeEnergyValueFromKcal(value, unit), unit)
+  return formatRelativeEnergyValue(relativeEnergyValueFromKcal(value, unit), unit, decimalPlaces)
 }
 
 function nodeEnergyStripTitle(symbol: string, role: EnergyTableRow["relativeRole"]): string {
@@ -1192,6 +965,7 @@ type ReactionNodeCardComparableProps = {
   outputUnit: EnergyDisplayOptions["outputUnit"]
   energyBaseline: boolean
   renameRequested: boolean
+  decimalPlaces?: number
 }
 
 function areReactionNodeCardPropsEqual(
@@ -1212,6 +986,7 @@ function areReactionNodeCardPropsEqual(
     && previous.solvationStatus === next.solvationStatus
     && previous.energySource === next.energySource
     && previous.outputUnit === next.outputUnit
+    && previous.decimalPlaces === next.decimalPlaces
     && previous.energyBaseline === next.energyBaseline
     && previous.renameRequested === next.renameRequested
 }
@@ -1759,7 +1534,10 @@ export function MiniMap({
 
   const minimapRef = useRef<HTMLButtonElement | null>(null)
 
+  const showMinimap = !isDefaultCanvasZoom(viewport.zoom)
+
   useEffect(() => {
+    if (!showMinimap) return () => undefined
     const minimap = minimapRef.current
     if (!minimap) return () => undefined
 
@@ -1779,7 +1557,7 @@ export function MiniMap({
 
     minimap.addEventListener("wheel", handleWheel, { passive: false })
     return () => minimap.removeEventListener("wheel", handleWheel)
-  }, [canvasRef, canvasSize, onViewportChange, setCanvasSize, viewport])
+  }, [canvasRef, canvasSize, onViewportChange, setCanvasSize, showMinimap, viewport])
 
   useEffect(() => () => {
     if (previewFrameRef.current !== null) window.cancelAnimationFrame(previewFrameRef.current)
@@ -1897,36 +1675,38 @@ export function MiniMap({
   }
   return (
     <div className="minimap-stack">
-      <button
-        ref={minimapRef}
-        type="button"
-        className="minimap"
-        aria-label="Navigate graph minimap"
-        title="Navigate graph minimap"
-        onPointerDown={beginDrag}
-        onPointerMove={updateDrag}
-        onPointerUp={commitDrag}
-        onPointerCancel={cancelDrag}
-      >
-        {geometry.nodes.map((node) => (
+      {showMinimap ? (
+        <button
+          ref={minimapRef}
+          type="button"
+          className="minimap"
+          aria-label="Navigate graph minimap"
+          title="Navigate graph minimap"
+          onPointerDown={beginDrag}
+          onPointerMove={updateDrag}
+          onPointerUp={commitDrag}
+          onPointerCancel={cancelDrag}
+        >
+          {geometry.nodes.map((node) => (
+            <span
+              key={node.id}
+              className={selectedNodeIdSet.has(node.id) ? "minimap-node is-selected" : "minimap-node"}
+              style={{
+                left: `${node.left}px`,
+                top: `${node.top}px`,
+                width: `${node.width}px`,
+                height: `${node.height}px`,
+              }}
+              aria-hidden="true"
+            />
+          ))}
           <span
-            key={node.id}
-            className={selectedNodeIdSet.has(node.id) ? "minimap-node is-selected" : "minimap-node"}
-            style={{
-              left: `${node.left}px`,
-              top: `${node.top}px`,
-              width: `${node.width}px`,
-              height: `${node.height}px`,
-            }}
+            className={draftGeometry ? "minimap-window is-draft" : "minimap-window"}
+            style={minimapRectStyle((draftGeometry ?? geometry).viewportWindow)}
             aria-hidden="true"
           />
-        ))}
-        <span
-          className={draftGeometry ? "minimap-window is-draft" : "minimap-window"}
-          style={minimapRectStyle((draftGeometry ?? geometry).viewportWindow)}
-          aria-hidden="true"
-        />
-      </button>
+        </button>
+      ) : null}
       <ZoomControls zoom={viewport.zoom} onZoomIn={onZoomIn} onZoomOut={onZoomOut} onReset={onReset} />
     </div>
   )

@@ -27,7 +27,7 @@ Shared values live in [`web/src/app/tokens.css`](../../web/src/app/tokens.css). 
 | Fonts | `--font-ui`: system UI stack; `--font-mono`: code and raw numerical expressions. No separate menu font. |
 | Type scale | `--rxn-font-micro/caption/small/ui/body/label/large/subtitle/heading/title/display`: 9 / 10 / 11 / 12 / 13 / 14 / 15 / 16 / 18 / 19 / 24px |
 | Weights | `--rxn-weight-regular/medium/strong` (400 / 650 / 850); Tailwind `font-medium` and `font-semibold` map to medium and strong |
-| Radii | `--rxn-radius-control/sm/menu/md/tool/lg/toolbar/pill` (6 / 8 / 10 / 12 / 14 / 16 / 22 / 999px); `rounded-panel` uses md |
+| Radii | `--rxn-radius-control/sm/menu/md/tool/lg/toolbar/pill` (6 / 8 / 10 / 12 / 10 / 16 / 14 / 999px). `rounded-panel` uses md. |
 | Shadows | `--rxn-shadow-sm` for small controls and tooltips, `--rxn-shadow-panel` for menus and floating canvas chrome, `--rxn-shadow-float` for dialogs, `--rxn-shadow-pressed` for the active canvas tool |
 | Control heights | `--rxn-control-height` (34px) and `--rxn-control-height-compact` (30px) |
 | Label tracking | `--rxn-tracking-label` (0.1em) for uppercase section labels and status badges |
@@ -53,8 +53,8 @@ Use these thresholds for new work. Media queries use literal widths because CSS 
 ## Component and interaction rules
 
 - **Buttons:** use the shared UI font and Lucide icons (normally 15–16px). Keep labels action-oriented. Icon-only controls need an accessible name and a tooltip. Use teal for selected or primary actions, not every button.
-- **Panels:** keep the inspector flat and quiet. Group facts with spacing, not per-row rules; one hairline separates inspector sections. Menus use the menu radius and one restrained shadow; avoid nested cards or full-screen dimming for the settings popover.
-- **Canvas chrome:** the floating toolbar is a 22px capsule over the canvas with 36×34 tools (`ToolButton`, radius 14) and 24px dividers; the pressed tool is a mint tile with `--rxn-shadow-pressed`. The zoom group uses the same surface with 30px tools. Window titlebar toggles stay neutral and do not show a pressed fill.
+- **Panels:** keep the inspector flat and quiet. Group facts with spacing, not per-row rules; one hairline separates inspector sections. Dropdown menus use the 12px panel radius with 8px item corners and a single shadow. Avoid nested cards or full-screen dimming for the settings popover.
+- **Canvas chrome:** the canvas and path comparison share a 44px-high horizontal `FloatingToolbar` with 14px corners and 4px padding. Canvas tools are 34px square with 10px corners. The active tool has a mint fill and an inset outline. Both toolbars start their commands with the same view switch, whose 30px buttons have 8px corners. The canvas handle supports left and right docking. The zoom group uses the same surface with 30px tools. Window titlebar toggles stay neutral.
 - **Settings:** show one label per category. Current theme/unit appears only in the expanded options with a checkmark. Keep Gaussian and text opener entries in the client. No duplicated title, close button or summary line; outside click and Escape dismiss, then restore focus to the trigger.
 - **Status:** normal/selected uses accent, attention/running uses amber, failed/destructive uses danger, unknown uses muted. Always pair color with text or an icon; never infer successful parsing merely from an unknown status.
 - **Focus:** use `:focus-visible`, an accent outline (normally 2px) or `--rxn-focus` ring. Never remove the only focus indicator. Dialogs contain Tab navigation; Escape closes; opening and closing preserve a meaningful focus target.
@@ -68,7 +68,7 @@ Run `npm run dev` in `web/` and open [the component library](http://127.0.0.1:51
 Check [`web/src/components/ui/`](../../web/src/components/ui/) and the existing workflow before adding a control. Import components through `@/components/ui/`.
 
 - `Button` and `ToolButton` supply actions for forms and the canvas toolbar. Variants: `default`, `outline`, `ghost`, `tool` (canvas tools), `soft` (tinted inspector actions), `destructive`, `row`, `segment`; sizes include `icon-xs` (rail headings), `tool` and `tool-sm`. `ToolButton` shares its accessible name with its tooltip by default. The minimap and the catalog use `ZoomControls` for the zoom readout and actions. `Kbd` displays shortcuts in the command palette.
-- `Input`, `NativeSelect`, `PillSelect` (the toolbar energy choice), `Checkbox`, `Switch` and `SegmentedControl` cover text, choices, settings and display modes. Both project creation entry points use `CreateProjectForm`.
+- `Input`, `NativeSelect`, `Checkbox`, `Switch` and `SegmentedControl` cover text, choices, settings and display modes. Canvas and path comparison share the native `EnergySourceMenu` with two options, ΔE<sub>gas</sub> and ΔG<sub>sol</sub>. Settings → Energy controls the relative energy unit and decimal places for both views. The vibration selector uses `SelectMenu`. The route menu shares its `Button` select variant and dropdown surface, with columns for the route name, maximum barrier and end energy. Both project creation entry points use `CreateProjectForm`.
 - `Sidebar` and `Tabs` form the navigation surfaces. `SidebarGroupLabel`, `SidebarMenuItem`, `SidebarMenuButton`, `SidebarMenuAction` (revealed on hover, focus or while its menu is open) and `SidebarMenuSub` build the project, canvas and file rows. `DropdownMenu`, `Popover` and `Dialog` handle positioning, keyboard interaction and focus. Confirmation and candidate dialogs share `DialogFooter`.
 - `Table` keeps the energy grid scrollable inside its panel. `PropertyList` lays out node and source facts. `Badge` displays termination state and `EmptyState` presents empty views in the canvas, energy table and inspector.
 

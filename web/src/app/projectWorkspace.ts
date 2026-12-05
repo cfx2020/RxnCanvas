@@ -4,15 +4,16 @@ import type {
   FlowBarrier,
   FlowEdge,
   FlowNode,
+  ProjectEnergySettings,
   ProjectSummary,
   RxnCanvasProjectCanvas,
   RxnCanvasProjectPackage,
   SourceFile,
 } from "../domain/projectPackages"
 import { reconcileEdgeDerivedPathRoles } from "../domain/reactionGraphRoles"
-import { defaultEnergyDisplayOptions, type EnergyDisplayOptions } from "./energyDisplay"
+import { defaultProjectEnergySettings } from "./energyDisplay"
 
-export type WorkbenchViewMode = "canvas" | "table"
+export type WorkbenchViewMode = "canvas" | "table" | "comparison"
 export type WorkbenchInspectorMode = "inspector" | "export"
 
 export type CanvasEditSnapshot = {
@@ -35,6 +36,7 @@ export type ProjectWorkspaceSnapshot = {
   edges: FlowEdge[]
   barriers: FlowBarrier[]
   annotations?: CanvasAnnotation[]
+  comparisonAnnotations?: CanvasAnnotation[]
   viewport: CanvasViewport
   selectedNodeIds: string[]
   selectedEdgeIds: string[]
@@ -42,7 +44,7 @@ export type ProjectWorkspaceSnapshot = {
   selectedFileId: string | null
   selectedFileIds: string[]
   lastSelectedFileId: string | null
-  energyDisplayOptions: EnergyDisplayOptions
+  energySettings: ProjectEnergySettings
   viewMode: WorkbenchViewMode
   inspectorMode: WorkbenchInspectorMode
 }
@@ -69,6 +71,7 @@ export function emptyProjectWorkspace(viewport: CanvasViewport, projectLabel = "
     edges: [],
     barriers: [],
     annotations: [],
+    comparisonAnnotations: [],
     viewport,
     selectedNodeIds: [],
     selectedEdgeIds: [],
@@ -76,7 +79,7 @@ export function emptyProjectWorkspace(viewport: CanvasViewport, projectLabel = "
     selectedFileId: null,
     selectedFileIds: [],
     lastSelectedFileId: null,
-    energyDisplayOptions: { ...defaultEnergyDisplayOptions },
+    energySettings: { ...defaultProjectEnergySettings },
     viewMode: "canvas",
     inspectorMode: "inspector",
   }
@@ -126,6 +129,7 @@ export function projectWorkspaceSnapshot(snapshot: ProjectWorkspaceSnapshot): Pr
     edges: activeEdges,
     barriers: snapshot.barriers.map((barrier) => ({ ...barrier })),
     annotations: cloneCanvasAnnotations(snapshot.annotations ?? []),
+    comparisonAnnotations: cloneCanvasAnnotations(snapshot.comparisonAnnotations ?? []),
     viewport: { ...snapshot.viewport },
     selectedNodeIds: [...snapshot.selectedNodeIds],
     selectedEdgeIds: [...snapshot.selectedEdgeIds],
@@ -144,6 +148,7 @@ export function projectWorkspaceSnapshot(snapshot: ProjectWorkspaceSnapshot): Pr
     edges: activeCanvas.edges.map((edge) => ({ ...edge })),
     barriers: activeCanvas.barriers.map((barrier) => ({ ...barrier })),
     annotations: cloneCanvasAnnotations(activeCanvas.annotations ?? []),
+    comparisonAnnotations: cloneCanvasAnnotations(activeCanvas.comparisonAnnotations ?? []),
     viewport: { ...activeCanvas.viewport },
     selectedNodeIds: [...activeCanvas.selectedNodeIds],
     selectedEdgeIds: [...activeCanvas.selectedEdgeIds],
@@ -151,7 +156,7 @@ export function projectWorkspaceSnapshot(snapshot: ProjectWorkspaceSnapshot): Pr
     selectedFileId: snapshot.selectedFileId,
     selectedFileIds: [...snapshot.selectedFileIds],
     lastSelectedFileId: snapshot.lastSelectedFileId,
-    energyDisplayOptions: { ...snapshot.energyDisplayOptions },
+    energySettings: { ...snapshot.energySettings },
     viewMode: snapshot.viewMode,
     inspectorMode: snapshot.inspectorMode,
   }
@@ -425,6 +430,7 @@ export function projectCanvasSnapshot(canvas: ProjectCanvasSnapshot): ProjectCan
     edges,
     barriers: canvas.barriers.map((barrier) => ({ ...barrier })),
     annotations: cloneCanvasAnnotations(canvas.annotations ?? []),
+    comparisonAnnotations: cloneCanvasAnnotations(canvas.comparisonAnnotations ?? []),
     viewport: { ...canvas.viewport },
     selectedNodeIds: [...canvas.selectedNodeIds],
     selectedEdgeIds: [...canvas.selectedEdgeIds],
@@ -440,6 +446,7 @@ export function emptyProjectCanvas(id: string, label: string, viewport: CanvasVi
     edges: [],
     barriers: [],
     annotations: [],
+    comparisonAnnotations: [],
     viewport: { ...viewport },
     selectedNodeIds: [],
     selectedEdgeIds: [],
@@ -463,6 +470,7 @@ export function activeCanvasSnapshot(snapshot: ProjectWorkspaceSnapshot): Projec
     edges: snapshot.edges.map((edge) => ({ ...edge })),
     barriers: snapshot.barriers.map((barrier) => ({ ...barrier })),
     annotations: cloneCanvasAnnotations(snapshot.annotations ?? []),
+    comparisonAnnotations: cloneCanvasAnnotations(snapshot.comparisonAnnotations ?? []),
     viewport: { ...snapshot.viewport },
     selectedNodeIds: [...snapshot.selectedNodeIds],
     selectedEdgeIds: [...snapshot.selectedEdgeIds],
@@ -486,6 +494,7 @@ export function projectWorkspaceWithActiveCanvas(
       edges: nextActiveCanvas.edges,
       barriers: nextActiveCanvas.barriers,
       annotations: nextActiveCanvas.annotations ?? [],
+      comparisonAnnotations: nextActiveCanvas.comparisonAnnotations ?? [],
       viewport: nextActiveCanvas.viewport,
       selectedNodeIds: nextActiveCanvas.selectedNodeIds,
       selectedEdgeIds: nextActiveCanvas.selectedEdgeIds,
@@ -507,6 +516,7 @@ export function projectWorkspaceFromPackage(projectPackage: RxnCanvasProjectPack
     edges: projectPackage.edges ?? [],
     barriers: projectPackage.barriers ?? [],
     annotations: [],
+    comparisonAnnotations: [],
     viewport: projectPackage.viewport ?? { x: 0, y: 0, zoom: 1 },
     selectedNodeIds: projectPackage.nodes?.[0]?.id ? [projectPackage.nodes[0].id] : [],
     selectedEdgeIds: [],
@@ -522,6 +532,7 @@ export function projectWorkspaceFromPackage(projectPackage: RxnCanvasProjectPack
     edges: activeCanvas?.edges ?? [],
     barriers: activeCanvas?.barriers ?? [],
     annotations: activeCanvas?.annotations ?? [],
+    comparisonAnnotations: activeCanvas?.comparisonAnnotations ?? [],
     viewport: activeCanvas?.viewport ?? { x: 0, y: 0, zoom: 1 },
     selectedNodeIds: activeCanvas?.selectedNodeIds ?? [],
     selectedEdgeIds: activeCanvas?.selectedEdgeIds ?? [],
@@ -529,7 +540,7 @@ export function projectWorkspaceFromPackage(projectPackage: RxnCanvasProjectPack
     selectedFileId: projectPackage.files[0]?.id ?? null,
     selectedFileIds: projectPackage.files[0]?.id ? [projectPackage.files[0].id] : [],
     lastSelectedFileId: projectPackage.files[0]?.id ?? null,
-    energyDisplayOptions: { ...defaultEnergyDisplayOptions, ...projectPackage.energySettings },
+    energySettings: { ...defaultProjectEnergySettings, ...projectPackage.energySettings },
     viewMode: "canvas",
     inspectorMode: "inspector",
   })

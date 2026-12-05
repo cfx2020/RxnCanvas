@@ -77,7 +77,9 @@ export function graphRows(project, previous) {
   project.canvases.forEach((canvas) => {
     const here = (row) => row.canvas_id === canvas.id
     const nodeKeys = sortKeys("nodes", here, canvas.nodes.map(node => node.id)), edgeKeys = sortKeys("edges", here, (canvas.edges ?? []).map(edge => edge.id))
-    const barrierKeys = sortKeys("barriers", here, (canvas.barriers ?? []).map(barrier => barrier.id)), annotationKeys = sortKeys("annotations", here, (canvas.annotations ?? []).map(annotation => annotation.id))
+    const barrierKeys = sortKeys("barriers", here, (canvas.barriers ?? []).map(barrier => barrier.id))
+    const annotationKeys = sortKeys("annotations", row => here(row) && (row.surface ?? "canvas") === "canvas", (canvas.annotations ?? []).map(annotation => annotation.id))
+    const comparisonAnnotationKeys = sortKeys("annotations", row => here(row) && row.surface === "comparison", (canvas.comparisonAnnotations ?? []).map(annotation => annotation.id))
     rows.canvases.push({ id: canvas.id, position: canvasKeys.get(canvas.id), label: canvas.label, viewport_x: canvas.viewport.x, viewport_y: canvas.viewport.y, viewport_zoom: canvas.viewport.zoom,
       selected_node_ids: JSON.stringify(canvas.selectedNodeIds ?? []), selected_edge_ids: JSON.stringify(canvas.selectedEdgeIds ?? []), selected_barrier_ids: JSON.stringify(canvas.selectedBarrierIds ?? []) })
     const seen = new Set()
@@ -95,7 +97,9 @@ export function graphRows(project, previous) {
       rows.edges.push({ canvas_id: canvas.id, id: edge.id, position: edgeKeys.get(edge.id), source_node_id: edge.sourceId, target_node_id: edge.targetId, label: edge.label, step_role: nul(edge.stepRole), path_edge_id: nul(edge.pathEdgeId) }) })
     ;(canvas.barriers ?? []).forEach((barrier) => {
       rows.barriers.push({ canvas_id: canvas.id, id: barrier.id, position: barrierKeys.get(barrier.id), source_node_id: barrier.sourceId, target_node_id: barrier.targetId, label: nul(barrier.label) }) })
-    ;(canvas.annotations ?? []).forEach((annotation) => rows.annotations.push({ canvas_id: canvas.id, id: annotation.id, position: annotationKeys.get(annotation.id), type: annotation.type, x: annotation.position.x, y: annotation.position.y,
+    ;(canvas.annotations ?? []).forEach((annotation) => rows.annotations.push({ canvas_id: canvas.id, surface: "canvas", id: annotation.id, position: annotationKeys.get(annotation.id), type: annotation.type, x: annotation.position.x, y: annotation.position.y,
+      width: nul(annotation.width), height: nul(annotation.height), text: annotation.type === "text" ? annotation.text : null, image_file: nul(annotation.imageFile), image_media_type: nul(annotation.imageMediaType), image_label: nul(annotation.name) }))
+    ;(canvas.comparisonAnnotations ?? []).forEach((annotation) => rows.annotations.push({ canvas_id: canvas.id, surface: "comparison", id: annotation.id, position: comparisonAnnotationKeys.get(annotation.id), type: annotation.type, x: annotation.position.x, y: annotation.position.y,
       width: nul(annotation.width), height: nul(annotation.height), text: annotation.type === "text" ? annotation.text : null, image_file: nul(annotation.imageFile), image_media_type: nul(annotation.imageMediaType), image_label: nul(annotation.name) }))
   })
   validateRows(rows)
@@ -142,7 +146,7 @@ export function sourceRows(file, position = 0) {
   return { rows, storedFile }
 }
 // state-based diff over rows: the only thing the renderer sends at Save
-export const keyColumns = { project: ["id"], canvases: ["id"], nodes: ["canvas_id", "id"], node_corrections: ["canvas_id", "node_id", "id"], node_structures: ["canvas_id", "node_id"], edges: ["canvas_id", "id"], barriers: ["canvas_id", "id"], annotations: ["canvas_id", "id"] }
+export const keyColumns = { project: ["id"], canvases: ["id"], nodes: ["canvas_id", "id"], node_corrections: ["canvas_id", "node_id", "id"], node_structures: ["canvas_id", "node_id"], edges: ["canvas_id", "id"], barriers: ["canvas_id", "id"], annotations: ["canvas_id", "surface", "id"] }
 export function diffRows(baseline, current) {
   const tables = {}
   for (const table of GRAPH_TABLES) {
@@ -196,7 +200,8 @@ export function decodeOverview(overview, projectId, details = {}) {
   })
   const nodeRows = group(overview.nodes, row => row.canvas_id), edgeRows = group(overview.edges, row => row.canvas_id), barrierRows = group(overview.barriers, row => row.canvas_id)
   const manual = new Map(overview.node_structures.map(row => [`${row.canvas_id}\0${row.node_id}`, row])), corrections = group(overview.node_corrections, row => `${row.canvas_id}\0${row.node_id}`)
-  const annotationRows = group(overview.annotations, row => row.canvas_id)
+  const annotationRows = group(overview.annotations, row => `${row.canvas_id}\0${row.surface ?? "canvas"}`)
+  const decodeAnnotation = row => ({ id: row.id, type: row.type, position: { x: row.x, y: row.y }, width: row.width, height: row.height, text: row.text, imageFile: row.image_file, imageMediaType: row.image_media_type, name: row.image_label })
   const canvases = overview.canvases.map(canvas => ({ id: canvas.id, label: canvas.label, viewport: { x: canvas.viewport_x, y: canvas.viewport_y, zoom: canvas.viewport_zoom },
     selectedNodeIds: JSON.parse(canvas.selected_node_ids), selectedEdgeIds: JSON.parse(canvas.selected_edge_ids), selectedBarrierIds: JSON.parse(canvas.selected_barrier_ids),
     nodes: (nodeRows.get(canvas.id) ?? []).map(row => { const structure = manual.get(`${row.canvas_id}\0${row.id}`), list = corrections.get(`${row.canvas_id}\0${row.id}`)
@@ -207,6 +212,7 @@ export function decodeOverview(overview, projectId, details = {}) {
         position: { x: row.x, y: row.y }, size: row.width === null ? undefined : { width: row.width, height: row.height } } }),
     edges: (edgeRows.get(canvas.id) ?? []).map(row => ({ id: row.id, sourceId: row.source_node_id, targetId: row.target_node_id, label: row.label, stepRole: row.step_role, pathEdgeId: row.path_edge_id })),
     barriers: (barrierRows.get(canvas.id) ?? []).map(row => ({ id: row.id, sourceId: row.source_node_id, targetId: row.target_node_id, label: row.label })),
-    annotations: (annotationRows.get(canvas.id) ?? []).map(row => ({ id: row.id, type: row.type, position: { x: row.x, y: row.y }, width: row.width, height: row.height, text: row.text, imageFile: row.image_file, imageMediaType: row.image_media_type, name: row.image_label })) }))
+    annotations: (annotationRows.get(`${canvas.id}\0canvas`) ?? []).map(decodeAnnotation),
+    comparisonAnnotations: (annotationRows.get(`${canvas.id}\0comparison`) ?? []).map(decodeAnnotation) }))
   return { schemaVersion: 2, packageKind: "rxncanvas-project", importLedger: { schemaVersion: 1, entries: [] }, savedAt: "", project: { id: projectId, meta: "open", label: overview.project.label }, activeCanvasId: overview.project.active_canvas_id, energySettings: { baselineNodeId: overview.project.baseline_node_id, energySource: overview.project.energy_source }, files, canvases }
 }

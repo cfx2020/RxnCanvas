@@ -4,11 +4,15 @@ import { EmptyState } from "@/components/ui/empty"
 import { Checkbox } from "@/components/ui/input"
 import { PropertyList } from "@/components/ui/property-list"
 import { SectionLabel } from "@/components/ui/section-label"
+import { SelectMenu } from "@/components/ui/select-menu"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { Sidebar } from "@/components/ui/sidebar"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ToolButton } from "@/components/ui/tool-button"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react"
-import { ChevronDown, ExternalLink, FilePlus2, Maximize2, PanelRight, Pause, PencilLine, Play, RotateCcw, X } from "lucide-react"
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react"
+import { Atom, ChevronDown, CircleDot, ExternalLink, FilePlus2, FileText, GitCompareArrows, Maximize2, PanelRight, Pause, PencilLine, Play, RotateCcw, X } from "lucide-react"
 import type { FlowNode, SourceFile } from "../domain/projectPackages"
 import type { ParseCandidate, SourceParseResult, VibrationalMode } from "../domain/sourceParseTypes"
 import { type EnergyDisplayOptions, type EnergyExpressionTerm, type EnergyTableRow, formatEnergy, formatRelativeEnergy } from "./energyDisplay"
@@ -20,23 +24,48 @@ import { preloadKetcherEditorHost } from "./KetcherEditorHost.loader"
 import { sourceFileDisplayGroupKey, sourceFileLooksLikeSolutionLog } from "./fileDisplay"
 
 export type InspectorMode = "inspector" | "export"
+export type CanvasRightTab = "node" | "structure" | "source"
+export type ComparisonRightTab = "structure" | "node" | "router"
 
 import { candidateReviewKey, nodeKindFromCandidate, type CandidateReviewEntry, type CandidateReviewViewState } from "./importRegistration"
 
 const terminationTone = { normal: "success", error: "danger", running: "warning", unknown: "neutral" } as const
 
+const CANVAS_TABS: readonly { value: CanvasRightTab; label: string; icon: typeof CircleDot }[] = [
+  { value: "node", label: "Node", icon: CircleDot },
+  { value: "structure", label: "Structure", icon: Atom },
+  { value: "source", label: "Source", icon: FileText },
+]
+
+const COMPARISON_TABS: readonly { value: ComparisonRightTab; label: string; icon: typeof Atom }[] = [
+  { value: "structure", label: "Structure", icon: Atom },
+  { value: "node", label: "Node", icon: CircleDot },
+  { value: "router", label: "Router", icon: GitCompareArrows },
+]
+
 export const InspectorPanel = memo(function InspectorPanel({
   collapsed = false,
+  mode = "canvas",
+  canvasTab: controlledCanvasTab,
+  onCanvasTabChange,
+  comparisonTab: controlledComparisonTab,
+  onComparisonTabChange,
+  onCollapse,
   node,
   file,
   rows,
   files,
+  abbreviateGroups = true,
   energyDisplayOptions,
   onReviewCandidates,
   onOpenStructure,
   onEdit2DStructure,
   onReset2DStructure,
   onOpenSourceFile,
+  onHydrateSourceParse,
+  comparisonControlsHostRef,
+  comparisonBodyHostRef,
+  hasComparisonControls = false,
   width,
   minWidth,
   maxWidth,
@@ -44,22 +73,51 @@ export const InspectorPanel = memo(function InspectorPanel({
   onResizeStep,
 }: {
   collapsed?: boolean
+  mode?: "canvas" | "comparison"
+  canvasTab?: CanvasRightTab
+  onCanvasTabChange?: (tab: CanvasRightTab) => void
+  comparisonTab?: ComparisonRightTab
+  onComparisonTabChange?: (tab: ComparisonRightTab) => void
+  onCollapse?: () => void
   node: FlowNode | null
   file: SourceFile | null
   rows: EnergyTableRow[]
   files: SourceFile[]
+  abbreviateGroups?: boolean
   energyDisplayOptions: EnergyDisplayOptions
   onReviewCandidates: (fileId: string) => void
   onOpenStructure: (nodeId: string) => void
   onEdit2DStructure: (nodeId: string) => void
   onReset2DStructure: (nodeId: string) => void
   onOpenSourceFile: (fileId: string) => void | Promise<void>
+  onHydrateSourceParse?: (file: SourceFile) => Promise<SourceParseResult | null>
+  comparisonControlsHostRef?: (element: HTMLDivElement | null) => void
+  comparisonBodyHostRef?: (element: HTMLDivElement | null) => void
+  hasComparisonControls?: boolean
   width?: number
   minWidth?: number
   maxWidth?: number
   onResizePointerDown?: (event: PointerEvent<HTMLElement>) => void
   onResizeStep?: (nextWidth: number) => void
 }) {
+  const [uncontrolledCanvasTab, setUncontrolledCanvasTab] = useState<CanvasRightTab>("node")
+  const [uncontrolledComparisonTab, setUncontrolledComparisonTab] = useState<ComparisonRightTab>("structure")
+  const activeCanvasTab = controlledCanvasTab ?? uncontrolledCanvasTab
+  const activeComparisonTab = controlledComparisonTab ?? uncontrolledComparisonTab
+  const handleCanvasTabChange = useCallback((next: string) => {
+    const tab = next as CanvasRightTab
+    if (onCanvasTabChange) onCanvasTabChange(tab)
+    else setUncontrolledCanvasTab(tab)
+  }, [onCanvasTabChange])
+  const handleComparisonTabChange = useCallback((next: string) => {
+    const tab = next as ComparisonRightTab
+    if (onComparisonTabChange) onComparisonTabChange(tab)
+    else setUncontrolledComparisonTab(tab)
+  }, [onComparisonTabChange])
+
+  const tabListRef = useRef<HTMLDivElement | null>(null)
+  const [indicator, setIndicator] = useState({ left: 0, width: 0 })
+
   const nodeRow = node ? rows.find((row) => row.nodeId === node.id) ?? null : null
   const resizeFromKeyboard = (event: KeyboardEvent<HTMLElement>) => {
     if (!onResizeStep || typeof width !== "number") return
@@ -78,87 +136,182 @@ export const InspectorPanel = memo(function InspectorPanel({
     }
   }
   const panelStyle = width ? ({ "--rxncanvas-inspector-width": `${width}px` } as CSSProperties) : undefined
+  const isComparison = mode === "comparison"
+  const activeTabValue = isComparison ? activeComparisonTab : activeCanvasTab
+  const handleTabValueChange = isComparison ? handleComparisonTabChange : handleCanvasTabChange
+  const tabs = isComparison ? COMPARISON_TABS : CANVAS_TABS
+  const collapseLabel = isComparison ? "Collapse structures" : "Collapse node sidebar"
+  const showSubbar = isComparison && activeComparisonTab === "structure" && hasComparisonControls
+
+  useLayoutEffect(() => {
+    const list = tabListRef.current
+    if (!list) return
+    const syncIndicator = () => {
+      const activeEl = list.querySelector<HTMLElement>('[data-state="active"]')
+      if (!activeEl || activeEl.offsetWidth <= 0) {
+        setIndicator((current) => (current.width === 0 ? current : { left: 0, width: 0 }))
+        return
+      }
+      const inset = Math.min(8, Math.floor(activeEl.offsetWidth / 4))
+      const left = Math.round(activeEl.offsetLeft + inset)
+      const nextWidth = Math.max(12, Math.round(activeEl.offsetWidth - inset * 2))
+      setIndicator((current) => (current.left === left && current.width === nextWidth ? current : { left, width: nextWidth }))
+    }
+    syncIndicator()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(syncIndicator)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [activeTabValue, collapsed, isComparison, width])
+
+  const activeFile = node ? sourceFileForNode(node, files) : file
+  const activeSourceFiles = node ? sourceFilesForNode(node, files) : sourceFilesForFile(file, files)
+
   return (
-    <Sidebar
-      className={`inspector-panel${collapsed ? " is-collapsed" : ""}`}
-      aria-label="Inspector"
-      aria-hidden={collapsed || undefined}
-      inert={collapsed || undefined}
-      style={panelStyle}
-    >
-      {onResizePointerDown ? (
+    <>
+      {!collapsed && onResizePointerDown ? (
         <div
           className="inspector-resize-handle"
           role="separator"
-          aria-label="Resize inspector"
+          aria-label={isComparison ? "Resize structures" : "Resize inspector"}
           aria-orientation="vertical"
           aria-valuemin={minWidth}
           aria-valuemax={maxWidth}
           aria-valuenow={width}
           tabIndex={0}
-          title="Drag to resize inspector"
+          title={isComparison ? "Drag to resize structures panel" : "Drag to resize inspector"}
           onPointerDown={onResizePointerDown}
           onKeyDown={resizeFromKeyboard}
         />
       ) : null}
-      <NodeInspector
-        node={node}
-        row={nodeRow}
-        file={node ? sourceFileForNode(node, files) : file}
-        sourceFiles={node ? sourceFilesForNode(node, files) : sourceFilesForFile(file, files)}
-        energyDisplayOptions={energyDisplayOptions}
-        onOpenStructure={onOpenStructure}
-        onReviewCandidates={onReviewCandidates}
-        onOpenSourceFile={onOpenSourceFile}
-      />
+      <Sidebar
+        className={`inspector-panel${isComparison ? " is-comparison-panel" : ""}${collapsed ? " is-collapsed" : ""}`}
+        aria-label={isComparison ? "Structures" : "Inspector"}
+        aria-hidden={collapsed || undefined}
+        inert={collapsed || undefined}
+        style={panelStyle}
+      >
+
+      <header className={`right-sidebar-header${showSubbar ? " has-subbar" : ""}`}>
+        <div className="right-sidebar-tabbar">
+          <Tabs value={activeTabValue} onValueChange={handleTabValueChange} className="right-sidebar-tabs-root">
+            <TabsList ref={tabListRef} variant="sidebar" className="right-sidebar-tabs" aria-label="Right sidebar views">
+              {tabs.map(({ value, label, icon: Icon }) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  variant="sidebar"
+                  className="right-sidebar-tab"
+                  title={label}
+                  aria-label={label}
+                >
+                  <Icon size={13} aria-hidden="true" />
+                  <span className="right-sidebar-tab-label">{label}</span>
+                </TabsTrigger>
+              ))}
+              <span
+                className="right-sidebar-tab-indicator"
+                aria-hidden="true"
+                style={{
+                  width: `${indicator.width}px`,
+                  transform: `translateX(${indicator.left}px)`,
+                  opacity: indicator.width > 0 ? 1 : 0,
+                }}
+              />
+            </TabsList>
+          </Tabs>
+          {onCollapse ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="right-sidebar-collapse"
+              aria-label={collapseLabel}
+              title={collapseLabel}
+              aria-pressed={!collapsed}
+              onClick={onCollapse}
+            >
+              <PanelRight size={16} />
+            </Button>
+          ) : null}
+        </div>
+        {isComparison ? (
+          <div
+            ref={comparisonControlsHostRef}
+            className={`right-sidebar-subbar${showSubbar ? "" : " is-empty"}`}
+            hidden={!showSubbar}
+          />
+        ) : null}
+      </header>
+
+      <div className={`right-sidebar-body${isComparison && activeComparisonTab === "structure" ? " is-comparison-structures" : ""}`}>
+        {isComparison ? (
+          <div ref={comparisonBodyHostRef} className="right-sidebar-comparison-host" />
+        ) : activeCanvasTab === "node" ? (
+          <div className="right-sidebar-pane" key="canvas-node">
+            <NodeInspector
+              node={node}
+              row={nodeRow}
+              file={activeFile}
+              sourceFiles={activeSourceFiles}
+              energyDisplayOptions={energyDisplayOptions}
+              onReviewCandidates={onReviewCandidates}
+              onOpenSourceFile={onOpenSourceFile}
+            />
+          </div>
+        ) : activeCanvasTab === "structure" ? (
+          <div className="right-sidebar-pane" key="canvas-structure">
+            <StructureSidebarView
+              collapsed={collapsed}
+              node={node}
+              file={node ? sourceFileForNode(node, files) : null}
+              abbreviateGroups={abbreviateGroups}
+              onOpenStructure={onOpenStructure}
+              onEdit2DStructure={onEdit2DStructure}
+              onReset2DStructure={onReset2DStructure}
+              onHydrateSourceParse={onHydrateSourceParse}
+            />
+          </div>
+        ) : (
+          <div className="right-sidebar-pane" key="canvas-source">
+            <SourceSidebarView
+              node={node}
+              file={activeFile}
+              sourceFiles={activeSourceFiles}
+              onReviewCandidates={onReviewCandidates}
+              onOpenSourceFile={onOpenSourceFile}
+            />
+          </div>
+        )}
+      </div>
     </Sidebar>
+    </>
   )
 })
 
-function NodeInspector({
+export function NodeInspector({
   node,
   row,
   file,
-  sourceFiles,
+  sourceFiles = [],
   energyDisplayOptions,
-  onOpenStructure,
+  includeSource = false,
   onReviewCandidates,
   onOpenSourceFile,
 }: {
   node: FlowNode | null
   row: EnergyTableRow | null
   file: SourceFile | null
-  sourceFiles: SourceFile[]
+  sourceFiles?: SourceFile[]
   energyDisplayOptions: EnergyDisplayOptions
-  onOpenStructure: (nodeId: string) => void
+  includeSource?: boolean
   onReviewCandidates: (fileId: string) => void
   onOpenSourceFile: (fileId: string) => void | Promise<void>
 }) {
   const coordinatePreview = node ? sourceCoordinatePreview(node, file) : null
   const overview = node ? nodeComputationOverview(node, file) : null
   if (!node) {
-    if (file) {
-      return (
-        <div className="node-inspector-stack grid">
-          <section className="pb-3" aria-label="Source summary">
-            <InspectorSectionHeading label="Source" title={file.parse?.label ?? file.name}>
-              <Badge tone={terminationTone[file.parse?.terminationStatus ?? "unknown"]}>
-                {file.parse?.terminationLabel ?? file.parse?.terminationStatus ?? "source"}
-              </Badge>
-            </InspectorSectionHeading>
-            <PropertyList items={[["File", file.name], ["Type", file.kind], ["Status", file.status],
-              ["Objects", file.parse?.objectCount ?? file.parse?.candidates?.length ?? "pending"]]} />
-          </section>
-          <NodeSourceBrief
-            files={sourceFiles}
-            onReviewCandidates={onReviewCandidates}
-            onOpenSourceFile={onOpenSourceFile}
-          />
-        </div>
-      )
-    }
     return (
-      <EmptyState icon={PanelRight} title="No node selected" />
+      <EmptyState icon={CircleDot} title="No node selected" />
     )
   }
 
@@ -181,7 +334,7 @@ function NodeInspector({
           ["Energy", overview?.energy ?? formatEnergy(node.energyGas, node.energyUnit)],
           ["Free energy", overview?.freeEnergy ?? formatEnergy(node.energySolution, node.energyUnit)],
           ["Job CPU", overview?.jobCpuTime ?? "unavailable"], ["Elapsed", overview?.elapsedTime ?? "unavailable"],
-          [energyDisplayOptions.energySource === "solution" ? "ΔG rel" : "ΔE rel", row ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit) : "pending"],
+          [energyDisplayOptions.energySource === "solution" ? "ΔG rel" : "ΔE rel", row ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces) : "pending"],
         ]} />
         <NodeEnergyCalculation
           node={node}
@@ -190,27 +343,282 @@ function NodeInspector({
         />
       </section>
 
-      <section className={cn(inspectorDivider, "py-3")} aria-label="Structure views">
-        <InspectorSectionHeading label="Structure" className="mb-2" />
-        <Button variant="soft" size="row"
-          className="grid min-h-11 w-full grid-cols-[28px_minmax(0,1fr)] items-center justify-items-start gap-2 rounded-(--rxn-radius-sm) bg-accent/50 p-2 text-left enabled:hover:border-transparent enabled:hover:bg-accent"
-          aria-label="Open 3D Structure"
-          onMouseEnter={preload3DmolOnIntent}
-          onFocus={preload3DmolOnIntent}
-          onClick={() => onOpenStructure(node.id)}
-        >
-          <span className="inline-grid size-7 place-items-center rounded-control bg-accent text-accent-foreground" aria-hidden="true">
-            <Maximize2 size={15} />
-          </span>
-          <span className="grid min-w-0 gap-0.5">
-            <strong className="truncate text-ui leading-tight font-semibold text-(--rxn-ink-strong)">Open structure</strong>
-            <em className="truncate text-caption leading-tight font-medium text-muted-foreground not-italic">2D + 3D preview</em>
-          </span>
-        </Button>
-      </section>
+      {includeSource ? (
+        <NodeSourceBrief
+          files={sourceFiles}
+          onReviewCandidates={onReviewCandidates}
+          onOpenSourceFile={onOpenSourceFile}
+        />
+      ) : null}
+    </div>
+  )
+}
 
+function StructureSidebarView({
+  collapsed = false,
+  node,
+  file,
+  abbreviateGroups,
+  onOpenStructure,
+  onEdit2DStructure,
+  onReset2DStructure,
+  onHydrateSourceParse,
+}: {
+  collapsed?: boolean
+  node: FlowNode | null
+  file: SourceFile | null
+  abbreviateGroups: boolean
+  onOpenStructure: (nodeId: string) => void
+  onEdit2DStructure: (nodeId: string) => void
+  onReset2DStructure: (nodeId: string) => void
+  onHydrateSourceParse?: (file: SourceFile) => Promise<SourceParseResult | null>
+}) {
+  const [keep3DMounted, setKeep3DMounted] = useState(!collapsed)
+  const [hydratedParse, setHydratedParse] = useState<SourceParseResult | null>(null)
+  const [hydratingVibration, setHydratingVibration] = useState(false)
+  const [vibrationPlaying, setVibrationPlaying] = useState(false)
+  const [modeIndex, setModeIndex] = useState(0)
+  const stage2DRef = useRef<HTMLDivElement | null>(null)
+  const [stage2DWidth, setStage2DWidth] = useState(280)
+
+  const coordinatePreview = node ? sourceCoordinatePreview(node, file) : null
+
+  useLayoutEffect(() => {
+    const el = stage2DRef.current
+    if (!el) return
+    const syncWidth = () => {
+      if (el.clientWidth > 0) setStage2DWidth(Math.max(180, el.clientWidth - 20))
+    }
+    syncWidth()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(syncWidth)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [node?.id])
+
+  useEffect(() => {
+    if (!collapsed) {
+      setKeep3DMounted(true)
+      return
+    }
+    setVibrationPlaying(false)
+    if (!keep3DMounted) return
+    const timer = window.setTimeout(() => setKeep3DMounted(false), 260)
+    return () => window.clearTimeout(timer)
+  }, [collapsed, keep3DMounted])
+
+  useEffect(() => {
+    setHydratedParse(null)
+    setVibrationPlaying(false)
+    setModeIndex(0)
+  }, [file?.id, node?.id])
+
+  useEffect(() => {
+    if (collapsed || !file || !onHydrateSourceParse || coordinatePreview?.structureIndex === undefined) return
+    let canceled = false
+    void onHydrateSourceParse(file).then(parse => { if (!canceled) setHydratedParse(parse) }).catch(() => {})
+    return () => { canceled = true }
+  }, [collapsed, coordinatePreview?.structureIndex, file, onHydrateSourceParse])
+
+  const effectivePreview = useMemo(() => {
+    if (!node) return null
+    if (hydratedParse) {
+      return sourceCoordinatePreview(node, { ...(file ?? fallbackSourceFile(node)), parse: hydratedParse })
+    }
+    return coordinatePreview
+  }, [coordinatePreview, file, hydratedParse, node])
+
+  const atoms = effectivePreview?.atoms ?? []
+  const modes = effectivePreview?.vibrationModes ?? []
+  const firstPlayable = Math.max(0, modes.findIndex(m => atoms.length > 0 && vibrationalModeHasFullDisplacements(m, atoms.length)))
+  useEffect(() => { setModeIndex(firstPlayable); setVibrationPlaying(false) }, [firstPlayable, node?.id])
+
+  const activeMode = modes[modeIndex] ?? null
+  const playableMode = activeMode && vibrationalModeHasFullDisplacements(activeMode, atoms.length) ? activeMode : null
+  const canHydrate = Boolean(file && onHydrateSourceParse && activeMode && !playableMode)
+
+  const toggleVibration = useCallback(async () => {
+    if (!node || !activeMode) return
+    if (playableMode) {
+      setVibrationPlaying(playing => !playing)
+      return
+    }
+    if (!file || !onHydrateSourceParse || hydratingVibration) return
+    setHydratingVibration(true)
+    try {
+      const parse = await onHydrateSourceParse(file)
+      if (parse) {
+        setHydratedParse(parse)
+        const hydrated = sourceCoordinatePreview(node, { ...file, parse })
+        const hydratedMode = hydrated?.vibrationModes?.[modeIndex] ?? hydrated?.vibrationModes?.[0] ?? null
+        if (vibrationalModeHasFullDisplacements(hydratedMode, atoms.length)) {
+          setVibrationPlaying(true)
+        }
+      }
+    } finally {
+      setHydratingVibration(false)
+    }
+  }, [activeMode, atoms.length, file, hydratingVibration, modeIndex, node, onHydrateSourceParse, playableMode])
+
+  if (!node) {
+    return <EmptyState icon={Atom} title="No node selected" />
+  }
+
+  const hasManualStructure = Boolean(node.manualStructureKet || node.manualStructureMolfile || node.manualStructureCdxml)
+
+  return (
+    <TooltipProvider delayDuration={250} disableHoverableContent>
+      <div className="right-sidebar-structure-view" aria-label="Structure views">
+        <div className="right-sidebar-structure-head">
+          <div className="min-w-0">
+            <strong className="block truncate text-label font-semibold text-(--rxn-ink-strong)">{node.label}</strong>
+          </div>
+          <ToolButton
+            size="tool-sm"
+            variant="ghost"
+            label="Open 3D Structure"
+            hint="Open full 2D + 3D preview"
+            onMouseEnter={preload3DmolOnIntent}
+            onFocus={preload3DmolOnIntent}
+            onClick={() => onOpenStructure(node.id)}
+          >
+            <Maximize2 size={14} />
+          </ToolButton>
+        </div>
+
+        <section className="right-sidebar-structure-card" aria-label="2D structure">
+          <div className="right-sidebar-structure-card-head">
+            <SectionLabel>2D</SectionLabel>
+            <div className="right-sidebar-structure-card-actions">
+              {hasManualStructure ? (
+                <ToolButton
+                  size="tool-sm"
+                  variant="ghost"
+                  label={`Reset 2D structure for ${node.label}`}
+                  hint="Reset 2D structure"
+                  onClick={() => onReset2DStructure(node.id)}
+                >
+                  <RotateCcw size={14} />
+                </ToolButton>
+              ) : null}
+              <ToolButton
+                size="tool-sm"
+                variant="ghost"
+                label={`Edit 2D structure for ${node.label}`}
+                hint="Edit 2D structure"
+                onMouseEnter={() => void preloadKetcherEditorHost().catch(() => undefined)}
+                onClick={() => onEdit2DStructure(node.id)}
+              >
+                <PencilLine size={14} />
+              </ToolButton>
+            </div>
+          </div>
+          <div ref={stage2DRef} className="right-sidebar-structure-stage right-sidebar-structure-stage-2d">
+            <Molecule2DDepiction
+              atoms={atoms}
+              formula={node.formula}
+              manualMolfile={node.manualStructureMolfile}
+              charge={node.charge}
+              spinMultiplicity={node.spinMultiplicity}
+              abbreviateGroups={abbreviateGroups}
+              label={node.label}
+              width={stage2DWidth}
+              height={188}
+              className="right-sidebar-structure-2d"
+              emptyText="2D unavailable"
+            />
+          </div>
+        </section>
+
+        <section className="right-sidebar-structure-card" aria-label="3D structure">
+          <div className="right-sidebar-structure-card-head">
+            <SectionLabel>3D</SectionLabel>
+            {modes.length > 0 ? (
+              <div className="right-sidebar-structure-card-actions">
+                <SelectMenu
+                  label={`Vibration of ${node.label}`}
+                  size="compact"
+                  align="end"
+                  value={String(modeIndex)}
+                  className="max-w-32"
+                  options={modes.map((m, index) => {
+                    const ok = atoms.length > 0 && vibrationalModeHasFullDisplacements(m, atoms.length)
+                    const freq = `${m.frequencyCm1.toFixed(1)} cm⁻¹`
+                    return { value: String(index), label: `${freq}${ok ? "" : " · no displacements"}`, triggerLabel: freq, disabled: !ok }
+                  })}
+                  onValueChange={(next) => { setVibrationPlaying(false); setModeIndex(Number(next)) }}
+                />
+                <ToolButton
+                  size="tool-sm"
+                  variant="tool"
+                  label={vibrationPlaying ? "Pause vibration" : "Play vibration"}
+                  hint={vibrationActionTitle(activeMode, playableMode, canHydrate, hydratingVibration, vibrationPlaying)}
+                  aria-pressed={vibrationPlaying}
+                  disabled={!activeMode || hydratingVibration || (!playableMode && !canHydrate)}
+                  onClick={() => void toggleVibration()}
+                >
+                  {vibrationPlaying ? <Pause size={14} /> : <Play size={14} />}
+                </ToolButton>
+              </div>
+            ) : null}
+          </div>
+          <div className="right-sidebar-structure-stage right-sidebar-structure-stage-3d">
+            {(!collapsed || keep3DMounted) ? (
+              <Molecule3DmolViewer
+                atoms={atoms}
+                formula={node.formula}
+                sourceName={file?.name ?? node.label}
+                compact
+                vibrationMode={playableMode}
+                vibrationPlaying={Boolean(!collapsed && playableMode && vibrationPlaying)}
+              />
+            ) : null}
+          </div>
+        </section>
+      </div>
+    </TooltipProvider>
+  )
+}
+
+function SourceSidebarView({
+  node,
+  file,
+  sourceFiles,
+  onReviewCandidates,
+  onOpenSourceFile,
+}: {
+  node: FlowNode | null
+  file: SourceFile | null
+  sourceFiles: SourceFile[]
+  onReviewCandidates: (fileId: string) => void
+  onOpenSourceFile: (fileId: string) => void | Promise<void>
+}) {
+  if (!node && !file) {
+    return <EmptyState icon={FileText} title="No source selected" />
+  }
+
+  const primaryFile = file ?? sourceFiles[0] ?? null
+
+  return (
+    <div className="node-inspector-stack grid">
+      {primaryFile ? (
+        <section className="pb-3" aria-label="Source summary">
+          <InspectorSectionHeading label="Source" title={node ? node.label : (primaryFile.parse?.label ?? primaryFile.name)}>
+            <Badge tone={terminationTone[primaryFile.parse?.terminationStatus ?? "unknown"]}>
+              {primaryFile.parse?.terminationLabel ?? primaryFile.parse?.terminationStatus ?? "source"}
+            </Badge>
+          </InspectorSectionHeading>
+          <PropertyList items={[
+            ["File", primaryFile.name],
+            ["Type", primaryFile.kind],
+            ["Status", primaryFile.status],
+            ["Objects", primaryFile.parse?.objectCount ?? primaryFile.parse?.candidates?.length ?? "pending"],
+          ]} />
+        </section>
+      ) : null}
       <NodeSourceBrief
         files={sourceFiles}
+        divided={Boolean(primaryFile)}
         onReviewCandidates={onReviewCandidates}
         onOpenSourceFile={onOpenSourceFile}
       />
@@ -250,7 +658,7 @@ function NodeEnergyCalculation({
   const symbol = energyDisplayOptions.energySource === "solution" ? "ΔG" : "ΔE"
   const expression = nodeEnergyCalculationExpression(node, row)
   const value = row && !relativeEnergyRoleIsTerm(row.relativeRole)
-    ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit)
+    ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces)
     : null
   return (
     <div className="mt-3 grid grid-cols-[max-content_max-content_minmax(0,1fr)] items-baseline gap-x-1.5 gap-y-0.5 text-ui leading-[1.3] font-semibold text-muted-foreground" aria-label={`${symbol} calculation`}>
@@ -387,23 +795,25 @@ function formatHartreeOrEnergy(
 
 function NodeSourceBrief({
   files,
+  divided = true,
   onReviewCandidates,
   onOpenSourceFile,
 }: {
   files: SourceFile[]
+  divided?: boolean
   onReviewCandidates: (fileId: string) => void
   onOpenSourceFile: (fileId: string) => void | Promise<void>
 }) {
   if (files.length === 0) {
     return (
-      <section className={cn(inspectorDivider, "flex items-center gap-2 pt-3 text-ui text-muted-foreground")} aria-label="Source inspector">
+      <section className={cn(divided && inspectorDivider, divided && "pt-3", "flex items-center gap-2 text-ui text-muted-foreground")} aria-label="Source inspector">
         <FilePlus2 size={16} aria-hidden="true" />
         <strong className="font-semibold">No source linked</strong>
       </section>
     )
   }
   return (
-    <section className={cn(inspectorDivider, "pt-3")} aria-label="Source inspector">
+    <section className={cn(divided && inspectorDivider, divided && "pt-3")} aria-label="Source inspector">
       <div className="grid gap-1">
         <SectionLabel>Source</SectionLabel>
         {files.map((file) => {

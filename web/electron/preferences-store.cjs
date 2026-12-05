@@ -9,6 +9,7 @@ const defaultPreferences = {
   schemaVersion: 1,
   appearance: "system",
   energyOutputUnit: "kcal/mol",
+  energyDecimalPlaces: null,
   abbreviateGroups: true,
   autosaveEnabled: false,
   sourceOpeners: {},
@@ -70,6 +71,7 @@ function normalizePreferences(value) {
     autosaveEnabled: source.autosaveEnabled === true,
     appearance: ["system", "dark", "light"].includes(source.appearance) ? source.appearance : defaultPreferences.appearance,
     energyOutputUnit: ["hartree", "kcal/mol", "kj/mol"].includes(source.energyOutputUnit) ? source.energyOutputUnit : defaultPreferences.energyOutputUnit,
+    energyDecimalPlaces: Number.isInteger(source.energyDecimalPlaces) && source.energyDecimalPlaces >= 0 && source.energyDecimalPlaces <= 6 ? source.energyDecimalPlaces : null,
     abbreviateGroups: source.abbreviateGroups !== false,
     sourceOpeners: {
       ...openerEntry("gaussian", source.sourceOpeners),

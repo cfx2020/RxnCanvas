@@ -25,7 +25,11 @@ function handlerSource(channel, nextChannel) {
 
 function documentSaveHandler(dependencies) {
   const body = mainSource.match(/async function saveProjectDocument\(payload, automatic = false\) \{([\s\S]*?)\n\}/)[1]
-  return new Function(...Object.keys(dependencies), `return async function saveProjectDocument(payload, automatic = false) {${body}\n}`)(...Object.values(dependencies))
+  const directoryBody = mainSource.match(/async function defaultProjectDirectory\(\) \{([\s\S]*?)\n\}/)[1]
+  return new Function("fs", ...Object.keys(dependencies), `
+    async function defaultProjectDirectory() {${directoryBody}\n}
+    return async function saveProjectDocument(payload, automatic = false) {${body}\n}
+  `)(fs.promises, ...Object.values(dependencies))
 }
 
 test("project error dialogs belong to their window and return an explicit recovery choice", async () => {
@@ -57,22 +61,29 @@ test("manual save chooses a location once, Save As switches it, and auto save do
   t.after(async () => { await documents.dispose(); fs.rmSync(root, { recursive: true, force: true }) })
   await documents.create("study", initialChanges())
   let dialogs = 0
+  const defaultPaths = []
   const recent = []
   const save = documentSaveHandler({
     projectDocuments: documents, projectDocumentPath, fileVersion,
     projectLifecycleGeneration: () => 0, currentProjectId: "other",
     app: { getPath: () => root }, path,
-    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: path.join(root, `save-${++dialogs}.rxncanvas`) }) },
+    dialog: { showSaveDialog: async (options) => {
+      defaultPaths.push(options.defaultPath)
+      assert.ok(fs.statSync(path.dirname(options.defaultPath)).isDirectory())
+      return { canceled: false, filePath: path.join(root, `save-${++dialogs}.rxncanvas`) }
+    } },
     rememberRecentProject: async (filePath, options) => recent.push({ filePath, options }),
   })
   const payload = () => ({ projectId: "study", revision: documents.get("study").revision, changes: { tables: {}, sources: [], images: [] } })
   assert.equal((await save(payload(), true)).canceled, true)
   assert.equal(dialogs, 0)
-  const first = await save(payload())
+  const first = await save({ ...payload(), defaultName: "Study.rxncanvas" })
   assert.equal(dialogs, 1)
+  assert.equal(defaultPaths[0], path.join(root, "rxncanvas", "Study.rxncanvas"))
   assert.equal((await save(payload())).filePath, first.filePath)
   const second = await save({ ...payload(), saveAs: true })
   assert.equal(dialogs, 2)
+  assert.equal(defaultPaths[1], first.filePath)
   assert.equal((await save(payload(), true)).filePath, second.filePath)
   assert.equal(dialogs, 2)
   assert.ok(recent.every((entry) => entry.options.active === false))
@@ -90,7 +101,7 @@ test("save cancellation keeps the document untitled and never creates a visible 
   })
   assert.equal((await save({ projectId: "study", revision: 0, changes: { tables: {}, sources: [], images: [] } })).canceled, true)
   assert.equal(documents.get("study").filePath, null)
-  assert.deepEqual(fs.readdirSync(root), ["sessions"])
+  assert.deepEqual(fs.readdirSync(path.join(root, "rxncanvas")), [])
 })
 
 test("native close waits for the renderer listener when close arrives during startup", () => {

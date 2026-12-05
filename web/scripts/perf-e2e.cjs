@@ -171,6 +171,16 @@ function interactionOptions(values) {
 }
 
 async function measureCanvasInteractions(page, { idleMs = 1500, dragRepeats = 1, selectBeforeIdle = false } = {}) {
+  // Initial SVG measuring surfaces must not be charged to sidebar or input work.
+  const depictionWaitStarted = performance.now()
+  await page.waitForFunction(() => !document.querySelector("[data-depiction-pending]"), undefined, { timeout: 60_000 })
+  const depictions = {
+    waitMs: Number((performance.now() - depictionWaitStarted).toFixed(1)),
+    readySinceOpenMs: await page.evaluate(() => {
+      const startedAt = window.__rxncanvasWorkspaceOpenPerf?.startedAt
+      return typeof startedAt === "number" ? Number((performance.now() - startedAt).toFixed(1)) : null
+    }),
+  }
   const expandSidebar = page.getByRole("button", { name: "Expand project sidebar", exact: true })
   if (await expandSidebar.count()) {
     await expandSidebar.click()
@@ -300,6 +310,7 @@ async function measureCanvasInteractions(page, { idleMs = 1500, dragRepeats = 1,
       raf: drags[0].raf, dragInput: drags[0].input,
       dragDurations: drags[0].durations, dragDurationsIncludeIdle: true, durationTimeDomain: "timeTicks",
       repeatedDrags: drags.slice(1), idle, pan, zoom, canvasSize,
+      depictions,
       sidebar: {
         layoutCount: metricDelta(beforeSidebar, afterSidebar, "LayoutCount"),
         recalcStyleCount: metricDelta(beforeSidebar, afterSidebar, "RecalcStyleCount"),
@@ -370,7 +381,7 @@ async function createProjectDocument(projectContent, sourcePayload) {
       sources.push({ id: file.id, position, sha256: staged.checksum.slice(7) })
     }
     const images = []
-    for (const canvas of project.canvases) for (const annotation of canvas.annotations ?? []) {
+    for (const canvas of project.canvases) for (const annotation of [...(canvas.annotations ?? []), ...(canvas.comparisonAnnotations ?? [])]) {
       if (annotation.type !== "image") continue
       const match = /^data:(image\/(png|jpeg|webp|gif));base64,(.+)$/.exec(annotation.dataUrl)
       if (!match) throw new Error("Unsupported fixture image")

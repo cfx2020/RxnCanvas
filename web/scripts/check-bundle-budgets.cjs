@@ -12,14 +12,14 @@ const defaultBudgets = [
     entry: "index.html",
     maxBytes: mib(1.1),
     forbiddenStaticEntries: [
-      "node_modules/3dmol/build/3Dmol.js",
+      "node_modules/3dmol/build/3Dmol.es6.js",
       "src/app/KetcherEditorHost.tsx",
-      "node_modules/ketcher-standalone/dist/jsNoRender/main.js",
+      "node_modules/ketcher-standalone/dist/binaryWasmNoRender/main.js",
     ],
   },
   {
     id: "3dmol",
-    entry: "node_modules/3dmol/build/3Dmol.js",
+    entry: "node_modules/3dmol/build/3Dmol.es6.js",
     maxBytes: mib(0.8),
     mustBeDynamicFrom: "index.html",
   },
@@ -31,9 +31,10 @@ const defaultBudgets = [
   },
   {
     id: "ketcher-export",
-    entry: "node_modules/ketcher-standalone/dist/jsNoRender/main.js",
+    entry: "node_modules/ketcher-standalone/dist/binaryWasmNoRender/main.js",
     maxBytes: mib(18),
     mustBeDynamicFrom: "index.html",
+    requiredAssetPrefixes: ["assets/indigoWorker-", "assets/indigo-ketcher-norender-"],
   },
 ]
 
@@ -44,6 +45,7 @@ function main() {
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
   const results = analyzeManifest(manifest, defaultBudgets, {
+    outputFiles: fs.readdirSync(path.join(distRoot, "assets")).map((file) => `assets/${file}`),
     fileSize(file) {
       return fs.statSync(resolveDistFile(file)).size
     },
@@ -77,6 +79,12 @@ function analyzeBudget(manifest, budget, measurements) {
   }
 
   const files = collectEntryFiles(manifest, entries)
+  // Vite's entry manifest does not include worker chunks or their WASM assets.
+  for (const prefix of budget.requiredAssetPrefixes ?? []) {
+    const assets = (measurements.outputFiles ?? []).filter((file) => file.startsWith(prefix))
+    if (!assets.length) throw new Error(`Bundle budget ${budget.id} missing required output asset: ${prefix}`)
+    for (const file of assets) files.add(file)
+  }
   const totalBytes = sum(files, measurements.fileSize)
   if (totalBytes > budget.maxBytes) {
     throw new Error([

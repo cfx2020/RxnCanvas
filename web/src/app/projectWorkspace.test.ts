@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { FlowBarrier, FlowEdge, FlowNode, RxnCanvasProjectPackage, SourceFile } from "../domain/projectPackages"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
-import { defaultEnergyDisplayOptions } from "./energyDisplay"
+import { defaultProjectEnergySettings } from "./energyDisplay"
 import {
   canvasEditSnapshot,
   cloneFlowNodes,
@@ -108,7 +108,7 @@ function workspace(): ProjectWorkspaceSnapshot {
     selectedFileId: "file-1",
     selectedFileIds: ["file-1"],
     lastSelectedFileId: "file-1",
-    energyDisplayOptions: { ...defaultEnergyDisplayOptions, energySource: "gas" },
+    energySettings: { ...defaultProjectEnergySettings, energySource: "gas" },
     viewMode: "table",
     inspectorMode: "export",
   }
@@ -119,9 +119,9 @@ describe("projectWorkspace", () => {
     const first = emptyProjectWorkspace({ x: 0, y: 0, zoom: 1 })
     const second = emptyProjectWorkspace({ x: 10, y: 10, zoom: 0.5 })
 
-    first.energyDisplayOptions.energySource = "gas"
+    first.energySettings.energySource = "gas"
 
-    expect(second.energyDisplayOptions.energySource).toBe(defaultEnergyDisplayOptions.energySource)
+    expect(second.energySettings.energySource).toBe(defaultProjectEnergySettings.energySource)
     expect(second.viewport).toEqual({ x: 10, y: 10, zoom: 0.5 })
   })
 
@@ -214,7 +214,7 @@ describe("projectWorkspace", () => {
     restored.barriers[0].label = "mutated"
     restored.viewport.x = 909
     restored.selectedFileIds.push("file-2")
-    restored.energyDisplayOptions.energySource = "solution"
+    restored.energySettings.energySource = "solution"
 
     expect(snapshot.files[0].parse?.warnings).toHaveLength(1)
     expect(snapshot.nodes[0].position.x).toBe(10)
@@ -222,7 +222,7 @@ describe("projectWorkspace", () => {
     expect(snapshot.barriers[0].label).toBe("ΔG")
     expect(snapshot.viewport.x).toBe(1)
     expect(snapshot.selectedFileIds).toEqual(["file-1"])
-    expect(snapshot.energyDisplayOptions.energySource).toBe("gas")
+    expect(snapshot.energySettings.energySource).toBe("gas")
   })
 
   it("builds project workspace apply transitions with transient UI cleanup", () => {

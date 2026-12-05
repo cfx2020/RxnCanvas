@@ -56,6 +56,8 @@ SQLite 文档的本机验证记录见 [SQLite 实施验证](sqlite-storage-verif
 
 交互基准每轮先展开再测量收起侧栏，校验桌面两轮画布尺寸一致，并选择视口内未被控件遮挡的节点，不假设数组中的首节点可见。跨端对照应使用同一固定文档快照。需要定位偶发长帧时，可设置 `RXNCANVAS_PERF_TRACE_DIR=/absolute/local/trace-directory` 并加上 `--interactions`，保存新缓存和复用缓存两份 Chromium trace；采集本身会影响耗时，trace 仅保存在指定的本机目录。
 
+交互采集先等待当前 2D 缩略图生成结束，最长等待 60 s，避免 Ketcher 的 SVG 测量开销混入侧栏和输入统计。`depictions.waitMs` 单列这段等待；浏览器夹具的 `depictions.readySinceOpenMs` 记录从打开到出图结束的时间。出图失败或没有坐标不会一直等待；节点 DOM 和两帧就绪时间仍单独记录，不代表缩略图已经完成。
+
 两端均支持 `--idle-ms 300000 --drag-repeats 5`，比较停止输入 5 分钟后的第一次拖动与其后四次拖动。等待期间不发送鼠标输入，也不运行 RAF 采样循环；结果记录实际等待时间和输入时的窗口可见性、焦点。默认将指针停在未选中节点上，再等待；`--select-before-idle` 先选中该节点以区分选择初始化和久置开销。首次 DOM 更新时间从浏览器事件的 `timeStamp` 计起，仍不是屏幕呈现时间。`firstCallbackMs` 单独记录输入时间戳到第一次 RAF 回调实际执行的等待，预算为 100 ms；其后 RAF 时间戳间隔另计，避免首个回调之前的停顿消失在统计中。每个阶段还记录脚本、布局和样式耗时，以及浏览器支持时与输入窗口重叠的 Long Task / Long Animation Frame 条目，包括开始于输入之前、延续到输入之后的条目。CDP 使用 `timeTicks`，`durations` 是累计耗时差值，不能解释为纯 CPU 时间；旧诊断样本中的 `cpu` 字段也使用该时钟。为避免等待后提前唤醒 renderer，首轮累计差值包含等待期间的后台工作，并用 `dragDurationsIncludeIdle` 标明，分阶段归因应查 trace。重复拖动同样受帧预算约束。
 
 `perf:desktop` 的 `--samples 3` 创建三组独立的新缓存/复用缓存配对；`--fresh-only` 只运行新缓存一轮，`--executable /absolute/path/to/executable` 固定被测构建。`--parse-source /absolute/path/to/real.log` 在工作区就绪后，通过该应用的 preload 和 bundled engine 解析完整原文件，校验解析成功及 full-file scope。结果中的 `timeline` 将 main 入口、app ready、运行时缓存准备、引擎 spawn/ready、文档打开/校验、工作区就绪和首次 log 解析放在同一次启动中；启用记录的隔离 profile 随测试删除。Playwright 启动包含调试连接开销，因此该结果是自动化启动基准。结果也记录 Electron/Chromium 版本和实际 GPU feature status；`--disable-features SkiaGraphite` 仅用于单变量诊断对照，不修改产品默认配置。
@@ -150,11 +152,11 @@ RAF 和 DOM 更新时间不能替代实际呈现延迟；自动 wheel 输入也�
 
 ## CI 与发布证据
 
-当前 workflow 包含 Python/renderer/Electron 回归测试、parser/bundle/browser 性能检查、Electron smoke、macOS runtime、Windows runtime/installer。CI 和本地均用 `npm audit` 检查完整依赖树，包括 devDependencies：Electron、React、Ketcher 等实际随应用分发的组件列在其中，不能用 `--omit=dev` 排除。Python lock 审计按 workflow 的 pip-audit 命令执行。
+当前 workflow 包含 Python/renderer/Electron 回归测试、parser/bundle/browser 性能检查、Electron smoke、macOS runtime、Windows runtime/installer。CI 和本地均用 `npm audit --audit-level=high` 检查完整依赖树，包括 devDependencies：Electron、React、Ketcher 等实际随应用分发的组件列在其中，不能用 `--omit=dev` 排除。当前 Squirrel.Windows 依赖链中的 glob 7 中等级告警仍会报告；发布使用 NSIS 和 portable，未使用 Squirrel。Python lock 审计按 workflow 的 pip-audit 命令执行。
 
 2026-09-19（北京时间）发布的 [beta.12 CI](https://github.com/cfx2020/rxncanvas/actions/runs/35374384687) 已通过 Windows 安装/启动/卸载及 macOS Beta 运行，Apple 签名公证 job 当次跳过。该 run 基于 `5cc635e`，不能证明后续提交或后来新增的 CI 步骤已通过。
 
-Beta tag 工作流合并两端 EXE/DMG/ZIP，生成 SHA-256 与 release manifest，发布 GitHub Pre-release。手动 `notarize_macos` job 使用 Apple 凭证构建、notarize、staple 并检查 Gatekeeper；自动正式版 tag 发布尚未配置。详见[发布范围](release-scope-boundary.md)与[macOS Beta 安装](../user/macos-unsigned-beta.md)。
+`v*` tag 工作流合并两端 EXE/DMG/ZIP，生成 SHA-256 与 release manifest，发布 GitHub Pre-release，包括 `v0.2.0` 这样的版本 tag。手动 `notarize_macos` job 使用 Apple 凭证构建、notarize、staple 并检查 Gatekeeper；自动 tag 发布保持 Pre-release 状态。详见[发布范围](release-scope-boundary.md)与[macOS Beta 安装](../user/macos-unsigned-beta.md)。
 
 ## 文档校验
 

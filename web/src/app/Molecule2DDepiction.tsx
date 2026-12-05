@@ -83,6 +83,7 @@ export function Molecule2DDepiction({
       aria-label={`${label} ${emptyText}`}
       title={formula}
       data-testid="molecule-2d-depiction-placeholder"
+      data-depiction-pending={(manualMolfile || atoms.length) && depiction?.key !== depictionKey ? true : undefined}
     >
       <StructureUnavailableIcon className="structure-unavailable-icon" />
     </div>

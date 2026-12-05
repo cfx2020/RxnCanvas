@@ -50,7 +50,7 @@ async function convertProject(input, output) {
       await fs.rm(filePath)
     }
     const images = []
-    for (const canvas of project.canvases) for (const annotation of canvas.annotations ?? []) {
+    for (const canvas of project.canvases) for (const annotation of [...(canvas.annotations ?? []), ...(canvas.comparisonAnnotations ?? [])]) {
       if (annotation.type !== "image") continue
       const match = /^data:(image\/(png|jpeg|webp|gif));base64,(.+)$/.exec(annotation.dataUrl)
       if (!match) throw new Error("Unsupported project image.")

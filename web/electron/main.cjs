@@ -53,7 +53,7 @@ const runtimeSmokeExit = process.argv.includes("--rxncanvas-smoke-exit")
 const runtimeStartupRestoreSmoke = process.env.RXNCANVAS_DESKTOP_SMOKE_STARTUP_RESTORE === "1"
 const runtimeSmokeTimeoutMs = Number.parseInt(process.env.RXNCANVAS_DESKTOP_SMOKE_TIMEOUT_MS || "12000", 10)
 const userDataDirectoryOverride = process.env.RXNCANVAS_DESKTOP_USER_DATA_DIR
-const macTrafficLightPosition = { x: 18, y: 12 }
+const macTrafficLightPosition = { x: 18, y: 20 }
 let recentProjectPaths = []
 let activeProjectPath = null
 let recentProjectsStorePath = null
@@ -1348,12 +1348,18 @@ ipcMain.handle("rxncanvas:save-report-artifact", async (_event, payload) => {
   return { canceled: false, filePath: result.filePath }
 })
 
+async function defaultProjectDirectory() {
+  const directory = path.join(app.getPath("documents"), "rxncanvas")
+  await fs.mkdir(directory, { recursive: true })
+  return directory
+}
+
 ipcMain.handle("rxncanvas:open-project-package", async () => {
   const documents = projectDocuments
   const result = await dialog.showOpenDialog({
     title: "Open RxnCanvas project",
     buttonLabel: "Open Project",
-    defaultPath: app.getPath("documents"),
+    defaultPath: await defaultProjectDirectory(),
     properties: ["openFile"],
     filters: [{ name: "RxnCanvas project", extensions: ["rxncanvas"] }],
   })
@@ -1399,27 +1405,27 @@ ipcMain.handle("rxncanvas:autosave-project-package", async (_event, payload) => 
 
 async function saveProjectDocument(payload, automatic = false) {
   const documents = projectDocuments
-  const identity = { id: payload?.projectId }
-  const session = documents?.get(identity?.id)
+  const projectId = payload?.projectId
+  const session = documents?.get(projectId)
   if (!session || session.closing) throw new Error("The project is no longer open.")
-  const generation = projectLifecycleGeneration(identity.id)
+  const generation = projectLifecycleGeneration(projectId)
   let targetPath
   if (payload?.saveAs || !session.filePath) {
     if (automatic) return { canceled: true }
     const result = await dialog.showSaveDialog({
       title: payload?.saveAs ? "Save Project As" : "Save Project",
-      defaultPath: session.filePath ?? path.join(app.getPath("documents"), path.basename(payload?.defaultName || "Untitled.rxncanvas")),
+      defaultPath: session.filePath ?? path.join(await defaultProjectDirectory(), path.basename(payload?.defaultName || "Untitled.rxncanvas")),
       filters: [{ name: "RxnCanvas project", extensions: ["rxncanvas"] }],
     })
     if (result.canceled || !result.filePath) return { canceled: true }
     targetPath = projectDocumentPath(result.filePath)
   }
-  if (documents !== projectDocuments || generation !== projectLifecycleGeneration(identity.id)) return { canceled: true }
+  if (documents !== projectDocuments || generation !== projectLifecycleGeneration(projectId)) return { canceled: true }
   const confirmedVersion = targetPath ? await fileVersion(targetPath, { missing: true }) : undefined
-  const saved = await documents.save(identity.id, payload.changes, payload.revision, targetPath, confirmedVersion)
+  const saved = await documents.save(projectId, payload.changes, payload.revision, targetPath, confirmedVersion)
   if (saved.canceled || saved.error) return saved
-  if (documents === projectDocuments && generation === projectLifecycleGeneration(identity.id)) {
-    await rememberRecentProject(saved.filePath, { active: currentProjectId === identity.id }).catch(error => {
+  if (documents === projectDocuments && generation === projectLifecycleGeneration(projectId)) {
+    await rememberRecentProject(saved.filePath, { active: currentProjectId === projectId }).catch(error => {
       console.error("Could not update Recent Projects after saving:", error.message)
     })
   }

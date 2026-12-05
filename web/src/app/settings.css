@@ -1,14 +1,40 @@
-.settings-menu { display: flex; gap: 4px; max-height: var(--radix-popover-content-available-height); overflow: auto; }
-.settings-menu-root { width: 184px; }
-.settings-menu-options { width: 174px; padding-left: 4px; border-left: 1px solid var(--rxn-line); }
-.settings-menu-category > span, .settings-menu-option > span { flex: 1; }
-.settings-menu-category.starts-group { position: relative; margin-top: 9px; }
-.settings-menu-category.starts-group::before { content: ""; position: absolute; top: -6px; right: 12px; left: 12px; height: 1px; background: var(--rxn-line); pointer-events: none; }
-.settings-menu-opener, .settings-opener-application { display: flex; align-items: center; gap: 6px; }
-.settings-opener-application { flex: 1; min-width: 0; padding-left: 6px; }
-.settings-opener-application :is(img, svg) { width: 20px; height: 20px; flex-shrink: 0; }
+.settings-menu {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  max-height: var(--radix-popover-content-available-height);
+  overflow: visible;
+}
+.settings-menu-root,
+.settings-menu-options {
+  box-sizing: border-box;
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+}
+.settings-menu-root { width: 204px; }
+.settings-menu-options { width: 204px; }
+.settings-menu-options[data-category="energy"] { width: 236px; }
+.settings-menu-category > span,
+.settings-menu-option > span { min-width: 0; flex: 1; }
+.settings-menu-opener,
+.settings-opener-application { display: flex; align-items: center; gap: 8px; }
+.settings-menu-opener { min-height: 32px; }
+.settings-opener-application { flex: 1; min-width: 0; padding: 4px 0 4px 8px; }
+.settings-opener-application :is(img, svg) { width: 20px; height: 20px; flex-shrink: 0; object-fit: contain; }
 .settings-opener-application > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 580px) {
-  .settings-menu { flex-direction: column; }
-  .settings-menu-options { width: 184px; padding: 4px 0 0; border: 0; border-top: 1px solid var(--rxn-line); }
+  .settings-menu {
+    flex-direction: column;
+    align-items: stretch;
+    width: min(296px, calc(100vw - 24px));
+    overflow-y: auto;
+  }
+  .settings-menu-root,
+  .settings-menu-options,
+  .settings-menu-options[data-category="energy"] {
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
 }

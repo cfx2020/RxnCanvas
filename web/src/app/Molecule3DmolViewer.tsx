@@ -86,7 +86,7 @@ export function Molecule3DmolViewer({
 
         container.innerHTML = ""
         viewer = $3Dmol.createViewer(container, {
-          backgroundColor: "rgba(248, 252, 253, 0)",
+          backgroundAlpha: 0,
           antialias: true,
         })
         viewerRef.current = viewer

@@ -153,7 +153,7 @@ function verifyReleaseScripts() {
   assert(fs.existsSync(bundleBudgetTestPath), "missing bundle budget checker tests")
   const bundleBudgetSource = fs.readFileSync(bundleBudgetScriptPath, "utf8")
   assert(bundleBudgetSource.includes("dist/.vite/manifest.json") || bundleBudgetSource.includes('".vite", "manifest.json"'), "bundle budget checker must read the Vite manifest")
-  assert(bundleBudgetSource.includes("node_modules/3dmol/build/3Dmol.js"), "bundle budget checker must track 3Dmol")
+  assert(bundleBudgetSource.includes("node_modules/3dmol/build/3Dmol.es6.js"), "bundle budget checker must track the loaded 3Dmol ES module")
   assert(bundleBudgetSource.includes("src/app/KetcherEditorHost.tsx"), "bundle budget checker must track Ketcher editor")
   assert(scripts["desktop:engine"] === "node scripts/build-engine.cjs", "desktop:engine must build the bundled Python engine")
   assert(scripts["desktop:pack"]?.includes("npm run desktop:engine"), "desktop:pack must build the bundled Python engine")
@@ -343,9 +343,9 @@ function verifyReleaseWorkflow() {
     "npm run desktop:release:manifest",
     "SHA256SUMS.txt",
     "release-manifest.json",
-    "v*-beta.*",
-    "prepare-beta-release",
-    "publish-beta-release",
+    '"v*"',
+    "prepare-release",
+    "publish-release",
     "gh release download",
     "RXNCANVAS_RELEASE_VERSION",
     "RXNCANVAS_RELEASE_TAG",
@@ -360,7 +360,7 @@ function verifyReleaseWorkflow() {
     assert(workflow.includes(requiredText), `desktop release workflow missing ${requiredText}`)
   }
 
-  const publishJobStart = workflow.indexOf("  publish-beta-release:")
+  const publishJobStart = workflow.indexOf("  publish-release:")
   const signedJobStart = workflow.indexOf("  macos-signed-notarized:")
   assert(publishJobStart >= 0 && signedJobStart > publishJobStart, "tagged beta publish job must be defined before notarized publishing")
   const publishJob = workflow.slice(publishJobStart, signedJobStart)
@@ -450,7 +450,7 @@ function verifyCurrentMacElectronLocales(appPath, asarPath) {
     .map((entry) => entry.name.slice(0, -".lproj".length))
     .sort()
   assert(locales.length > 0, "mac Electron Framework must retain at least one locale")
-  const unexpectedLocales = locales.filter((locale) => !["en", "zh_CN", "zh_TW"].includes(locale))
+  const unexpectedLocales = locales.filter((locale) => !/^(en(?:_[A-Z]{2})?|zh_CN|zh_TW)(?:_(?:FEMININE|MASCULINE|NEUTER))?$/.test(locale))
   assert(unexpectedLocales.length === 0, `mac Electron Framework contains unexpected locales: ${unexpectedLocales.join(", ")}`)
   for (const requiredLocale of ["en", "zh_CN", "zh_TW"]) {
     assert(locales.includes(requiredLocale), `mac Electron Framework missing ${requiredLocale}.lproj`)
@@ -463,11 +463,8 @@ function verifyCurrentAsarBuildResources(asarPath) {
     return
   }
 
-  const asarCliPath = path.join(projectRoot, "node_modules", "@electron", "asar", "bin", "asar.js")
-  assert(fs.existsSync(asarCliPath), "@electron/asar CLI is required for packaged resource verification")
-  const entries = execFileSync(process.execPath, [asarCliPath, "list", asarPath], { encoding: "utf8" })
-    .split(/\r?\n/)
-    .filter(Boolean)
+  const { listPackage } = require("@electron/asar")
+  const entries = listPackage(asarPath)
   const buildEntries = entries.filter((entry) => entry.startsWith("/build/"))
   assert(
     buildEntries.join("\n") === ["/build/icon.ico", "/build/icon.png"].join("\n"),

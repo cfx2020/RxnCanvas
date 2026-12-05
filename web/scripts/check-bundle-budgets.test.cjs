@@ -86,3 +86,27 @@ test("rejects a static closure over its byte budget", () => {
     "assets/heavy.js": 500,
   })), /exceeded: 600 B > 500 B/)
 })
+
+test("includes required worker and WASM outputs outside the entry manifest", () => {
+  const budget = {
+    id: "heavy",
+    entry: "heavy.js",
+    maxBytes: 1000,
+    requiredAssetPrefixes: ["assets/worker-", "assets/engine-"],
+  }
+  const measurements = {
+    ...fixtureMeasurements({
+      "assets/heavy.js": 100,
+      "assets/runtime.js": 100,
+      "assets/worker-a.js": 200,
+      "assets/engine-a.wasm": 500,
+    }),
+    outputFiles: ["assets/heavy.js", "assets/worker-a.js", "assets/engine-a.wasm"],
+  }
+
+  const [result] = analyzeManifest(fixtureManifest(), [budget], measurements)
+  assert.equal(result.totalBytes, 900)
+  assert.deepEqual(result.files, ["assets/engine-a.wasm", "assets/heavy.js", "assets/runtime.js", "assets/worker-a.js"])
+  assert.throws(() => analyzeManifest(fixtureManifest(), [{ ...budget, maxBytes: 800 }], measurements), /exceeded: 900 B > 800 B/)
+  assert.throws(() => analyzeManifest(fixtureManifest(), [budget], { ...measurements, outputFiles: ["assets/worker-a.js"] }), /missing required output asset: assets\/engine-/)
+})

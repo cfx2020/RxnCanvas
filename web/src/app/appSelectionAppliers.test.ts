@@ -12,7 +12,7 @@ function setters() {
     setFiles: vi.fn(), setNodes: vi.fn(), setEdges: vi.fn(), setBarriers: vi.fn(), setViewport: vi.fn(),
     setSelectedNodeIds: vi.fn(), setSelectedEdgeIds: vi.fn(), setSelectedBarrierIds: vi.fn(),
     setSelectedFileId: vi.fn(), setSelectedFileIds: vi.fn(), setLastSelectedFileId: vi.fn(),
-    setEnergyDisplayOptions: vi.fn(), setViewMode: vi.fn(), setInspectorMode: vi.fn(),
+    setEnergySettings: vi.fn(), setInspectorMode: vi.fn(),
     setKeyboardEdgeSourceId: vi.fn(), setConnectionDraft: vi.fn(), setBarrierDraft: vi.fn(), setDragState: vi.fn(),
     setCandidateReview: vi.fn(), setCandidateRegisterBusy: vi.fn(), setStructurePreviewNodeId: vi.fn(),
   }

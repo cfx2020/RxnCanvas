@@ -59,7 +59,7 @@ function prepareStartupSnapshots() {
   }
 }
 
-async function renderWorkbench(allProjects = false) {
+async function renderWorkbench(allProjects = false, nodes = initialNodes) {
   prepareStartupSnapshots()
   if (window.rxncanvasDesktop?.autosaveProjectPackage && !window.rxncanvasDesktop.getPreferences) {
     window.rxncanvasDesktop.getPreferences = vi.fn().mockResolvedValue({
@@ -75,7 +75,7 @@ async function renderWorkbench(allProjects = false) {
     const content = JSON.stringify(buildProjectPackage(project, populated ? initialFiles : [], [{
       id: "canvas-1",
       label: project.label,
-      nodes: populated ? initialNodes : [],
+      nodes: populated ? nodes : [],
       edges: populated ? initialEdges : [],
       barriers: populated ? initialBarriers : [],
       annotations: [],
@@ -514,7 +514,9 @@ describe("App", () => {
     expect(screen.queryByLabelText(/Engine status:/)).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Start edge from TS1 \(Endo\)/ })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open 3D Structure" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Node" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Structure" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Source" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Energy unit/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Add Node" })).not.toBeInTheDocument()
     expect(within(toolbar).getByRole("button", { name: "Insert image" })).toBeInTheDocument()
@@ -897,12 +899,7 @@ describe("App", () => {
     await renderWorkbench()
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
-    const energySelect = within(toolbar).getByLabelText("Energy")
-
-    expect(within(energySelect).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "ΔEgas",
-      "ΔGsol",
-    ])
+    fireEvent.change(within(toolbar).getByRole("combobox", { name: "Energy" }), { target: { value: "gas" } })
     expect(within(toolbar).queryByLabelText("Unit")).not.toBeInTheDocument()
 
     const settingsTrigger = screen.getByRole("button", { name: "Settings" })
@@ -911,19 +908,19 @@ describe("App", () => {
     const themeSettings = within(settings).getByRole("button", { name: /Theme/ })
     expect(settings).toHaveAttribute("aria-modal", "true")
     expect(themeSettings).toHaveFocus()
-    fireEvent.click(within(settings).getByRole("button", { name: /Energy unit/ }))
+    fireEvent.click(within(settings).getByRole("button", { name: "Energy" }))
     const units = within(settings).getByRole("group", { name: "Energy unit" })
     expect(within(units).getAllByRole("button").map((option) => option.textContent)).toEqual([
       "kcal/mol", "Hartree (Eh)", "kJ/mol",
     ])
-    const lastUnit = within(units).getByRole("button", { name: "kJ/mol" })
+    const precisionGroup = within(settings).getByRole("group", { name: "Decimal places" })
+    const precision = within(precisionGroup).getByRole("button", { name: "Automatic (2)" })
     themeSettings.focus()
     fireEvent.keyDown(themeSettings, { key: "Tab", shiftKey: true })
-    expect(lastUnit).toHaveFocus()
-    fireEvent.keyDown(lastUnit, { key: "Tab" })
+    expect(precision).toHaveFocus()
+    fireEvent.keyDown(precision, { key: "Tab" })
     expect(themeSettings).toHaveFocus()
 
-    fireEvent.change(energySelect, { target: { value: "gas" } })
     fireEvent.click(within(units).getByRole("button", { name: "Hartree (Eh)" }))
     expect(within(units).getByRole("button", { name: "Hartree (Eh)" })).toHaveAttribute("aria-pressed", "true")
 
@@ -1079,16 +1076,32 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Open with external app" })).toBeInTheDocument()
   })
 
-  it("offers a persistent dark mode toggle in the window chrome", async () => {
-    await renderWorkbench()
+  it("defaults to system appearance and preserves theme choices made in settings across remounts", async () => {
+    let app = await renderWorkbench()
+    expect(window.localStorage.getItem("rxncanvas-appearance")).toBe("system")
+    expect(screen.queryByRole("button", { name: /Switch to (light|dark) mode/ })).not.toBeInTheDocument()
 
-    const shell = document.querySelector(".app-shell") as HTMLElement
-    expect(shell).toHaveClass("theme-light")
+    for (const [label, preference, theme] of [
+      ["Dark", "dark", "dark"],
+      ["Light", "light", "light"],
+      ["Follow system", "system", "light"],
+    ]) {
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      let settings = await screen.findByRole("dialog", { name: "Settings" })
+      fireEvent.click(within(settings).getByRole("button", { name: "Theme" }))
+      fireEvent.click(within(settings).getByRole("button", { name: label }))
+      expect(document.querySelector(".app-shell")).toHaveClass(`theme-${theme}`)
+      expect(window.localStorage.getItem("rxncanvas-appearance")).toBe(preference)
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }))
-
-    expect(shell).toHaveClass("theme-dark")
-    expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeInTheDocument()
+      app.unmount()
+      app = render(<App />)
+      expect(document.querySelector(".app-shell")).toHaveClass(`theme-${theme}`)
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      settings = await screen.findByRole("dialog", { name: "Settings" })
+      fireEvent.click(within(settings).getByRole("button", { name: "Theme" }))
+      expect(within(settings).getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true")
+      fireEvent.keyDown(settings, { key: "Escape" })
+    }
   })
 
   it("creates named local projects and keeps project workspaces isolated", async () => {
@@ -1246,6 +1259,100 @@ describe("App", () => {
     expect(within(tabList).queryByRole("tab", { name: "Diels-Alder Study 1" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Diels-Alder Study 1" })).not.toBeInTheDocument()
     expect(within(tabList).getByRole("tab", { name: "Diels-Alder Study" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("switches among graph, comparison and table in the same saved canvas tab", async () => {
+    await renderWorkbench()
+    const tabs = screen.getByRole("tablist", { name: "Project canvases" })
+    const tab = within(tabs).getByRole("tab", { name: "Diels-Alder Study" })
+    const graphTransform = document.querySelector<HTMLElement>(".canvas-world")!.style.transform
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    await screen.findByRole("button", { name: /^Route:/ })
+    const comparisonToolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
+    expect(within(comparisonToolbar).queryByRole("button", { name: /unit|display settings/i })).not.toBeInTheDocument()
+    expect(within(comparisonToolbar).queryByRole("button", { name: "Auto layout" })).not.toBeInTheDocument()
+    fireEvent.change(within(comparisonToolbar).getByRole("combobox", { name: "Energy" }), { target: { value: "gas" } })
+    fireEvent.click(screen.getByRole("button", { name: "Compare two" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Route:/ }), { button: 0, ctrlKey: false })
+    fireEvent.click(screen.getByRole("menuitem", { name: /TS2 \(Exo\)/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }))
+    expect(within(tabs).getAllByRole("tab")).toEqual([tab])
+    expect(tab).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tabpanel", { name: "Diels-Alder Study" })).toContainElement(screen.getByRole("button", { name: "Route: TS2 (Exo)" }))
+
+    fireEvent.click(screen.getByRole("button", { name: "Table view" }))
+    const table = screen.getByRole("region", { name: "Energy table" })
+    fireEvent.click(within(table).getByRole("button", { name: "Path comparison" }))
+    expect(await screen.findByRole("button", { name: "Route: TS2 (Exo)" })).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Energy" })).toHaveDisplayValue("ΔEgas")
+    expect(screen.getByRole("button", { name: "Compare two" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("group", { name: "Zoom controls" })).toHaveTextContent("125%")
+    fireEvent.click(screen.getByRole("button", { name: "Canvas view" }))
+    expect(document.querySelector<HTMLElement>(".canvas-world")!.style.transform).toBe(graphTransform)
+    expect(screen.getByRole("button", { name: "Node TS1 (Endo)" })).toHaveAttribute("aria-pressed", "true")
+    const canvasEnergy = screen.getByRole("combobox", { name: "Energy" })
+    expect(canvasEnergy).toHaveDisplayValue("ΔEgas")
+    fireEvent.change(canvasEnergy, { target: { value: "solution" } })
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    expect(await screen.findByRole("combobox", { name: "Energy" })).toHaveDisplayValue("ΔGsol")
+    expect(screen.getByRole("button", { name: "Route: TS2 (Exo)" })).toBeInTheDocument()
+    expect(within(tabs).queryByRole("img", { name: /Unsaved/ })).not.toBeInTheDocument()
+  })
+
+  it("applies format preferences in both views and retains them when reopening a project", async () => {
+    const app = await renderWorkbench()
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    await screen.findByRole("button", { name: /^Route:/ })
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    const settings = screen.getByRole("dialog", { name: "Settings" })
+    fireEvent.click(within(settings).getByRole("button", { name: "Energy" }))
+    fireEvent.click(within(settings).getByRole("button", { name: "kJ/mol" }))
+    fireEvent.click(within(within(settings).getByRole("group", { name: "Decimal places" })).getByRole("button", { name: "0" }))
+    fireEvent.keyDown(settings, { key: "Escape" })
+    const card = () => document.querySelector('[data-node="ts-endo"]')!
+    expect(card().querySelector(".structure-barrier")).toHaveTextContent("kJ/mol")
+    expect(card().querySelector(".structure-energy")).toHaveTextContent(/^ΔG214$/)
+    expect(screen.queryByRole("img", { name: /Unsaved changes/ })).not.toBeInTheDocument()
+    app.unmount()
+
+    await renderWorkbench()
+    expect(screen.getByRole("button", { name: "Node TS1 (Endo)" }).querySelector(".node-relative-energy")).toHaveTextContent(/^214$/)
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    await screen.findByRole("button", { name: "Edit 2D structure of TS1 (Endo)" })
+    expect(card().querySelector(".structure-barrier")).toHaveTextContent("kJ/mol")
+    expect(card().querySelector(".structure-energy")).toHaveTextContent(/^ΔG214$/)
+  })
+
+  it("keeps views local to their project and canvas and can leave comparison on an empty canvas", async () => {
+    await renderWorkbench(true)
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Compare two" }))
+    fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
+    expect(screen.getByRole("button", { name: "Canvas view" })).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    expect(await screen.findByText("No path states on this canvas")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Canvas view" }))
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Diels-Alder Study" }), { button: 0 })
+    expect(await screen.findByRole("button", { name: "Compare two" })).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByRole("button", { name: /Nickel catalysis (open|empty)/ }))
+    expect(screen.getByRole("button", { name: "Canvas view" })).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(screen.getByRole("button", { name: /Diels-Alder Study open/ }))
+    expect(await screen.findByRole("button", { name: "Compare two" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("edits the source node from comparison and can undo the structure change on the canvas", async () => {
+    await renderWorkbench(false, initialNodes.map(node => node.id === "ts-endo" ? { ...node, manualStructureKet: '{"root":{"nodes":[]}}' } : node))
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Edit 2D structure of TS1 (Endo)" }))
+    const editor = await screen.findByRole("dialog", { name: "Edit 2D structure for TS1 (Endo)" })
+    fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }))
+    fireEvent.click(screen.getByRole("button", { name: "Restore TS1 (Endo)" }))
+    fireEvent.click(screen.getByRole("button", { name: "Canvas view" }))
+    expect(screen.getByRole("img", { name: "Unsaved changes in Diels-Alder Study" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Undo canvas edit" }))
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Structure" }), { button: 0 })
+    fireEvent.click(screen.getByRole("button", { name: "Open 3D Structure" }))
+    expect(screen.getByRole("button", { name: "Reset 2D structure for TS1 (Endo)" })).toBeInTheDocument()
   })
 
   it("creates a canvas from the top tab plus without switching to an empty phantom project", async () => {
@@ -1957,6 +2064,7 @@ describe("App", () => {
     expect(screen.queryByRole("region", { name: "Object registry" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Apply correction" })).not.toBeInTheDocument()
 
+    fireEvent.mouseDown(within(inspector).getByRole("tab", { name: "Structure" }), { button: 0 })
     const openStructure = screen.getByRole("button", { name: "Open 3D Structure" })
     openStructure.focus()
     fireEvent.click(openStructure)
@@ -2004,6 +2112,7 @@ describe("App", () => {
   it("preserves the original structure opener through the 3D to 2D handoff", async () => {
     await renderWorkbench()
 
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Structure" }), { button: 0 })
     const openStructure = screen.getByRole("button", { name: "Open 3D Structure" })
     openStructure.focus()
     fireEvent.click(openStructure)
@@ -2558,6 +2667,7 @@ describe("App", () => {
     expect(formulaField).toHaveTextContent("(3)")
     expect(within(inspector).queryByText("3 atoms")).not.toBeInTheDocument()
 
+    fireEvent.mouseDown(within(inspector).getByRole("tab", { name: "Structure" }), { button: 0 })
     fireEvent.click(within(inspector).getByRole("button", { name: "Open 3D Structure" }))
     const dialog = screen.getByRole("dialog", { name: "3D Structure" })
     expect(dialog).toHaveTextContent("orca-water")
@@ -4818,5 +4928,367 @@ describe("App", () => {
       projectId: "ir-workspace",
       projectDirectory: "/Users/linsay/Documents/RxnCanvas/Ir.rxncanvas",
     })
+  })
+
+  it("shares one draggable toolbar node and position across canvas and path comparison", async () => {
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("floating-toolbar")) return new DOMRect(300, 10, 560, 44)
+      if (this.id === "current-canvas-panel") return new DOMRect(0, 0, 1200, 800)
+      return new DOMRect(0, 0, 1200, 800)
+    })
+    try {
+      await renderWorkbench()
+      const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
+      const handle = within(toolbar).getByRole("button", { name: "Move toolbar" })
+
+      fireEvent(handle, new MouseEvent("pointerdown", { bubbles: true, clientX: 310, clientY: 20 }))
+      fireEvent(window, new MouseEvent("pointermove", { clientX: 430, clientY: 240 }))
+      fireEvent(window, new MouseEvent("pointerup"))
+
+      expect(toolbar.style.getPropertyValue("--rxncanvas-toolbar-left")).toBe("420px")
+      expect(toolbar.style.getPropertyValue("--rxncanvas-toolbar-top")).toBe("230px")
+
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Path comparison" }))
+      await screen.findByRole("button", { name: /^Route:/ })
+
+      const comparisonToolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
+      expect(comparisonToolbar).toBe(toolbar)
+      expect(comparisonToolbar.style.getPropertyValue("--rxncanvas-toolbar-left")).toBe("420px")
+      expect(comparisonToolbar.style.getPropertyValue("--rxncanvas-toolbar-top")).toBe("230px")
+      expect(within(comparisonToolbar).queryByRole("button", { name: "Auto layout" })).not.toBeInTheDocument()
+      expect(within(comparisonToolbar).getByRole("button", { name: /^Route:/ })).toBeInTheDocument()
+
+      // Drag from comparison back to another position and verify Canvas inherits it.
+      fireEvent(handle, new MouseEvent("pointerdown", { bubbles: true, clientX: 310, clientY: 20 }))
+      fireEvent(window, new MouseEvent("pointermove", { clientX: 360, clientY: 160 }))
+      fireEvent(window, new MouseEvent("pointerup"))
+      expect(comparisonToolbar.style.getPropertyValue("--rxncanvas-toolbar-left")).toBe("350px")
+      expect(comparisonToolbar.style.getPropertyValue("--rxncanvas-toolbar-top")).toBe("150px")
+
+      fireEvent.click(within(comparisonToolbar).getByRole("button", { name: "Canvas view" }))
+      expect(screen.getByRole("toolbar", { name: "Canvas commands" })).toBe(toolbar)
+      expect(toolbar.style.getPropertyValue("--rxncanvas-toolbar-left")).toBe("350px")
+      expect(toolbar.style.getPropertyValue("--rxncanvas-toolbar-top")).toBe("150px")
+      expect(within(toolbar).getByRole("button", { name: "Auto layout" })).toBeInTheDocument()
+    } finally {
+      rectSpy.mockRestore()
+    }
+  })
+
+  it("applies text, image, select/pan, and undo/redo tools directly in path comparison without mutating hidden canvas", async () => {
+    const restoreImage = mockImageNaturalSize()
+    try {
+      await renderWorkbench()
+      // Create a canvas edit so graph canvas has undo history before entering comparison.
+      fireEvent.click(screen.getByRole("button", { name: "Auto layout" }))
+      expect(screen.getByRole("button", { name: "Undo canvas edit" })).toBeEnabled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+      await screen.findByRole("button", { name: /^Route:/ })
+
+      const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
+      const undoButton = within(toolbar).getByRole("button", { name: "Undo comparison edit" })
+      const redoButton = within(toolbar).getByRole("button", { name: "Redo comparison edit" })
+      expect(undoButton).toBeDisabled()
+      expect(redoButton).toBeDisabled()
+
+      const plot = document.querySelector(".energy-map-plot") as HTMLElement
+      mockSurfaceRect(plot, 700, 500)
+
+      // Pan -> Select -> Text tool reflect on the energy map plot.
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Select tool" }))
+      expect(plot).toHaveAttribute("data-tool", "select")
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Pan tool" }))
+      expect(plot).toHaveAttribute("data-tool", "pan")
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Text tool" }))
+      expect(plot).toHaveAttribute("data-tool", "text")
+
+      // Add a text annotation on the energy map.
+      fireEvent.pointerDown(plot, { button: 0, clientX: 240, clientY: 180 })
+      const textInput = await screen.findByRole("textbox", { name: "Canvas text" })
+      fireEvent.change(textInput, { target: { value: "Rate-determining TS" } })
+      fireEvent.keyDown(textInput, { key: "Enter" })
+      expect(screen.getByRole("button", { name: "Edit canvas text Rate-determining TS" })).toBeInTheDocument()
+      expect(undoButton).toBeEnabled()
+
+      // Insert an image into path comparison.
+      const imageInput = screen.getByLabelText("Insert image file") as HTMLInputElement
+      const file = new File(["img"], "pathway-note.png", { type: "image/png" })
+      await act(async () => {
+        fireEvent.change(imageInput, { target: { files: [file] } })
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(await screen.findByAltText("pathway-note.png")).toBeInTheDocument()
+
+      // Undo/redo operates on comparison annotations.
+      fireEvent.click(undoButton)
+      expect(screen.queryByAltText("pathway-note.png")).not.toBeInTheDocument()
+      expect(redoButton).toBeEnabled()
+      fireEvent.click(redoButton)
+      expect(screen.getByAltText("pathway-note.png")).toBeInTheDocument()
+
+      // Switching back to Canvas shows neither comparison annotation leaked onto Canvas.
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Canvas view" }))
+      expect(screen.queryByAltText("pathway-note.png")).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Edit canvas text Rate-determining TS" })).not.toBeInTheDocument()
+      expect(within(toolbar).getByRole("button", { name: "Undo canvas edit" })).toBeEnabled()
+
+      // Returning to Path comparison preserves comparison annotations and history.
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Path comparison" }))
+      expect(await screen.findByAltText("pathway-note.png")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Edit canvas text Rate-determining TS" })).toBeInTheDocument()
+      // Editing comparison annotations marks the active canvas tab unsaved, and Graph Canvas undo does not clear them.
+      expect(within(screen.getByRole("tablist", { name: "Project canvases" })).getByRole("img", { name: /Unsaved/ })).toBeInTheDocument()
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Canvas view" }))
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Undo canvas edit" }))
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Path comparison" }))
+      expect(await screen.findByAltText("pathway-note.png")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Edit canvas text Rate-determining TS" })).toBeInTheDocument()
+    } finally {
+      restoreImage()
+    }
+  })
+
+  it.each(["Canvas view", "Path comparison"])("finishes an image insert on its original %s after switching canvases", async (view) => {
+    const restoreImage = mockImageNaturalSize()
+    const read = FileReader.prototype.readAsDataURL
+    const loaded = deferred<void>()
+    let resumeRead!: () => void
+    const reader = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementationOnce(function (this: FileReader, blob) {
+      this.addEventListener("loadend", () => loaded.resolve(), { once: true })
+      resumeRead = () => read.call(this, blob)
+    })
+    try {
+      await renderWorkbench()
+      const originalTab = screen.getByRole("tab", { name: "Diels-Alder Study" })
+      if (view === "Path comparison") {
+        fireEvent.click(screen.getByRole("button", { name: view }))
+        await screen.findByRole("button", { name: /^Route:/ })
+      }
+      const image = new File(["slow image"], "original-canvas.png", { type: "image/png" })
+      fireEvent.change(screen.getByLabelText("Insert image file"), { target: { files: [image] } })
+      expect(reader).toHaveBeenCalledWith(image)
+      fireEvent.click(screen.getByRole("button", { name: "New canvas" }))
+
+      await act(async () => {
+        resumeRead()
+        await loaded.promise
+      })
+      expect(screen.queryByAltText(image.name)).not.toBeInTheDocument()
+      fireEvent.mouseDown(originalTab, { button: 0 })
+      expect(originalTab).toHaveAttribute("aria-selected", "true")
+      expect(await screen.findByAltText(image.name)).toBeInTheDocument()
+      if (view === "Path comparison") {
+        fireEvent.click(screen.getByRole("button", { name: "Undo comparison edit" }))
+        expect(screen.queryByAltText(image.name)).not.toBeInTheDocument()
+      }
+    } finally {
+      reader.mockRestore()
+      restoreImage()
+    }
+  })
+
+  it("maximizes and reversibly restores only previously open sidebars without changing viewport", async () => {
+    const { container } = await renderWorkbench()
+    const workspace = container.querySelector(".workspace") as HTMLElement
+    const world = container.querySelector(".canvas-world") as HTMLElement
+    const initialTransform = world.style.transform
+
+    // Close the right inspector first so only the left rail is open.
+    fireEvent.click(screen.getByRole("button", { name: "Collapse node sidebar" }))
+    expect(workspace).not.toHaveClass("is-left-collapsed")
+    expect(workspace).toHaveClass("is-right-collapsed")
+
+    // Maximize collapses the open left sidebar without altering canvas transform.
+    const maxButton = screen.getByRole("button", { name: "Maximize workspace" })
+    expect(maxButton).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(maxButton)
+    expect(workspace).toHaveClass("is-left-collapsed")
+    expect(workspace).toHaveClass("is-right-collapsed")
+    expect(world.style.transform).toBe(initialTransform)
+
+    const restoreButton = screen.getByRole("button", { name: "Restore workspace layout" })
+    expect(restoreButton).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(restoreButton)
+    // Only the left rail returns; the already-closed right inspector stays closed.
+    expect(workspace).not.toHaveClass("is-left-collapsed")
+    expect(workspace).toHaveClass("is-right-collapsed")
+
+    // Also verify Path Comparison collapses and restores the structures panel.
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    await screen.findByRole("button", { name: /^Route:/ })
+    expect(workspace).not.toHaveClass("is-right-collapsed")
+
+    fireEvent.click(screen.getByRole("button", { name: "Maximize workspace" }))
+    expect(workspace).toHaveClass("is-left-collapsed")
+    expect(workspace).toHaveClass("is-right-collapsed")
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore workspace layout" }))
+    expect(workspace).not.toHaveClass("is-left-collapsed")
+    expect(workspace).not.toHaveClass("is-right-collapsed")
+  })
+
+  it("integrates comparison controls into the unified right sidebar header and switches comparison tabs without duplicate bars", async () => {
+    const { container } = await renderWorkbench()
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    await screen.findByRole("button", { name: /^Route:/ })
+
+    const rightPanel = container.querySelector(".inspector-panel.is-comparison-panel") as HTMLElement
+    expect(rightPanel).toBeInTheDocument()
+    const header = rightPanel.querySelector(".right-sidebar-header") as HTMLElement
+    expect(header.querySelectorAll('[data-dc-id="compare-bar"]')).toHaveLength(1)
+    expect(rightPanel.querySelectorAll('[data-dc-id="compare-bar"]')).toHaveLength(1)
+
+    const structureTab = within(header).getByRole("tab", { name: "Structure" })
+    const nodeTab = within(header).getByRole("tab", { name: "Node" })
+    const routerTab = within(header).getByRole("tab", { name: "Router" })
+    expect(structureTab).toHaveAttribute("aria-selected", "true")
+
+    fireEvent.mouseDown(nodeTab, { button: 0 })
+    expect(nodeTab).toHaveAttribute("aria-selected", "true")
+    expect(within(rightPanel).getByRole("region", { name: "Node summary" })).toBeInTheDocument()
+    expect(rightPanel.querySelectorAll('[data-dc-id="compare-bar"]')).toHaveLength(0)
+
+    fireEvent.mouseDown(routerTab, { button: 0 })
+    expect(routerTab).toHaveAttribute("aria-selected", "true")
+    expect(within(rightPanel).getByRole("region", { name: "Comparison routes" })).toBeInTheDocument()
+
+    fireEvent.mouseDown(structureTab, { button: 0 })
+    expect(structureTab).toHaveAttribute("aria-selected", "true")
+    expect(rightPanel.querySelectorAll('[data-dc-id="compare-bar"]')).toHaveLength(1)
+  })
+
+  it("shares and persists one right sidebar width across Canvas and Path comparison views", async () => {
+    const { container } = await renderWorkbench()
+    const shell = container.querySelector(".app-shell") as HTMLElement
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("360px")
+
+    const canvasSeparator = screen.getByRole("separator", { name: "Resize inspector" })
+    fireEvent.keyDown(canvasSeparator, { key: "ArrowLeft" })
+    fireEvent.keyDown(canvasSeparator, { key: "ArrowLeft" })
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("384px")
+    expect(window.localStorage.getItem("rxncanvas-right-sidebar-width")).toBe("384")
+
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    await screen.findByRole("button", { name: /^Route:/ })
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("384px")
+
+    const comparisonSeparator = screen.getByRole("separator", { name: "Resize structures" })
+    fireEvent.keyDown(comparisonSeparator, { key: "ArrowLeft" })
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("396px")
+    expect(window.localStorage.getItem("rxncanvas-right-sidebar-width")).toBe("396")
+
+    fireEvent.click(screen.getByRole("button", { name: "Canvas view" }))
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("396px")
+  })
+
+  it("allows manual Node and Structure tab switches after selecting an unregistered source file", async () => {
+    const parse = parsedOrcaSource("unregistered-rad")
+    vi.mocked(parseBrowserSourceFile).mockResolvedValueOnce(parse)
+    await renderWorkbench()
+
+    const input = screen.getByLabelText("Import calculation files")
+    const file = new File(["SCF Done: E(RB3LYP) = -76.4"], "1-rad.log", { type: "text/plain" })
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [file] } })
+      await Promise.resolve()
+    })
+
+    const sourceButton = await screen.findByRole("button", { name: fileButtonName("1-rad.log", "ORCA") })
+    await waitFor(() => expect(screen.queryByRole("progressbar", { name: "Parsing 1-rad.log" })).not.toBeInTheDocument())
+
+    fireEvent.click(sourceButton)
+    const inspector = screen.getByRole("complementary", { name: "Inspector" })
+    const nodeTab = within(inspector).getByRole("tab", { name: "Node" })
+    const structureTab = within(inspector).getByRole("tab", { name: "Structure" })
+    const sourceTab = within(inspector).getByRole("tab", { name: "Source" })
+
+    expect(sourceTab).toHaveAttribute("aria-selected", "true")
+    expect(within(inspector).getByRole("region", { name: "Source inspector" })).toHaveTextContent("1-rad.log")
+
+    fireEvent.mouseDown(nodeTab, { button: 0 })
+    expect(nodeTab).toHaveAttribute("aria-selected", "true")
+    expect(sourceTab).toHaveAttribute("aria-selected", "false")
+    expect(within(inspector).getByText("No node selected")).toBeInTheDocument()
+
+    fireEvent.mouseDown(structureTab, { button: 0 })
+    expect(structureTab).toHaveAttribute("aria-selected", "true")
+    expect(sourceTab).toHaveAttribute("aria-selected", "false")
+    expect(within(inspector).getByText("No node selected")).toBeInTheDocument()
+
+    fireEvent.mouseDown(sourceTab, { button: 0 })
+    expect(sourceTab).toHaveAttribute("aria-selected", "true")
+    expect(within(inspector).getByRole("region", { name: "Source inspector" })).toHaveTextContent("1-rad.log")
+  })
+
+  it("retains comparison header controls and tab content during collapse transition and unmounts after exit", async () => {
+    const { container } = await renderWorkbench()
+    fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
+    await screen.findByRole("button", { name: /^Route:/ })
+
+    const rightSlot = container.querySelector(".sidebar-slot-right") as HTMLElement
+    const rightPanel = container.querySelector(".inspector-panel.is-comparison-panel") as HTMLElement
+    const initialCards = rightPanel.querySelectorAll(".structure-card").length
+    expect(initialCards).toBeGreaterThan(0)
+    expect(rightPanel.querySelectorAll('.right-sidebar-header [data-dc-id="compare-bar"]')).toHaveLength(1)
+
+    // Collapse Structures: content & header controls must remain mounted during the slide-out transition.
+    fireEvent.click(screen.getByRole("button", { name: "Collapse structures" }))
+    expect(rightSlot).not.toHaveAttribute("data-open")
+    expect(rightPanel.querySelectorAll(".structure-card")).toHaveLength(initialCards)
+    expect(rightPanel.querySelectorAll('.right-sidebar-header [data-dc-id="compare-bar"]')).toHaveLength(1)
+
+    // Reopening mid-transition cancels exit unmount without dropping content.
+    fireEvent.click(screen.getByRole("button", { name: "Expand structures" }))
+    expect(rightSlot).toHaveAttribute("data-open")
+    expect(rightPanel.querySelectorAll(".structure-card")).toHaveLength(initialCards)
+
+    // Collapse again and complete the CSS width transition: hidden portal unmounts to free resources.
+    fireEvent.click(screen.getByRole("button", { name: "Collapse structures" }))
+    expect(rightPanel.querySelectorAll(".structure-card")).toHaveLength(initialCards)
+    const endEvent = new Event("transitionend", { bubbles: true })
+    Object.defineProperty(endEvent, "propertyName", { value: "width" })
+    fireEvent(rightSlot, endEvent)
+    expect(rightPanel.querySelectorAll(".structure-card")).toHaveLength(0)
+    expect(rightPanel.querySelectorAll('[data-dc-id="compare-bar"]')).toHaveLength(0)
+
+    // Re-expand and switch to Node & Router: both also retain content during exit transition.
+    fireEvent.click(screen.getByRole("button", { name: "Expand structures" }))
+    fireEvent.mouseDown(within(rightPanel).getByRole("tab", { name: "Router" }), { button: 0 })
+    expect(rightPanel.querySelectorAll(".comparison-route-row").length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole("button", { name: "Collapse structures" }))
+    expect(rightPanel.querySelectorAll(".comparison-route-row").length).toBeGreaterThan(0)
+    fireEvent(rightSlot, endEvent)
+    expect(rightPanel.querySelectorAll(".comparison-route-row")).toHaveLength(0)
+  })
+
+  it("hides the canvas minimap at 100% zoom via zoom buttons and keeps Reset canvas view fit-to-content", async () => {
+    await renderWorkbench()
+    // Initial fixture zoom is 62% so minimap starts visible.
+    expect(screen.getByRole("button", { name: "Navigate graph minimap" })).toBeInTheDocument()
+
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" })
+    const zoomOut = screen.getByRole("button", { name: "Zoom out" })
+    for (let step = 0; step < 8; step += 1) {
+      if (screen.getByRole("group", { name: "Zoom controls" }).textContent?.includes("100%")) break
+      fireEvent.click(zoomIn)
+    }
+
+    expect(screen.getByRole("group", { name: "Zoom controls" })).toHaveTextContent("100%")
+    expect(screen.queryByRole("button", { name: "Navigate graph minimap" })).not.toBeInTheDocument()
+
+    fireEvent.click(zoomIn)
+    expect(screen.getByRole("group", { name: "Zoom controls" })).toHaveTextContent("112%")
+    expect(screen.getByRole("button", { name: "Navigate graph minimap" })).toBeInTheDocument()
+
+    fireEvent.click(zoomOut)
+    expect(screen.getByRole("group", { name: "Zoom controls" })).toHaveTextContent("100%")
+    expect(screen.queryByRole("button", { name: "Navigate graph minimap" })).not.toBeInTheDocument()
+
+    // Reset canvas view keeps fit-to-content (not forced 100%).
+    fireEvent.click(screen.getByRole("button", { name: "Reset canvas view" }))
+    expect(screen.getByRole("group", { name: "Zoom controls" })).not.toHaveTextContent("100%")
+    expect(screen.getByRole("button", { name: "Navigate graph minimap" })).toBeInTheDocument()
   })
 })

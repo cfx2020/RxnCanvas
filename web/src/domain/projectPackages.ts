@@ -159,6 +159,7 @@ export type RxnCanvasProjectCanvas = {
   edges: FlowEdge[]
   barriers: FlowBarrier[]
   annotations?: CanvasAnnotation[]
+  comparisonAnnotations?: CanvasAnnotation[]
   viewport: CanvasViewport
   selectedNodeIds: string[]
   selectedEdgeIds: string[]
@@ -238,6 +239,7 @@ export function buildProjectPackage(
           ? (resolvedOptions as BuildProjectPackageLegacyOptions).barriers!.map(normalizeProjectBarrier)
           : [],
         annotations: [],
+        comparisonAnnotations: [],
         viewport: normalizeViewport(viewportOrOptions as unknown) ?? { x: 0, y: 0, zoom: 1 },
         selectedNodeIds: [],
         selectedEdgeIds: [],
@@ -551,6 +553,11 @@ function normalizeProjectCanvas(
         .map((annotation, annotationIndex) => normalizeCanvasAnnotation(annotation, annotationIndex))
         .filter((annotation): annotation is CanvasAnnotation => annotation !== null)
     : []
+  const comparisonAnnotations = Array.isArray(canvas.comparisonAnnotations)
+    ? canvas.comparisonAnnotations
+        .map((annotation, annotationIndex) => normalizeCanvasAnnotation(annotation, annotationIndex))
+        .filter((annotation): annotation is CanvasAnnotation => annotation !== null)
+    : []
   const viewport = normalizeViewport(canvas.viewport) ?? { x: 0, y: 0, zoom: 1 }
 
   return {
@@ -560,6 +567,7 @@ function normalizeProjectCanvas(
     edges,
     barriers,
     annotations,
+    comparisonAnnotations,
     viewport,
     selectedNodeIds: normalizeSelectionIds(canvas.selectedNodeIds, nodes.map((node) => node.id)),
     selectedEdgeIds: normalizeSelectionIds(canvas.selectedEdgeIds, edges.map((edge) => edge.id)),
@@ -587,6 +595,7 @@ function normalizeProjectCanvases(value: Record<string, unknown>): RxnCanvasProj
     edges,
     barriers,
     annotations: [],
+    comparisonAnnotations: [],
     viewport,
     selectedNodeIds: nodes[0]?.id ? [nodes[0].id] : [],
     selectedEdgeIds: [],
@@ -602,6 +611,7 @@ function defaultProjectCanvas(): RxnCanvasProjectCanvas {
     edges: [],
     barriers: [],
     annotations: [],
+    comparisonAnnotations: [],
     viewport: { x: 0, y: 0, zoom: 1 },
     selectedNodeIds: [],
     selectedEdgeIds: [],

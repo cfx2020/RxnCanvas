@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { defaultEnergyDisplayOptions } from "./energyDisplay"
+import { defaultProjectEnergySettings } from "./energyDisplay"
 import type { SourceFile } from "../domain/projectPackages"
 import type { ProjectWorkspaceSnapshot } from "./projectWorkspace"
 import type { ParseCandidate, SourceParseResult } from "../domain/sourceParseTypes"
@@ -157,7 +157,7 @@ function workspaceSnapshot(overrides: Partial<ProjectWorkspaceSnapshot> = {}): P
     selectedFileId: overrides.selectedFileId ?? null,
     selectedFileIds: overrides.selectedFileIds ?? [],
     lastSelectedFileId: overrides.lastSelectedFileId ?? null,
-    energyDisplayOptions: overrides.energyDisplayOptions ?? defaultEnergyDisplayOptions,
+    energySettings: overrides.energySettings ?? defaultProjectEnergySettings,
     viewMode: overrides.viewMode ?? "canvas",
     inspectorMode: overrides.inspectorMode ?? "inspector",
   }
@@ -511,7 +511,7 @@ describe("importRegistration", () => {
       selectedFileId: "existing",
       selectedFileIds: ["existing"],
       lastSelectedFileId: "existing",
-      energyDisplayOptions: defaultEnergyDisplayOptions,
+      energySettings: defaultProjectEnergySettings,
       viewMode: "table" as const,
       inspectorMode: "inspector" as const,
     })
@@ -1245,7 +1245,7 @@ describe("importRegistration", () => {
       selectedFileId: "other",
       selectedFileIds: ["other"],
       lastSelectedFileId: "other",
-      energyDisplayOptions: defaultEnergyDisplayOptions,
+      energySettings: defaultProjectEnergySettings,
       viewMode: "table" as const,
       inspectorMode: "inspector" as const,
     })
@@ -1286,7 +1286,7 @@ describe("importRegistration", () => {
       selectedFileId: null,
       selectedFileIds: [],
       lastSelectedFileId: null,
-      energyDisplayOptions: defaultEnergyDisplayOptions,
+      energySettings: defaultProjectEnergySettings,
       viewMode: "table" as const,
       inspectorMode: "inspector" as const,
     })
@@ -1393,7 +1393,7 @@ describe("importRegistration", () => {
       selectedFileId: "file-1",
       selectedFileIds: ["file-1"],
       lastSelectedFileId: "file-1",
-      energyDisplayOptions: defaultEnergyDisplayOptions,
+      energySettings: defaultProjectEnergySettings,
       viewMode: "table" as const,
       inspectorMode: "inspector" as const,
     })

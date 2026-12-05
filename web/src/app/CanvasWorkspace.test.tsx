@@ -210,13 +210,85 @@ describe("CanvasWorkspace", () => {
     render(<ZoomControls zoom={0.625} onZoomIn={onZoomIn} onZoomOut={onZoomOut} onReset={onReset} />)
 
     expect(screen.getByText("63%")).toBeInTheDocument()
+    const resetButton = screen.getByRole("button", { name: "Reset canvas view" })
+    expect(resetButton.querySelector(".lucide-scan")).toBeInTheDocument()
+    expect(resetButton.querySelector(".lucide-maximize-2")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }))
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }))
-    fireEvent.click(screen.getByRole("button", { name: "Reset canvas view" }))
+    fireEvent.click(resetButton)
 
     expect(onZoomIn).toHaveBeenCalledOnce()
     expect(onZoomOut).toHaveBeenCalledOnce()
     expect(onReset).toHaveBeenCalledOnce()
+  })
+
+  it("hides the minimap thumbnail at default 100% zoom while keeping zoom controls available", () => {
+    const node: FlowNode = {
+      id: "node-a",
+      label: "Node A",
+      formula: "H2",
+      kind: "intermediate",
+      method: "test",
+      solvent: "gas",
+      energyGas: -1,
+      energySolution: -1,
+      energyUnit: "hartree",
+      sourceStatus: "parsed",
+      position: { x: 120, y: 160 },
+    }
+    const canvas = document.createElement("div")
+    const onZoomIn = vi.fn()
+    const { rerender } = render(
+      <MiniMap
+        nodes={[node]}
+        selectedNodeIds={[]}
+        viewport={{ x: 0, y: 0, zoom: 1 }}
+        canvasRef={{ current: canvas }}
+        onViewportPreview={vi.fn()}
+        onViewportPreviewEnd={vi.fn()}
+        onViewportChange={vi.fn()}
+        onZoomIn={onZoomIn}
+        onZoomOut={vi.fn()}
+        onReset={vi.fn()}
+      />,
+    )
+
+    expect(screen.queryByRole("button", { name: "Navigate graph minimap" })).not.toBeInTheDocument()
+    expect(screen.getByRole("group", { name: "Zoom controls" })).toHaveTextContent("100%")
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }))
+    expect(onZoomIn).toHaveBeenCalledOnce()
+
+    rerender(
+      <MiniMap
+        nodes={[node]}
+        selectedNodeIds={[]}
+        viewport={{ x: 0, y: 0, zoom: 1.12 }}
+        canvasRef={{ current: canvas }}
+        onViewportPreview={vi.fn()}
+        onViewportPreviewEnd={vi.fn()}
+        onViewportChange={vi.fn()}
+        onZoomIn={onZoomIn}
+        onZoomOut={vi.fn()}
+        onReset={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole("button", { name: "Navigate graph minimap" })).toBeInTheDocument()
+
+    rerender(
+      <MiniMap
+        nodes={[node]}
+        selectedNodeIds={[]}
+        viewport={{ x: 0, y: 0, zoom: 1 }}
+        canvasRef={{ current: canvas }}
+        onViewportPreview={vi.fn()}
+        onViewportPreviewEnd={vi.fn()}
+        onViewportChange={vi.fn()}
+        onZoomIn={onZoomIn}
+        onZoomOut={vi.fn()}
+        onReset={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole("button", { name: "Navigate graph minimap" })).not.toBeInTheDocument()
   })
 
   it("batches minimap drag previews and commits the viewport once on release", () => {
@@ -251,7 +323,7 @@ describe("CanvasWorkspace", () => {
       <MiniMap
         nodes={[node]}
         selectedNodeIds={[]}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
+        viewport={{ x: 0, y: 0, zoom: 0.75 }}
         canvasRef={{ current: canvas }}
         onViewportPreview={onViewportPreview}
         onViewportPreviewEnd={vi.fn()}

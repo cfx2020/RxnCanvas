@@ -14,7 +14,8 @@ export function projectDocumentState(input: ProjectPackageSerializationInput) {
       nodes: arrayKey(canvas.nodes),
       edges: arrayKey(canvas.edges),
       barriers: arrayKey(canvas.barriers),
-      annotations: documentJson((canvas.annotations ?? emptyAnnotations).map(annotation => annotation.type === "image" && annotation.imageFile ? { ...annotation, dataUrl: "" } : annotation)),
+      annotations: annotationDocumentKey(canvas.annotations),
+      comparisonAnnotations: annotationDocumentKey(canvas.comparisonAnnotations),
     })),
     energySettings: JSON.stringify(input.energySettings ?? { baselineNodeId: null, energySource: "solution" }),
   }
@@ -49,9 +50,14 @@ function sameCanvasDocumentState(current: CanvasDocumentState, saved: CanvasDocu
     && current.id === saved.id && current.label === saved.label
     && current.nodes === saved.nodes && current.edges === saved.edges
     && current.barriers === saved.barriers && current.annotations === saved.annotations
+    && current.comparisonAnnotations === saved.comparisonAnnotations
 }
 
 const emptyAnnotations: never[] = []
+
+function annotationDocumentKey(annotations: ProjectPackageSerializationInput["canvases"][number]["annotations"]): string {
+  return documentJson((annotations ?? emptyAnnotations).map(annotation => annotation.type === "image" && annotation.imageFile ? { ...annotation, dataUrl: "" } : annotation))
+}
 
 function arrayKey(value: object): string {
   let key = arrayKeys.get(value)

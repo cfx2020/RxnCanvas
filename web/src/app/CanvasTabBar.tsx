@@ -60,10 +60,17 @@ export function CanvasTabBar({
         {tabs.map((tab) => {
           const editing = editingTabId === tab.id
           const dirty = dirtyTabIds.includes(tab.id)
+          const active = tab.id === activeTabId
+          const closable = tabs.length > 1
           return (
-            <span key={tab.id} className={`canvas-tab-shell${tab.id === activeTabId ? " is-active" : ""}${dirty ? " is-dirty" : ""}`}>
+            <span
+              key={tab.id}
+              className={`canvas-tab-shell${active ? " is-active" : ""}${dirty ? " is-dirty" : ""}${closable ? " is-closable" : ""}${editing ? " is-editing" : ""}`}
+            >
               {editing ? (
-                <Input compact className={`canvas-tab-input ml-1.5 h-6.5 rounded-[5px] border-primary px-1.5 font-semibold text-(--rxn-ink-strong) enabled:hover:border-primary ${dirty ? "mr-10.75 w-[calc(100%-49px)]" : "mr-7 w-[calc(100%-34px)]"}`}
+                <Input
+                  compact
+                  className="canvas-tab-input h-[22px] min-w-0 flex-1 rounded-[5px] border-primary bg-popover px-1.5 text-ui font-semibold text-(--rxn-ink-strong) enabled:hover:border-primary"
                   aria-label={`Rename canvas ${tab.label}`}
                   value={draftLabel}
                   onChange={(event) => setDraftLabel(event.currentTarget.value)}
@@ -78,20 +85,26 @@ export function CanvasTabBar({
                   autoFocus
                 />
               ) : (
-                <TabsTrigger value={tab.id} id={`canvas-tab-${tab.id}`} aria-controls={tab.id === activeTabId ? "current-canvas-panel" : undefined}
-                  className={tab.id === activeTabId ? "canvas-tab is-active" : "canvas-tab"}
+                <TabsTrigger
+                  variant="canvas"
+                  value={tab.id}
+                  id={`canvas-tab-${tab.id}`}
+                  aria-controls={active ? "current-canvas-panel" : undefined}
+                  className={active ? "canvas-tab is-active" : "canvas-tab"}
                   onDoubleClick={() => beginRename(tab)}
                   title={`${tab.label} — Double-click to rename`}
                 >
-                  {tab.label}
+                  <span className="canvas-tab-label">{tab.label}</span>
                 </TabsTrigger>
               )}
               {dirty ? (
                 <span className="canvas-tab-unsaved" role="img" aria-label={`Unsaved changes in ${tab.label}`} title="Unsaved changes" />
               ) : null}
-              {tabs.length > 1 ? (
-                <Button variant="ghost" size="icon-xs"
-                  className="canvas-tab-close absolute top-1.25 right-1.25 size-5.5 rounded-[5px] border-0 text-inherit enabled:hover:bg-border enabled:hover:text-inherit"
+              {closable ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="canvas-tab-close size-5 shrink-0 rounded-[5px] border-0 p-0 text-inherit enabled:hover:bg-[color-mix(in_srgb,var(--rxn-ink)_10%,transparent)] enabled:hover:text-(--rxn-ink-strong)"
                   aria-label={`Close canvas ${tab.label}`}
                   title={`Close ${tab.label}`}
                   onClick={(event) => {
@@ -99,14 +112,14 @@ export function CanvasTabBar({
                     onCloseTab(tab.id)
                   }}
                 >
-                  <X size={14} aria-hidden="true" />
+                  <X size={12.5} strokeWidth={2} aria-hidden="true" />
                 </Button>
               ) : null}
             </span>
           )
         })}
       </TabsList>
-      <Button variant="ghost" size="icon-sm" className="canvas-tab-add mr-2 enabled:hover:bg-border max-[760px]:mr-0" aria-label="New canvas" title="New canvas" onClick={() => onCreateTab()}>
+      <Button variant="ghost" size="icon-sm" className="canvas-tab-add mr-1 enabled:hover:bg-(--rxn-canvas-tab-hover-bg) max-[760px]:mr-0" aria-label="New canvas" title="New canvas" onClick={() => onCreateTab()}>
         <Plus size={15} />
       </Button>
     </nav></Tabs>

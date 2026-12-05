@@ -9,7 +9,7 @@ import {
   sourceFileForNode,
   sourceFilesForNode,
 } from "./InspectorPanels"
-import { defaultEnergyDisplayOptions } from "./energyDisplay"
+import { defaultEnergyDisplayOptions, energyTableRows } from "./energyDisplay"
 import { candidateReviewKey, nodeKindFromCandidate, type CandidateReviewEntry } from "./importRegistration"
 
 const heavyEditorPreloadMocks = vi.hoisted(() => ({
@@ -124,9 +124,10 @@ describe("InspectorPanels", () => {
     vi.useRealTimers()
   })
 
-  it("preloads 3Dmol immediately from inspector hover and keyboard focus", () => {
+  it("preloads 3Dmol immediately from structure tab hover and keyboard focus", () => {
     render(
       <InspectorPanel
+        canvasTab="structure"
         node={baseNode}
         file={sourceFile()}
         rows={[]}
@@ -163,8 +164,8 @@ describe("InspectorPanels", () => {
         onReset2DStructure={vi.fn()}
         onOpenSourceFile={vi.fn()}
         width={380}
-        minWidth={320}
-        maxWidth={520}
+        minWidth={280}
+        maxWidth={600}
         onResizePointerDown={vi.fn()}
         onResizeStep={onResizeStep}
       />,
@@ -172,17 +173,82 @@ describe("InspectorPanels", () => {
 
     const separator = screen.getByRole("separator", { name: "Resize inspector" })
     expect(separator).toHaveAttribute("aria-valuenow", "380")
-    expect(separator).toHaveAttribute("aria-valuemin", "320")
-    expect(separator).toHaveAttribute("aria-valuemax", "520")
+    expect(separator).toHaveAttribute("aria-valuemin", "280")
+    expect(separator).toHaveAttribute("aria-valuemax", "600")
 
     fireEvent.keyDown(separator, { key: "ArrowLeft" })
     expect(onResizeStep).toHaveBeenCalledWith(392)
     fireEvent.keyDown(separator, { key: "ArrowRight" })
     expect(onResizeStep).toHaveBeenCalledWith(368)
     fireEvent.keyDown(separator, { key: "Home" })
-    expect(onResizeStep).toHaveBeenCalledWith(320)
+    expect(onResizeStep).toHaveBeenCalledWith(280)
     fireEvent.keyDown(separator, { key: "End" })
-    expect(onResizeStep).toHaveBeenCalledWith(520)
+    expect(onResizeStep).toHaveBeenCalledWith(600)
+  })
+
+  it("omits the resize separator when the inspector is collapsed", () => {
+    render(
+      <InspectorPanel
+        collapsed
+        node={baseNode}
+        file={sourceFile()}
+        rows={[]}
+        files={[sourceFile()]}
+        energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
+        onReviewCandidates={vi.fn()}
+        onOpenStructure={vi.fn()}
+        onEdit2DStructure={vi.fn()}
+        onReset2DStructure={vi.fn()}
+        onOpenSourceFile={vi.fn()}
+        width={380}
+        minWidth={280}
+        maxWidth={600}
+        onResizePointerDown={vi.fn()}
+        onResizeStep={vi.fn()}
+      />,
+    )
+
+    expect(screen.queryByRole("separator", { name: "Resize inspector" })).not.toBeInTheDocument()
+  })
+
+  it("switches among Node, Structure (stacked 2D then 3D), and Source tabs in the unified right sidebar", () => {
+    const rows = energyTableRows([baseNode], defaultEnergyDisplayOptions, [])
+    render(
+      <InspectorPanel
+        node={baseNode}
+        file={sourceFile()}
+        rows={rows}
+        files={[sourceFile()]}
+        energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
+        onReviewCandidates={vi.fn()}
+        onOpenStructure={vi.fn()}
+        onEdit2DStructure={vi.fn()}
+        onReset2DStructure={vi.fn()}
+        onOpenSourceFile={vi.fn()}
+        onCollapse={vi.fn()}
+      />,
+    )
+
+    const nodeTab = screen.getByRole("tab", { name: "Node" })
+    const structureTab = screen.getByRole("tab", { name: "Structure" })
+    const sourceTab = screen.getByRole("tab", { name: "Source" })
+
+    expect(nodeTab).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("region", { name: "Node summary" })).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Source inspector" })).not.toBeInTheDocument()
+
+    fireEvent.mouseDown(structureTab, { button: 0 })
+    expect(structureTab).toHaveAttribute("aria-selected", "true")
+    const region2D = screen.getByRole("region", { name: "2D structure" })
+    const region3D = screen.getByRole("region", { name: "3D structure" })
+    expect(region2D).toBeInTheDocument()
+    expect(region3D).toBeInTheDocument()
+    expect(region2D.compareDocumentPosition(region3D) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.mouseDown(sourceTab, { button: 0 })
+    expect(sourceTab).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("region", { name: "Source summary" })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Source inspector" })).toBeInTheDocument()
   })
 
   it("waits for Ketcher hover intent, cancels on leave, and preloads immediately on focus", () => {
@@ -269,7 +335,7 @@ describe("InspectorPanels", () => {
     opener.remove()
   })
 
-  it("shows source details when a file is selected and no node is selected", () => {
+  it("shows source details in the Source tab when a file is selected and no node is selected", () => {
     const onReviewCandidates = vi.fn()
     const file = sourceFile(sourceParseResult([
       candidate,
@@ -278,6 +344,7 @@ describe("InspectorPanels", () => {
 
     render(
       <InspectorPanel
+        canvasTab="source"
         node={null}
         file={file}
         rows={[]}
@@ -301,7 +368,7 @@ describe("InspectorPanels", () => {
     expect(onReviewCandidates).not.toHaveBeenCalled()
   })
 
-  it("shows gas and solution source actions for a node", () => {
+  it("shows gas and solution source actions for a node in the Source tab", () => {
     const gas = { ...sourceFile(), storedPath: "sources/geometry.log" }
     const solution = solutionSourceFile()
     const onOpenSourceFile = vi.fn()
@@ -310,6 +377,7 @@ describe("InspectorPanels", () => {
 
     render(
       <InspectorPanel
+        canvasTab="source"
         node={baseNode}
         file={gas}
         rows={[]}
@@ -323,7 +391,7 @@ describe("InspectorPanels", () => {
       />,
     )
 
-    expect(screen.getByText("geometry.log")).toBeInTheDocument()
+    expect(screen.getAllByText("geometry.log").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("geometry-sol.log")).toBeInTheDocument()
     const gasButton = screen.getByRole("button", { name: "Open gas source with external app" })
     const solutionButton = screen.getByRole("button", { name: "Open sol source with external app" })

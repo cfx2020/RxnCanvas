@@ -23,14 +23,14 @@ export function selectStructureAbbreviations(
   }).sort((a, b) => b.size - a.size || a.group.label.localeCompare(b.group.label))
   if (!groups.length) return []
 
-  const crowded = crowdedAtoms(molecule)
+  const crowded = heavyCount < 24 ? crowdedAtoms(molecule) : null
   const selected: StructureAbbreviation[] = []
   const hidden = new Set<number>()
   let hiddenHeavyCount = 0
   for (const { group, atoms, size } of groups) {
     if (atoms.some(index => hidden.has(index))) continue
     if (hiddenHeavyCount + size > heavyCount - Math.max(6, Math.ceil(heavyCount * 0.3))) continue
-    if (heavyCount < 24 && !atoms.some(index => crowded.has(index))) continue
+    if (crowded && !atoms.some(index => crowded.has(index))) continue
     selected.push(group)
     atoms.forEach(index => hidden.add(index))
     hiddenHeavyCount += size

@@ -1,12 +1,11 @@
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, PositionedMenu, PositionedMenuItem } from "@/components/ui/dropdown-menu"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Sidebar, SidebarGroupLabel, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub } from "@/components/ui/sidebar"
 import { Input } from "@/components/ui/input"
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { CreateProjectForm } from "./CreateProjectForm"
-import { ArrowDownAZ, Check, FilePlus2, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, MoreHorizontal, Plus, Search, Settings2, Trash2, UploadCloud } from "lucide-react"
+import { ArrowDownAZ, Check, FilePlus2, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, MoreHorizontal, PanelLeft, Plus, Search, Settings2, Trash2, UploadCloud, X } from "lucide-react"
 import type { ProjectSummary, SourceFile } from "../domain/projectPackages"
 import type { CanvasTabState } from "./projectCanvasState"
 import {
@@ -50,7 +49,19 @@ export type FileSelectionOptions = {
   range?: boolean
 }
 
+const FILE_FILTER_LABELS: Record<FileFilterMode, string> = {
+  all: "All files",
+  ready: "Ready",
+  attention: "Needs attention",
+  "missing-pair": "Missing pair",
+  parsing: "Parsing",
+  "parse-error": "Parse errors",
+}
+
 export const ProjectRail = memo(function ProjectRail({
+  collapsed = false,
+  isMacDesktop = false,
+  onCollapse,
   projects,
   activeProjectId,
   files,
@@ -74,9 +85,10 @@ export const ProjectRail = memo(function ProjectRail({
   maxWidth,
   onResizePointerDown,
   onResizeStep,
-  onCompactMouseEnter,
-  onCompactMouseLeave,
 }: {
+  collapsed?: boolean
+  isMacDesktop?: boolean
+  onCollapse?: () => void
   projects: ProjectSummary[]
   activeProjectId: string
   files: SourceFile[]
@@ -100,8 +112,6 @@ export const ProjectRail = memo(function ProjectRail({
   maxWidth?: number
   onResizePointerDown?: (event: PointerEvent<HTMLElement>) => void
   onResizeStep?: (nextWidth: number) => void
-  onCompactMouseEnter?: () => void
-  onCompactMouseLeave?: () => void
 }) {
   const [projectCreatorOpen, setProjectCreatorOpen] = useState(false)
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
@@ -109,10 +119,12 @@ export const ProjectRail = memo(function ProjectRail({
   const [canvasActionId, setCanvasActionId] = useState<string | null>(null)
   const [deleteConfirmProjectId, setDeleteConfirmProjectId] = useState<string | null>(null)
   const [fileContextMenu, setFileContextMenu] = useState<FileContextMenuState | null>(null)
-  const [fileToolOpen, setFileToolOpen] = useState<FileToolMode | null>(null)
+  const [fileToolOpen, setFileToolOpen] = useState<Exclude<FileToolMode, "search"> | null>(null)
+  const [fileSearchOpen, setFileSearchOpen] = useState(false)
   const [projectRegionShare, setProjectRegionShare] = useState(initialProjectRegionShare)
   const railRef = useRef<HTMLElement | null>(null)
   const workspaceTrigger = useRef<HTMLButtonElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const selectedFileSet = useMemo(() => new Set(selectedFileIds), [selectedFileIds])
   const fileGroups = useMemo(() => sourceFileGroupsForDisplay(files), [files])
   const [fileSearchQuery, setFileSearchQuery] = useState("")
@@ -131,6 +143,10 @@ export const ProjectRail = memo(function ProjectRail({
   const railStyle = useMemo(() => ({
     "--rxncanvas-project-region-share": `${Math.round(projectRegionShare * 100)}%`,
   } as CSSProperties), [projectRegionShare])
+
+  useEffect(() => {
+    if (fileSearchOpen) searchInputRef.current?.focus()
+  }, [fileSearchOpen])
 
   useEffect(() => {
     if (typeof window.localStorage?.setItem !== "function") return
@@ -228,9 +244,10 @@ export const ProjectRail = memo(function ProjectRail({
   const startProjectRegionResize = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return
     const rail = railRef.current
+    const railBody = rail?.querySelector<HTMLElement>(".project-rail-body") ?? rail
     const projectsRegion = rail?.querySelector<HTMLElement>(".project-rail-region-projects")
     const filesRegion = rail?.querySelector<HTMLElement>(".project-rail-region-files")
-    if (!rail || !projectsRegion || !filesRegion) return
+    if (!railBody || !projectsRegion || !filesRegion) return
 
     event.preventDefault()
     const startY = event.clientY
@@ -238,10 +255,10 @@ export const ProjectRail = memo(function ProjectRail({
     const totalRegionHeight = startProjectHeight + filesRegion.getBoundingClientRect().height
     const minimumProjectHeight = 74
     const maximumProjectHeight = Math.max(minimumProjectHeight, totalRegionHeight - 96)
-    const railStyles = window.getComputedStyle(rail)
+    const bodyStyles = window.getComputedStyle(railBody)
     const railContentHeight = Math.max(
       1,
-      rail.clientHeight - Number.parseFloat(railStyles.paddingTop) - Number.parseFloat(railStyles.paddingBottom),
+      railBody.clientHeight - Number.parseFloat(bodyStyles.paddingTop) - Number.parseFloat(bodyStyles.paddingBottom),
     )
 
     document.body.classList.add("is-resizing-project-rail-sections")
@@ -263,207 +280,296 @@ export const ProjectRail = memo(function ProjectRail({
     window.addEventListener("pointercancel", stopProjectRegionResize)
   }
 
+  const fileCountLabel = fileGroups.length > 0
+    ? visibleFileGroups.length !== fileGroups.length
+      ? `${visibleFileGroups.length}/${fileGroups.length}`
+      : String(fileGroups.length)
+    : undefined
+
   return (
     <>
       <Sidebar
-        className="project-rail"
+        className={`project-rail${collapsed ? " is-collapsed" : ""}`}
         aria-label="Project rail"
+        aria-hidden={collapsed || undefined}
+        inert={collapsed || undefined}
         ref={railRef}
         style={railStyle}
-        onMouseEnter={onCompactMouseEnter}
-        onMouseLeave={event => {
-          if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".window-toolbar-leading")) return
-          if (!workspaceMenuOpen && !projectActionId && !canvasActionId && !deleteConfirmProjectId && !fileToolOpen && !fileContextMenu) onCompactMouseLeave?.()
-        }}
       >
-        <div className="project-rail-region project-rail-region-projects">
-          <RailSection
-            title="Projects"
-            headingActions={<DropdownMenu modal={false} open={workspaceMenuOpen} onOpenChange={open => { setFileToolOpen(null); setWorkspaceMenuOpen(open) }}>
-              <DropdownMenuTrigger asChild><Button ref={workspaceTrigger} variant="ghost" size="icon-xs" aria-label="Workspace actions" title="Workspace actions"><Plus size={16} /></Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" aria-label="Workspace actions" onCloseAutoFocus={event => { if (railRef.current?.querySelector('form')) event.preventDefault() }}>
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onSelect={() => setProjectCreatorOpen(true)}><FolderPlus size={15} />New project</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void onOpenProjectPackage()}><FolderOpen size={15} />Open project…</DropdownMenuItem>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>}
-          >
-            {projectCreatorOpen ? (
-              <CreateProjectForm compact onCreate={onCreateProject} onCancel={() => { setProjectCreatorOpen(false); workspaceTrigger.current?.focus() }} />
-            ) : null}
-            {projects.map((project) => {
-              const active = project.id === activeProjectId
-              return (
-                <div key={project.id} className="project-rail-project-group">
-                  <ProjectRailItem
-                    project={project}
-                    active={active}
-                    menuOpen={projectActionId === project.id}
-                    confirmOpen={deleteConfirmProjectId === project.id}
-                    onOpen={() => {
-                      setProjectActionId(null)
-                      setCanvasActionId(null)
-                      setDeleteConfirmProjectId(null)
-                      onOpenProject(project.id)
-                    }}
-                    onMenuChange={open => {
-                      if (open) { setCanvasActionId(null); setDeleteConfirmProjectId(null) }
-                      setProjectActionId(open ? project.id : null)
-                    }}
-                    onCreateCanvas={() => {
-                      setProjectActionId(null)
-                      setCanvasActionId(null)
-                      setDeleteConfirmProjectId(null)
-                      onCreateCanvas?.(project.id)
-                    }}
-                    onDropFiles={(droppedFiles) => {
-                      setProjectActionId(null)
-                      setCanvasActionId(null)
-                      setDeleteConfirmProjectId(null)
-                      onDropProjectFiles(project.id, droppedFiles)
-                    }}
-                    onRequestDelete={() => {
-                      setProjectActionId(null)
-                      setCanvasActionId(null)
-                      setDeleteConfirmProjectId(project.id)
-                    }}
-                    onCancelDelete={() => setDeleteConfirmProjectId(null)}
-                    onConfirmDelete={() => {
-                      setDeleteConfirmProjectId(null)
-                      onDeleteProject(project.id)
-                    }}
-                  />
-                  {active && canvases.length > 1 ? (
-                    <SidebarMenuSub className="project-canvas-list" aria-label={`${project.label} canvases`}>
-                      {canvases.map((canvas) => (
-                        <SidebarMenuItem
-                          key={canvas.id}
-                          className="project-canvas-row-shell"
-                          active={canvas.id === activeCanvasId}
-                          open={canvasActionId === canvas.id}
-                        >
-                          <SidebarMenuButton
-                            className="project-canvas-row h-6.5"
-                            aria-current={canvas.id === activeCanvasId ? "true" : undefined}
-                            onClick={() => {
-                              setProjectActionId(null)
-                              setCanvasActionId(null)
-                              setDeleteConfirmProjectId(null)
-                              onSelectCanvas?.(canvas.id)
-                            }}
-                          >
-                            <span>{canvas.label}</span>
-                          </SidebarMenuButton>
-                          <DropdownMenu modal={false} open={canvasActionId === canvas.id} onOpenChange={open => setCanvasActionId(open ? canvas.id : null)}>
-                          <DropdownMenuTrigger asChild><SidebarMenuAction
-                            className="project-canvas-more size-6"
-                            aria-label={`Canvas actions for ${canvas.label}`}
-                            title={`Canvas actions for ${canvas.label}`}
-                          >
-                            <MoreHorizontal size={14} />
-                          </SidebarMenuAction></DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" aria-label={`Actions for ${canvas.label}`}><DropdownMenuGroup>
-                              <DropdownMenuItem destructive onSelect={() => onDeleteCanvas?.(canvas.id)}>
-                                <Trash2 size={14} />
-                                <span>Delete canvas</span>
-                              </DropdownMenuItem>
-                            </DropdownMenuGroup></DropdownMenuContent>
-                          </DropdownMenu>
-                        </SidebarMenuItem>
-                      ))}
-                    </SidebarMenuSub>
-                  ) : null}
-                </div>
-              )
-            })}
-          </RailSection>
+        <header className="project-rail-topbar">
+          <span className="project-rail-traffic-spacer" aria-hidden="true" />
+          {onCollapse ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="project-rail-collapse"
+              aria-label="Collapse project sidebar"
+              title="Collapse project sidebar"
+              aria-pressed={!collapsed}
+              onClick={onCollapse}
+            >
+              <PanelLeft size={16} />
+            </Button>
+          ) : null}
+        </header>
 
+        <div className="project-rail-brand-row" data-macos-desktop={isMacDesktop || undefined}>
+          <img
+            src="./favicon.svg"
+            alt=""
+            aria-hidden="true"
+            width={24}
+            height={24}
+            draggable={false}
+            className="project-rail-brand-icon"
+          />
+          <span className="project-rail-brand" title="RxnCanvas">RxnCanvas</span>
         </div>
 
-        <div
-          className="project-rail-section-resizer"
-          role="separator"
-          aria-label="Resize Projects and Files panels"
-          aria-orientation="horizontal"
-          aria-valuemin={Math.round(MIN_PROJECT_REGION_SHARE * 100)}
-          aria-valuemax={Math.round(MAX_PROJECT_REGION_SHARE * 100)}
-          aria-valuenow={Math.round(projectRegionShare * 100)}
-          tabIndex={0}
-          title="Drag to resize Projects and Files"
-          onDoubleClick={() => setProjectRegionShare(DEFAULT_PROJECT_REGION_SHARE)}
-          onPointerDown={startProjectRegionResize}
-          onKeyDown={resizeProjectRegionsFromKeyboard}
-        />
+        <div className="project-rail-body">
+          <div className="project-rail-region project-rail-region-projects">
+            <RailSection
+              title="Projects"
+              count={projects.length > 1 ? String(projects.length) : undefined}
+              headingActions={<DropdownMenu modal={false} open={workspaceMenuOpen} onOpenChange={open => { setFileToolOpen(null); setWorkspaceMenuOpen(open) }}>
+                <DropdownMenuTrigger asChild><Button ref={workspaceTrigger} variant="ghost" size="icon-xs" aria-label="Workspace actions" title="Workspace actions"><Plus size={15} /></Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end" aria-label="Workspace actions" onCloseAutoFocus={event => { if (railRef.current?.querySelector('form')) event.preventDefault() }}>
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onSelect={() => setProjectCreatorOpen(true)}><FolderPlus size={15} />New project</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void onOpenProjectPackage()}><FolderOpen size={15} />Open project…</DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>}
+            >
+              {projectCreatorOpen ? (
+                <CreateProjectForm compact onCreate={onCreateProject} onCancel={() => { setProjectCreatorOpen(false); workspaceTrigger.current?.focus() }} />
+              ) : null}
+              {projects.map((project) => {
+                const active = project.id === activeProjectId
+                return (
+                  <div key={project.id} className="project-rail-project-group">
+                    <ProjectRailItem
+                      project={project}
+                      active={active}
+                      menuOpen={projectActionId === project.id}
+                      confirmOpen={deleteConfirmProjectId === project.id}
+                      onOpen={() => {
+                        setProjectActionId(null)
+                        setCanvasActionId(null)
+                        setDeleteConfirmProjectId(null)
+                        onOpenProject(project.id)
+                      }}
+                      onMenuChange={open => {
+                        if (open) { setCanvasActionId(null); setDeleteConfirmProjectId(null) }
+                        setProjectActionId(open ? project.id : null)
+                      }}
+                      onCreateCanvas={() => {
+                        setProjectActionId(null)
+                        setCanvasActionId(null)
+                        setDeleteConfirmProjectId(null)
+                        onCreateCanvas?.(project.id)
+                      }}
+                      onDropFiles={(droppedFiles) => {
+                        setProjectActionId(null)
+                        setCanvasActionId(null)
+                        setDeleteConfirmProjectId(null)
+                        onDropProjectFiles(project.id, droppedFiles)
+                      }}
+                      onRequestDelete={() => {
+                        setProjectActionId(null)
+                        setCanvasActionId(null)
+                        setDeleteConfirmProjectId(project.id)
+                      }}
+                      onCancelDelete={() => setDeleteConfirmProjectId(null)}
+                      onConfirmDelete={() => {
+                        setDeleteConfirmProjectId(null)
+                        onDeleteProject(project.id)
+                      }}
+                    />
+                    {active && canvases.length > 1 ? (
+                      <SidebarMenuSub className="project-canvas-list" aria-label={`${project.label} canvases`}>
+                        {canvases.map((canvas) => (
+                          <SidebarMenuItem
+                            key={canvas.id}
+                            className="project-canvas-row-shell"
+                            active={canvas.id === activeCanvasId}
+                            open={canvasActionId === canvas.id}
+                          >
+                            <SidebarMenuButton
+                              className="project-canvas-row h-6.5"
+                              aria-current={canvas.id === activeCanvasId ? "true" : undefined}
+                              onClick={() => {
+                                setProjectActionId(null)
+                                setCanvasActionId(null)
+                                setDeleteConfirmProjectId(null)
+                                onSelectCanvas?.(canvas.id)
+                              }}
+                            >
+                              <span>{canvas.label}</span>
+                            </SidebarMenuButton>
+                            <DropdownMenu modal={false} open={canvasActionId === canvas.id} onOpenChange={open => setCanvasActionId(open ? canvas.id : null)}>
+                            <DropdownMenuTrigger asChild><SidebarMenuAction
+                              className="project-canvas-more size-6"
+                              aria-label={`Canvas actions for ${canvas.label}`}
+                              title={`Canvas actions for ${canvas.label}`}
+                            >
+                              <MoreHorizontal size={14} />
+                            </SidebarMenuAction></DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" aria-label={`Actions for ${canvas.label}`}><DropdownMenuGroup>
+                                <DropdownMenuItem destructive onSelect={() => onDeleteCanvas?.(canvas.id)}>
+                                  <Trash2 size={14} />
+                                  <span>Delete canvas</span>
+                                </DropdownMenuItem>
+                              </DropdownMenuGroup></DropdownMenuContent>
+                            </DropdownMenu>
+                          </SidebarMenuItem>
+                        ))}
+                      </SidebarMenuSub>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </RailSection>
+          </div>
 
-        <div className="project-rail-region project-rail-region-files">
-          <RailSection
-            title="Files"
-            onDropFiles={activeProjectId ? (droppedFiles) => onDropProjectFiles(activeProjectId, droppedFiles) : undefined}
-            headingActions={(
-              <>
-                <Popover open={fileToolOpen === "search"} onOpenChange={open => setFileToolOpen(open ? "search" : null)}>
-                <PopoverTrigger asChild><Button variant="ghost" size="icon-xs"
-                  className={fileSearchQuery.length > 0 ? "has-active-filter" : undefined}
-                  aria-label="Search files"
-                  title="Search files"
-                >
-                  <Search size={14} />
-                </Button></PopoverTrigger>
-                  <PopoverContent align="start" aria-label="Search files" className="flex w-52 items-center gap-2 p-2">
-                    <Input compact type="search" aria-label="Search files" value={fileSearchQuery} placeholder="Search files" onChange={event => setFileSearchQuery(event.target.value)} />
-                    <span className="text-muted-foreground">{visibleFileGroups.length}/{fileGroups.length}</span>
-                  </PopoverContent>
-                </Popover>
-                <DropdownMenu modal={false} open={fileToolOpen === "filter"} onOpenChange={open => setFileToolOpen(open ? "filter" : null)}>
-                <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs"
-                  className={fileFilterMode !== "all" ? "has-active-filter" : undefined}
-                  aria-label="Filter files"
-                  title="Filter files"
-                >
-                  <Filter size={14} />
-                </Button></DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" aria-label="Filter files"><FileFilterMenu groups={fileGroups} filterMode={fileFilterMode} onSelect={setFileFilterMode} /></DropdownMenuContent>
-                </DropdownMenu>
-                <DropdownMenu modal={false} open={fileToolOpen === "sort"} onOpenChange={open => setFileToolOpen(open ? "sort" : null)}>
-                <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs"
-                  className={fileSortMode !== "project" ? "has-active-filter" : undefined}
-                  aria-label="Sort files"
-                  title="Sort files"
-                >
-                  <ArrowDownAZ size={14} />
-                </Button></DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" aria-label="Sort files"><FileSortMenu sortMode={fileSortMode} onSelect={setFileSortMode} /></DropdownMenuContent>
-                </DropdownMenu>
-                <Button variant="ghost" size="icon-xs"
-                  disabled={!activeProjectId}
-                  aria-label="Import files"
-                  title="Import files"
-                  onClick={() => {
-                    setFileToolOpen(null)
-                    onImportFiles(activeProjectId)
-                  }}
-                >
-                  <UploadCloud size={15} />
-                </Button>
-              </>
-            )}
-          >
-            {files.length === 0 ? (
-              <p className="rail-empty">No local files</p>
-            ) : visibleFileGroups.length === 0 ? (
-              <p className="rail-empty">No matching files</p>
-            ) : visibleFileGroups.map((group) => (
-              <ProjectFileRow
-                key={group.id}
-                group={group}
-                selected={group.files.some((file) => selectedFileSet.has(file.id))}
-                selectedGroupFiles={selectedFileGroupFiles}
-                onSelect={onSelectFile}
-                onOpenContextMenu={openFileContextMenu}
-              />
-            ))}
-          </RailSection>
+          <div
+            className="project-rail-section-resizer"
+            role="separator"
+            aria-label="Resize Projects and Files panels"
+            aria-orientation="horizontal"
+            aria-valuemin={Math.round(MIN_PROJECT_REGION_SHARE * 100)}
+            aria-valuemax={Math.round(MAX_PROJECT_REGION_SHARE * 100)}
+            aria-valuenow={Math.round(projectRegionShare * 100)}
+            tabIndex={0}
+            title="Drag to resize Projects and Files"
+            onDoubleClick={() => setProjectRegionShare(DEFAULT_PROJECT_REGION_SHARE)}
+            onPointerDown={startProjectRegionResize}
+            onKeyDown={resizeProjectRegionsFromKeyboard}
+          />
+
+          <div className="project-rail-region project-rail-region-files">
+            <RailSection
+              title="Files"
+              count={fileCountLabel}
+              onDropFiles={activeProjectId ? (droppedFiles) => onDropProjectFiles(activeProjectId, droppedFiles) : undefined}
+              headingActions={(
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className={fileSearchOpen || fileSearchQuery.length > 0 ? "has-active-filter" : undefined}
+                    aria-label="Search files"
+                    title="Search files"
+                    aria-pressed={fileSearchOpen}
+                    onClick={() => {
+                      setFileToolOpen(null)
+                      setFileSearchOpen((open) => !open)
+                    }}
+                  >
+                    <Search size={14} />
+                  </Button>
+                  <DropdownMenu modal={false} open={fileToolOpen === "filter"} onOpenChange={open => setFileToolOpen(open ? "filter" : null)}>
+                  <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs"
+                    className={fileFilterMode !== "all" ? "has-active-filter" : undefined}
+                    aria-label="Filter files"
+                    title="Filter files"
+                  >
+                    <Filter size={14} />
+                  </Button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" aria-label="Filter files"><FileFilterMenu groups={fileGroups} filterMode={fileFilterMode} onSelect={setFileFilterMode} /></DropdownMenuContent>
+                  </DropdownMenu>
+                  <DropdownMenu modal={false} open={fileToolOpen === "sort"} onOpenChange={open => setFileToolOpen(open ? "sort" : null)}>
+                  <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs"
+                    className={fileSortMode !== "project" ? "has-active-filter" : undefined}
+                    aria-label="Sort files"
+                    title="Sort files"
+                  >
+                    <ArrowDownAZ size={14} />
+                  </Button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" aria-label="Sort files"><FileSortMenu sortMode={fileSortMode} onSelect={setFileSortMode} /></DropdownMenuContent>
+                  </DropdownMenu>
+                  <Button variant="ghost" size="icon-xs"
+                    disabled={!activeProjectId}
+                    aria-label="Import files"
+                    title="Import files"
+                    onClick={() => {
+                      setFileToolOpen(null)
+                      onImportFiles(activeProjectId)
+                    }}
+                  >
+                    <UploadCloud size={15} />
+                  </Button>
+                </>
+              )}
+              beforeList={fileSearchOpen || fileSearchQuery.length > 0 || fileFilterMode !== "all" ? (
+                <div className="project-rail-file-controls">
+                  {fileSearchOpen || fileSearchQuery.length > 0 ? (
+                    <div className="project-rail-search-bar">
+                      <Search size={12} className="project-rail-search-icon" aria-hidden="true" />
+                      <Input
+                        ref={searchInputRef}
+                        compact
+                        type="search"
+                        className="project-rail-search-input"
+                        aria-label="Search files"
+                        value={fileSearchQuery}
+                        placeholder="Search files…"
+                        onChange={(event) => setFileSearchQuery(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") {
+                            event.stopPropagation()
+                            setFileSearchQuery("")
+                            setFileSearchOpen(false)
+                          }
+                        }}
+                      />
+                      {fileSearchQuery.length > 0 ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          className="size-5 rounded-[4px]"
+                          aria-label="Clear file search"
+                          onClick={() => setFileSearchQuery("")}
+                        >
+                          <X size={12} />
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {fileFilterMode !== "all" ? (
+                    <div className="project-rail-active-filter">
+                      <span>{FILE_FILTER_LABELS[fileFilterMode]}</span>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="size-4.5 rounded-[4px]"
+                        aria-label="Clear file filter"
+                        title="Clear filter"
+                        onClick={() => setFileFilterMode("all")}
+                      >
+                        <X size={11} />
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            >
+              {files.length === 0 ? (
+                <p className="rail-empty">No local files</p>
+              ) : visibleFileGroups.length === 0 ? (
+                <p className="rail-empty">No matching files</p>
+              ) : visibleFileGroups.map((group) => (
+                <ProjectFileRow
+                  key={group.id}
+                  group={group}
+                  selected={group.files.some((file) => selectedFileSet.has(file.id))}
+                  selectedGroupFiles={selectedFileGroupFiles}
+                  onSelect={onSelectFile}
+                  onOpenContextMenu={openFileContextMenu}
+                />
+              ))}
+            </RailSection>
+          </div>
         </div>
 
         {onOpenSettings ? (
@@ -479,22 +585,22 @@ export const ProjectRail = memo(function ProjectRail({
             </SidebarMenuButton>
           </div>
         ) : null}
-        {onResizePointerDown ? (
-          <div
-            className="project-rail-resize-handle"
-            role="separator"
-            aria-label="Resize project sidebar"
-            aria-orientation="vertical"
-            aria-valuemin={minWidth}
-            aria-valuemax={maxWidth}
-            aria-valuenow={width}
-            tabIndex={0}
-            title="Drag to resize project sidebar"
-            onPointerDown={onResizePointerDown}
-            onKeyDown={resizeSidebarFromKeyboard}
-          />
-        ) : null}
       </Sidebar>
+      {!collapsed && onResizePointerDown ? (
+        <div
+          className="project-rail-resize-handle"
+          role="separator"
+          aria-label="Resize project sidebar"
+          aria-orientation="vertical"
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
+          aria-valuenow={width}
+          tabIndex={0}
+          title="Drag to resize project sidebar"
+          onPointerDown={onResizePointerDown}
+          onKeyDown={resizeSidebarFromKeyboard}
+        />
+      ) : null}
       {fileContextMenu && <PositionedMenu x={fileContextMenu.x} y={fileContextMenu.y} label={`File actions for ${fileContextMenu.label}`} onClose={() => setFileContextMenu(null)}>
           <PositionedMenuItem destructive onSelect={() => onDeleteFiles(fileContextMenu.fileIds)}>
             <Trash2 size={14} aria-hidden="true" />
@@ -934,12 +1040,16 @@ function alphaCompare(left: string, right: string): number {
 
 function RailSection({
   title,
+  count,
   headingActions,
+  beforeList,
   onDropFiles,
   children,
 }: {
   title: string
+  count?: string
   headingActions: ReactNode
+  beforeList?: ReactNode
   onDropFiles?: (files: File[]) => void
   children: ReactNode
 }) {
@@ -964,7 +1074,13 @@ function RailSection({
       onDragOver={acceptDroppedFiles}
       onDrop={importDroppedFiles}
     >
-      <SidebarGroupLabel className="rail-heading" actions={headingActions}>{title}</SidebarGroupLabel>
+      <SidebarGroupLabel className="rail-heading" actions={headingActions}>
+        <span className="rail-heading-title">
+          <span>{title}</span>
+          {count ? <span className="rail-heading-count">{count}</span> : null}
+        </span>
+      </SidebarGroupLabel>
+      {beforeList}
       <div className="rail-list">{children}</div>
     </section>
   )

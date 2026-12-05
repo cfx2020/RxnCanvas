@@ -114,6 +114,7 @@ CREATE TABLE sqlar (
 
 CREATE TABLE annotations (
   canvas_id        TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+  surface          TEXT NOT NULL DEFAULT 'canvas' CHECK (surface IN ('canvas', 'comparison')),
   id               TEXT NOT NULL,
   position         REAL NOT NULL,
   type             TEXT NOT NULL CHECK (type IN ('text', 'image')),
@@ -125,7 +126,7 @@ CREATE TABLE annotations (
   image_file       TEXT REFERENCES sqlar(name),
   image_media_type TEXT,
   image_label      TEXT,
-  PRIMARY KEY (canvas_id, id),
+  PRIMARY KEY (canvas_id, surface, id),
   CHECK ((type = 'text') = (text IS NOT NULL)),
   CHECK ((type = 'image') = (image_file IS NOT NULL AND image_media_type IS NOT NULL
                              AND width IS NOT NULL AND height IS NOT NULL))

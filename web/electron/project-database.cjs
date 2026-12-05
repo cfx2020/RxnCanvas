@@ -17,9 +17,14 @@ const inflate = promisify(zlib.inflate)
 const deflate = promisify(zlib.deflate)
 const hashBytes = bytes => crypto.createHash("sha256").update(bytes).digest("hex")
 const schemaSignature = db => JSON.stringify(db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name").all())
+const currentUserVersion = 3
 const reference = connect(":memory:")
 reference.exec(schema)
 const expectedSchema = schemaSignature(reference)
+const annotationsTableSql = /CREATE TABLE annotations \([\s\S]*?\) STRICT;/.exec(schema)[0]
+// v1 had no surface column on annotations; v2 comparison preview also had path_comparisons.
+const legacyV1SchemaHash = "b3c7acdc791f58f44c211e06fd3963d187086650bfd11a38b30e4059dc67d553"
+const comparisonPreviewSchemaHash = "8046bb522c3e0a2a7af0a78935a01d527b52f120de298ba340c96768b5e45896"
 const tableInfo = Object.fromEntries([...graphTables, ...sourceTables].map(table => [table, reference.prepare(`PRAGMA table_info(${table})`).all()]))
 reference.close()
 
@@ -28,7 +33,7 @@ function createDatabase(filePath) {
   fsSync.closeSync(descriptor)
   const db = connect(filePath)
   try {
-    db.exec(`PRAGMA auto_vacuum = FULL; PRAGMA application_id = ${applicationId}; PRAGMA user_version = 1; ${schema}`)
+    db.exec(`PRAGMA auto_vacuum = FULL; PRAGMA application_id = ${applicationId}; PRAGMA user_version = ${currentUserVersion}; ${schema}`)
     return db
   } catch (error) {
     db.close()
@@ -37,9 +42,12 @@ function createDatabase(filePath) {
 }
 
 function validateDatabase(db, { empty = false } = {}) {
-  if (db.prepare("PRAGMA application_id").get().application_id !== applicationId
-    || db.prepare("PRAGMA user_version").get().user_version !== 1
-    || schemaSignature(db) !== expectedSchema) {
+  const version = db.prepare("PRAGMA user_version").get().user_version
+  const signature = schemaSignature(db)
+  const supportedSchema = (version === currentUserVersion && signature === expectedSchema)
+    || (version === 1 && hashBytes(signature) === legacyV1SchemaHash)
+    || (version === 2 && hashBytes(signature) === comparisonPreviewSchemaHash)
+  if (db.prepare("PRAGMA application_id").get().application_id !== applicationId || !supportedSchema) {
     throw documentError("invalid_project", "This is not a supported RxnCanvas SQLite project.")
   }
   if (db.prepare("PRAGMA quick_check").all().some(row => row.quick_check !== "ok")
@@ -93,7 +101,7 @@ function readOverview(db) {
   const result = {}
   for (const table of tables) {
     const columns = tableInfo[table].map(column => column.name)
-    const order = ["canvas_id", "source_id", "candidate_position", "position"].filter(column => columns.includes(column))
+    const order = ["canvas_id", "surface", "source_id", "candidate_position", "position"].filter(column => columns.includes(column))
     result[table] = db.prepare(`SELECT * FROM ${table}${order.length ? " ORDER BY " + order.join(",") : ""}`).all()
   }
   result.project = result.project[0]
@@ -131,6 +139,34 @@ class ProjectDatabase {
     this.pending = new Map()
     if (existing) validateSnapshot(this.filePath)
     this.db = existing ? connect(this.filePath) : createDatabase(this.filePath)
+    const version = existing ? this.db.prepare("PRAGMA user_version").get().user_version : currentUserVersion
+    if (existing && (version === 1 || version === 2)) {
+      try {
+        this.db.exec(`
+          BEGIN IMMEDIATE;
+          PRAGMA defer_foreign_keys = ON;
+          ${version === 2 ? "DROP TABLE path_comparisons;" : ""}
+          CREATE TEMP TABLE annotations_backup AS
+            SELECT canvas_id, id, position, type, x, y, width, height, text, image_file, image_media_type, image_label
+            FROM annotations;
+          DROP TABLE annotations;
+          ${annotationsTableSql}
+          INSERT INTO annotations (
+            canvas_id, surface, id, position, type, x, y, width, height, text, image_file, image_media_type, image_label
+          )
+          SELECT
+            canvas_id, 'canvas', id, position, type, x, y, width, height, text, image_file, image_media_type, image_label
+          FROM temp.annotations_backup;
+          DROP TABLE temp.annotations_backup;
+          PRAGMA user_version = ${currentUserVersion};
+          COMMIT;
+        `)
+      } catch (error) {
+        if (this.db.isTransaction) this.db.exec("ROLLBACK")
+        this.db.close()
+        throw error
+      }
+    }
   }
 
   overview() { return readOverview(this.db) }

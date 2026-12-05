@@ -27,8 +27,10 @@ describe("Molecule2DDepiction", () => {
 
   it("renders the automatically laid-out structure instead of projecting the input geometry", async () => {
     render(<Molecule2DDepiction atoms={waterAtoms} formula="H2O" label="water" width={160} height={78} charge={0} spinMultiplicity={1} />)
+    expect(screen.getByTestId("molecule-2d-depiction-placeholder")).toHaveAttribute("data-depiction-pending", "true")
     const depiction = await screen.findByRole("img", { name: "water 2D structure depiction" })
     expect(depiction.querySelector("img")).toBeInTheDocument()
+    expect(depiction).not.toHaveAttribute("data-depiction-pending")
     expect(depictionMocks.automatic).toHaveBeenCalledWith(waterAtoms, 0, 1, undefined, true)
     expect(depictionMocks.render).toHaveBeenCalledWith("Indigo 2D Molfile", 160, 78)
   })
@@ -89,7 +91,16 @@ describe("Molecule2DDepiction", () => {
     await waitFor(() => expect(warning).toHaveBeenCalled())
 
     expect(screen.getByTestId("molecule-2d-depiction-placeholder")).toBeInTheDocument()
+    expect(screen.getByTestId("molecule-2d-depiction-placeholder")).not.toHaveAttribute("data-depiction-pending")
     expect(document.querySelector("svg line, img")).not.toBeInTheDocument()
     warning.mockRestore()
+  })
+
+  it("does not wait for a drawing when coordinates are unavailable", () => {
+    render(<Molecule2DDepiction atoms={[]} formula="" label="missing" width={160} height={78} />)
+
+    expect(screen.getByTestId("molecule-2d-depiction-placeholder")).not.toHaveAttribute("data-depiction-pending")
+    expect(depictionMocks.automatic).not.toHaveBeenCalled()
+    expect(depictionMocks.render).not.toHaveBeenCalled()
   })
 })

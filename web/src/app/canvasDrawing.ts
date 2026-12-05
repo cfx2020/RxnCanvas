@@ -2,7 +2,7 @@ import type { FlowBarrier, FlowEdge, FlowNode, Point } from "../domain/projectPa
 import { isPathEdge } from "../domain/reactionGraphRoles"
 import {
   energyToKcal,
-  formatBarrierValue,
+  formatRelativeEnergyValue,
   relativeEnergyValueFromKcal,
   type EnergyDisplayOptions,
 } from "./energyDisplay"
@@ -157,7 +157,7 @@ export function defaultBarrierLabel(
         : null
     if (typeof delta !== "number") return `${preferredSymbol} pending`
     const value = relativeEnergyValueFromKcal(delta, energyDisplayOptions.outputUnit)
-    return `${preferredSymbol} ${formatBarrierValue(value, energyDisplayOptions.outputUnit)}`
+    return `${preferredSymbol} ${formatRelativeEnergyValue(value, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces)}`
   }
 
   const gasDelta = energyDeltaKcal(endpoints.reference.energyGas, endpoints.reference.energyUnit, endpoints.peak.energyGas, endpoints.peak.energyUnit)
@@ -168,7 +168,7 @@ export function defaultBarrierLabel(
   const fallbackSymbol = energyDisplayOptions.energySource === "solution" ? "ΔE‡" : "ΔG‡"
   if (typeof delta !== "number") return `${preferredSymbol} pending`
   const value = relativeEnergyValueFromKcal(delta, energyDisplayOptions.outputUnit)
-  return `${preferredDelta === null ? fallbackSymbol : preferredSymbol} ${formatBarrierValue(value, energyDisplayOptions.outputUnit)}`
+  return `${preferredDelta === null ? fallbackSymbol : preferredSymbol} ${formatRelativeEnergyValue(value, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces)}`
 }
 
 

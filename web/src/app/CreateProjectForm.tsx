@@ -24,7 +24,7 @@ export function CreateProjectForm({ onCreate, onCancel, compact = false, autoFoc
       setBusy(false)
     }
   }
-  return <form aria-label="Create project" className={`grid gap-2 rounded-panel border border-solid bg-card text-foreground ${compact ? "border-border p-2 text-ui" : "border-input p-5 text-body"}`} onSubmit={submit}>
+  return <form aria-label="Create project" className={`grid gap-2 rounded-panel border border-solid bg-card text-foreground ${compact ? "border-border p-2 text-ui" : "border-(--rxn-panel-border) p-4 text-body shadow-(--rxn-shadow-sm)"}`} onSubmit={submit}>
     <label className="font-medium" htmlFor={inputId}>Project name</label>
     <Input id={inputId} value={name} compact={compact} onChange={event => setName(event.target.value)} autoFocus={autoFocus} autoComplete="off" required disabled={busy} />
     <div className={`flex flex-wrap justify-end gap-2${compact ? "" : " mt-2"}`}>

@@ -1,4 +1,4 @@
-name: Desktop verification and tagged beta release
+name: Desktop verification and tagged prerelease
 
 on:
   pull_request:
@@ -11,7 +11,7 @@ on:
     branches:
       - main
     tags:
-      - "v*-beta.*"
+      - "v*"
     paths:
       - ".github/workflows/desktop-release.yml"
       - "rxncanvas/**"
@@ -38,17 +38,23 @@ defaults:
     shell: bash
 
 jobs:
-  prepare-beta-release:
-    name: Prepare tagged beta release
+  prepare-release:
+    name: Prepare tagged prerelease
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - name: Create draft prerelease for tagged builds
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          app_version="$(node -p "require('./web/package.json').version")"
+          base_version="${tag_version%%-*}"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          test "$base_version" = "$app_version"
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "RxnCanvas ${GITHUB_REF_NAME#v}" --notes "Release build in progress." --draft --prerelease
@@ -73,15 +79,17 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: web
         run: npx playwright install chromium
-      - name: Run Python core tests
-        run: python3 -m unittest discover
       - name: Audit locked Python engine dependencies
         run: |
           python3 -m pip install pip-audit==2.9.0
           python3 -m pip_audit -r web/engine-requirements.lock
       - name: Prepare development Python engine
         working-directory: web
-        run: node -e "require('./scripts/dev-engine.cjs').prepareDevEngine()"
+        run: |
+          node -e "require('./scripts/dev-engine.cjs').prepareDevEngine()"
+          echo "$GITHUB_WORKSPACE/web/.engine-build/dev-venv/bin" >> "$GITHUB_PATH"
+      - name: Run Python core tests
+        run: python3 -m unittest discover
       - name: Run renderer tests
         working-directory: web
         run: npm run test
@@ -93,7 +101,8 @@ jobs:
         run: npm run perf:parser
       - name: Audit all npm dependencies
         working-directory: web
-        run: npm audit
+        # The remaining moderate glob 7 advisory is confined to the unused Squirrel target.
+        run: npm audit --audit-level=high
       - name: Run bundle performance budget
         working-directory: web
         run: npm run perf:bundle
@@ -138,7 +147,7 @@ jobs:
 
   windows-runtime-and-installer:
     name: Windows runtime and installer smoke
-    needs: prepare-beta-release
+    needs: prepare-release
     runs-on: windows-latest
     permissions:
       contents: write
@@ -189,8 +198,8 @@ jobs:
             web/release/release-manifest.json
             web/legal/*third-party-licenses.json
           if-no-files-found: error
-      - name: Upload tagged Windows beta assets
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
+      - name: Upload tagged Windows prerelease assets
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         working-directory: web
         env:
           GH_TOKEN: ${{ github.token }}
@@ -208,13 +217,13 @@ jobs:
 
   macos-unsigned-beta:
     name: macOS unsigned beta artifact
-    needs: prepare-beta-release
+    needs: prepare-release
     runs-on: macos-14
     permissions:
       contents: write
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.unsigned_macos_beta) ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.'))
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -257,8 +266,8 @@ jobs:
             web/legal/*third-party-licenses.json
             docs/user/macos-unsigned-beta.md
           if-no-files-found: error
-      - name: Upload tagged macOS beta assets
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
+      - name: Upload tagged macOS prerelease assets
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         working-directory: web
         env:
           GH_TOKEN: ${{ github.token }}
@@ -269,14 +278,14 @@ jobs:
           cp "release/RxnCanvas-${app_version}-arm64-mac.zip" release-publish/
           gh release upload "$GITHUB_REF_NAME" release-publish/* --repo "$GITHUB_REPOSITORY" --clobber
 
-  publish-beta-release:
-    name: Publish tagged beta release
+  publish-release:
+    name: Publish tagged prerelease
     needs:
       - core-and-renderer
       - windows-runtime-and-installer
       - macos-unsigned-beta
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     steps:
@@ -286,13 +295,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Validate beta tag against app version
+      - name: Record release version
         run: |
           tag_version="${GITHUB_REF_NAME#v}"
           app_version="$(node -p "require('./web/package.json').version")"
-          base_version="${tag_version%%-*}"
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
-          test "$base_version" = "$app_version"
           echo "RXNCANVAS_APP_VERSION=$app_version" >> "$GITHUB_ENV"
           echo "RXNCANVAS_RELEASE_VERSION=$tag_version" >> "$GITHUB_ENV"
           echo "RXNCANVAS_RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"

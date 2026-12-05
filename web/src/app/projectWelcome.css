@@ -1,139 +1,200 @@
+/* Calm, workbench-native start screen sharing the canvas dot-grid and rounded card tokens. */
 .project-welcome {
-  grid-row: 1 / -1;
+  position: relative;
   display: grid;
   align-items: safe center;
   justify-items: center;
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: 40px 28px;
+  padding: 20px 28px 56px;
   color: var(--rxn-ink);
   font: var(--rxn-font-body)/1.5 var(--font-ui);
+  background: var(--rxn-canvas-bg);
+}
+
+.project-welcome::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(var(--rxncanvas-canvas-dot, rgba(95, 127, 146, 0.22)) 1px, transparent 1px);
+  background-size: 22px 22px;
+  opacity: 0.55;
+  mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.9), transparent 85%);
 }
 
 .project-welcome-content {
-  width: min(100%, 580px);
+  position: relative;
+  z-index: 1;
+  width: min(100%, 448px);
 }
 
 .project-welcome-heading {
-  margin-bottom: 28px;
+  display: grid;
+  justify-items: center;
+  margin-bottom: 22px;
   text-align: center;
 }
 
-.project-welcome-diagram {
+.project-welcome-icon {
   display: block;
-  width: 132px;
-  height: auto;
-  margin: 0 auto 20px;
-  stroke: var(--rxn-line-strong);
-  stroke-width: 1.5;
-  stroke-linecap: round;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 16px rgba(16, 37, 53, 0.14));
 }
 
-.project-welcome-diagram rect {
-  fill: var(--rxn-surface-solid);
-}
-
-.project-welcome-diagram .project-welcome-diagram-state {
-  fill: var(--rxn-accent-soft);
-  stroke: var(--rxn-accent);
+.theme-dark .project-welcome-icon {
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.42));
 }
 
 .project-welcome-heading h1 {
-  margin: 0 0 var(--rxn-space-2);
+  margin: 0 0 6px;
   color: var(--rxn-ink-strong);
-  font-size: var(--rxn-font-display);
-  font-weight: var(--rxn-weight-medium);
-  line-height: 1.3;
-  letter-spacing: -0.5px;
+  font-size: var(--rxn-font-title);
+  font-weight: var(--rxn-weight-strong);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
 }
 
 .project-welcome-heading p {
   margin: 0;
   color: var(--rxn-ink-muted);
+  font-size: var(--rxn-font-body);
 }
 
 .project-welcome-actions {
-  overflow: hidden;
-  border: 1px solid var(--rxn-line-strong);
-  border-radius: var(--rxn-radius-md);
-  background: var(--rxn-surface-solid);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.project-welcome-action > svg {
-  flex-shrink: 0;
-  color: var(--rxn-accent);
+.project-welcome-card {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 18px !important;
+  height: auto !important;
+  min-height: 118px;
+  padding: 14px 15px 15px !important;
+  border: 1px solid var(--rxn-panel-border) !important;
+  border-radius: var(--rxn-radius-md) !important;
+  background: var(--rxn-surface-solid) !important;
+  text-align: left !important;
+  transition:
+    background-color var(--rxn-transition-fast),
+    border-color var(--rxn-transition-fast),
+    box-shadow var(--rxn-transition-fast),
+    transform var(--rxn-transition-fast) !important;
 }
 
-.project-welcome-action > svg:last-child {
-  margin-left: auto;
+.project-welcome-card:enabled:hover {
+  border-color: color-mix(in srgb, var(--rxn-accent) 40%, var(--rxn-panel-border)) !important;
+  background: var(--rxn-surface-raised) !important;
+  box-shadow: var(--rxn-shadow-sm);
+  transform: translateY(-1px);
+}
+
+.project-welcome-card:enabled:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.project-welcome-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.project-welcome-card-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--rxn-surface-muted);
+  color: var(--rxn-ink);
+  transition: background-color var(--rxn-transition-fast), color var(--rxn-transition-fast);
+}
+
+.project-welcome-card-badge.is-accent {
+  background: var(--rxn-accent-soft);
+  color: var(--rxn-accent-strong);
+}
+
+.project-welcome-card:enabled:hover .project-welcome-card-badge:not(.is-accent) {
+  background: var(--rxn-accent-soft);
+  color: var(--rxn-accent-strong);
+}
+
+.project-welcome-card-arrow {
   color: var(--rxn-ink-faint);
+  opacity: 0.65;
+  transition: transform var(--rxn-transition-fast), color var(--rxn-transition-fast), opacity var(--rxn-transition-fast);
 }
 
-.project-welcome-action strong,
-.project-welcome-action span span {
-  display: block;
+.project-welcome-card:enabled:hover .project-welcome-card-arrow {
+  color: var(--rxn-accent);
+  opacity: 1;
+  transform: translate(1.5px, -1.5px);
 }
 
-.project-welcome-action strong {
+.project-welcome-card-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.project-welcome-card-copy strong {
+  color: var(--rxn-ink-strong);
   font-size: var(--rxn-font-label);
-  font-weight: var(--rxn-weight-medium);
+  font-weight: var(--rxn-weight-strong);
+  line-height: 1.25;
 }
 
-.project-welcome-action span span {
-  margin-top: 3px;
+.project-welcome-card-copy span {
   color: var(--rxn-ink-muted);
   font-size: var(--rxn-font-ui);
   font-weight: var(--rxn-weight-regular);
+  line-height: 1.35;
 }
 
-.project-welcome-guide {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--rxn-space-5);
-  margin: 28px 0 0;
-  padding: var(--rxn-space-6) 0 0;
-  border-top: 1px solid var(--rxn-line);
-  list-style: none;
-}
-
-.project-welcome-guide li {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--rxn-space-2);
-}
-
-.project-welcome-guide svg {
-  flex-shrink: 0;
-  margin-top: 1px;
+.project-welcome-formats {
+  margin: 18px 0 0;
   color: var(--rxn-ink-faint);
-}
-
-.project-welcome-guide strong {
-  display: block;
-  margin-bottom: 5px;
-  font-size: var(--rxn-font-ui);
-  font-weight: var(--rxn-weight-medium);
-}
-
-.project-welcome-guide span {
-  display: block;
-  color: var(--rxn-ink-muted);
   font-size: var(--rxn-font-small);
-  line-height: 1.6;
+  font-weight: var(--rxn-weight-medium);
+  letter-spacing: 0.01em;
+  text-align: center;
 }
 
-@media (max-width: 580px) {
+@media (max-width: 520px) {
   .project-welcome {
-    padding: 28px 20px;
+    padding: 16px 18px 36px;
   }
 
   .project-welcome-heading h1 {
-    font-size: var(--rxn-font-title);
+    font-size: var(--rxn-font-heading);
   }
 
-  .project-welcome-guide {
+  .project-welcome-actions {
     grid-template-columns: 1fr;
-    gap: var(--rxn-space-4);
+  }
+
+  .project-welcome-card {
+    min-height: 92px;
+    gap: 12px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-welcome-card,
+  .project-welcome-card-badge,
+  .project-welcome-card-arrow {
+    transition: none !important;
+    transform: none !important;
   }
 }

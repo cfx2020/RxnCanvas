@@ -5,6 +5,7 @@ export type CanvasTabSnapshot = {
   edges: FlowEdge[]
   barriers: FlowBarrier[]
   annotations?: CanvasAnnotation[]
+  comparisonAnnotations?: CanvasAnnotation[]
   viewport: CanvasViewport
   selectedNodeIds: string[]
   selectedEdgeIds: string[]
@@ -30,6 +31,7 @@ export function canvasTabSnapshotFromState(snapshot: CanvasTabSnapshot): CanvasT
     edges: snapshot.edges,
     barriers: snapshot.barriers,
     annotations: snapshot.annotations ?? [],
+    comparisonAnnotations: snapshot.comparisonAnnotations ?? [],
     viewport: snapshot.viewport,
     selectedNodeIds: snapshot.selectedNodeIds,
     selectedEdgeIds: snapshot.selectedEdgeIds,
@@ -182,6 +184,7 @@ export function canvasTabsFromProjectCanvases(canvases: RxnCanvasProjectCanvas[]
       edges: canvas.edges,
       barriers: canvas.barriers,
       annotations: canvas.annotations ?? [],
+      comparisonAnnotations: canvas.comparisonAnnotations ?? [],
       viewport: canvas.viewport,
       selectedNodeIds: canvas.selectedNodeIds,
       selectedEdgeIds: canvas.selectedEdgeIds,
@@ -208,6 +211,7 @@ export function projectCanvasesFromCanvasTabs({
       edges: snapshot.edges,
       barriers: snapshot.barriers,
       annotations: snapshot.annotations ?? [],
+      comparisonAnnotations: snapshot.comparisonAnnotations ?? [],
       viewport: snapshot.viewport,
       selectedNodeIds: snapshot.selectedNodeIds,
       selectedEdgeIds: snapshot.selectedEdgeIds,

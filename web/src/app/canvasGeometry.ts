@@ -155,6 +155,10 @@ export function defaultCanvasViewportForSize({ width, height }: SurfaceSize): Ca
   return { x: Math.round(width / 2), y: Math.round(height / 2), zoom: 1 }
 }
 
+export function isDefaultCanvasZoom(zoom: number): boolean {
+  return Number.isFinite(zoom) && Math.abs(zoom - 1) < 0.005
+}
+
 export function fitViewportToNodesForSize(nodes: FlowNode[], size: SurfaceSize): CanvasViewport {
   if (nodes.length === 0) return defaultCanvasViewportForSize(size)
   const { width, height } = size

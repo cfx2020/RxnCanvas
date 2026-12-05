@@ -23,12 +23,15 @@ test("concurrent setting changes preserve the structure choice and other prefere
     patchPreferences(root, { autosaveEnabled: true }),
     patchPreferences(root, { appearance: "dark" }),
     patchPreferences(root, { energyOutputUnit: "kj/mol" }),
+    patchPreferences(root, { energyDecimalPlaces: 0 }),
     patchPreferences(root, { abbreviateGroups: false }),
   ])
   assert.deepEqual(await loadPreferences(root), {
     schemaVersion: 1, autosaveEnabled: true, appearance: "dark",
-    energyOutputUnit: "kj/mol", abbreviateGroups: false, sourceOpeners: {},
+    energyOutputUnit: "kj/mol", energyDecimalPlaces: 0, abbreviateGroups: false, sourceOpeners: {},
   })
+  await patchPreferences(root, { energyDecimalPlaces: null })
+  assert.equal((await loadPreferences(root)).energyDecimalPlaces, null)
   await patchPreferences(root, { abbreviateGroups: true })
   assert.equal((await loadPreferences(root)).abbreviateGroups, true)
 })

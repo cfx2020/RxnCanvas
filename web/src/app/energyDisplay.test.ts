@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { FlowEdge, FlowNode } from "../domain/projectPackages"
 import {
   defaultEnergyDisplayOptions,
+  defaultProjectEnergySettings,
   energyTableNodeSelectionTransition,
   energyTableRows,
   energyToKcal,
@@ -42,8 +43,8 @@ describe("energyDisplay", () => {
     ])
     expect(relativeEnergyZeroNode([baseNode], defaultEnergyDisplayOptions)?.id).toBe("node-a")
 
-    expect(relativeEnergyZeroSelectionTransition(defaultEnergyDisplayOptions, "node-b")).toEqual({
-      energyDisplayOptions: { ...defaultEnergyDisplayOptions, baselineNodeId: "node-b" },
+    expect(relativeEnergyZeroSelectionTransition(defaultProjectEnergySettings, "node-b")).toEqual({
+      energySettings: { ...defaultProjectEnergySettings, baselineNodeId: "node-b" },
       selection: { nodeIds: ["node-b"], edgeIds: [], barrierIds: [] },
       keyboardEdgeSourceId: null,
       inspectorMode: "inspector",
