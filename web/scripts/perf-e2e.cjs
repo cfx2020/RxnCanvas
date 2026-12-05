@@ -2,7 +2,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { spawn } = require("node:child_process")
 const { setTimeout: delay } = require("node:timers/promises")
-const { parseArgs } = require("node:util")
+const { parseArgs, stripVTControlCharacters } = require("node:util")
 const { chromium } = require("playwright")
 const os = require("node:os")
 const { ProjectDatabase, hashBytes, validateSnapshot } = require("../electron/project-database.cjs")
@@ -526,7 +526,7 @@ function startServer() {
   server.output = ""
   for (const output of [server.stdout, server.stderr]) output.on("data", (chunk) => {
     server.output = (server.output + chunk).slice(-8192)
-    if (server.output.includes(baseUrl)) server.ready = true
+    if (stripVTControlCharacters(server.output).includes(baseUrl)) server.ready = true
   })
   return server
 }

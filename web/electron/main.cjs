@@ -605,14 +605,13 @@ function installRuntimeSmokeExit(window) {
                   return
                 }
                 if (startupRestoreSmoke) {
-                  const stillShowingDemoProjects = ["Diels-Alder Study", "Nickel catalysis", "Ir screening"]
-                    .filter((label) => text.includes(label))
-                  if (!text.includes("Startup Restore Smoke") || !text.includes("Older Restore Smoke") || stillShowingDemoProjects.length > 0) {
+                  const restoredProjects = Array.from(document.querySelectorAll(".project-rail-item"), item => item.textContent.trim())
+                  if (restoredProjects.length !== 2 || !["Startup Restore Smoke", "Older Restore Smoke"].every(label => restoredProjects.includes(label))) {
                     if (Date.now() <= rendererDeadline) {
                       window.setTimeout(poll, 100)
                       return
                     }
-                    reject(new Error("desktop renderer did not restore all recent workspaces without demo projects"))
+                    reject(new Error("desktop renderer did not restore the expected workspaces: " + JSON.stringify(restoredProjects)))
                     return
                   }
                 }

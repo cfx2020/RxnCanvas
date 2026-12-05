@@ -21,7 +21,7 @@ async function main() {
   try {
     marker = await runPackagedApp(executablePath, { env: { RXNCANVAS_DESKTOP_USER_DATA_DIR: firstRunProfile } })
   } finally {
-    fs.rmSync(firstRunProfile, { recursive: true, force: true })
+    fs.rmSync(firstRunProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
   const startupMarker = await runStartupRestoreSmoke(executablePath)
   console.log(`RxnCanvas packaged runtime smoke passed: ${path.relative(projectRoot, executablePath)} (${marker}; ${startupMarker})`)
@@ -139,7 +139,7 @@ async function runStartupRestoreSmoke(executablePath) {
       },
     })
   } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true })
+    fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 
