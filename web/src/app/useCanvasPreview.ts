@@ -68,13 +68,17 @@ export function useCanvasPreview({
     if (livePanActiveRef.current === active) return
     livePanActiveRef.current = active
     canvasRef.current?.classList.toggle("is-live-pan", active)
-  }, [canvasRef])
+    if (!active) canvasWorldRef.current?.style.removeProperty("will-change")
+  }, [canvasRef, canvasWorldRef])
 
   const previewCanvasViewport = useCallback((nextViewport: CanvasViewport) => {
+    const zoomChanged = nextViewport.zoom !== liveViewportRef.current.zoom
     liveViewportRef.current = nextViewport
     const world = canvasWorldRef.current
     if (!world) return
     setCanvasLivePanActive(true)
+    // Reuse the raster during a zoom gesture, then redraw sharply at its final scale.
+    if (zoomChanged) world.style.willChange = "transform"
     world.style.transform = `translate(${nextViewport.x}px, ${nextViewport.y}px) scale(${nextViewport.zoom})`
   }, [canvasWorldRef, setCanvasLivePanActive])
 

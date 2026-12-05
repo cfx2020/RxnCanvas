@@ -690,6 +690,8 @@ describe("App", () => {
     await waitFor(() => {
       expect(transformScale(world.style.transform)).toBeGreaterThan(initialScale)
     })
+    expect(world.style.willChange).toBe("transform")
+    await waitFor(() => expect(world.style.willChange).toBe(""))
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     fireEvent.click(within(toolbar).getByRole("button", { name: "Table view" }))
