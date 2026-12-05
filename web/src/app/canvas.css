@@ -49,6 +49,8 @@
   position: absolute;
   inset: 0;
   transform-origin: 0 0;
+  /* Composite panning while letting zoom rasterize at its new scale. */
+  backface-visibility: hidden;
 }
 
 .canvas-surface.is-live-node-drag .reaction-node.is-live-dragging {
