@@ -62,7 +62,7 @@ jobs:
 
   core-and-renderer:
     name: Core and renderer smoke
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -118,7 +118,7 @@ jobs:
 
   macos-unpacked-runtime:
     name: macOS unpacked runtime
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -218,7 +218,7 @@ jobs:
   macos-unsigned-beta:
     name: macOS unsigned beta artifact
     needs: prepare-release
-    runs-on: macos-14
+    runs-on: macos-15
     permissions:
       contents: write
     if: >-
@@ -337,7 +337,7 @@ jobs:
 
   macos-signed-notarized:
     name: macOS signed notarized artifact
-    runs-on: macos-14
+    runs-on: macos-15
     if: github.event_name == 'workflow_dispatch' && inputs.notarize_macos
     env:
       CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}

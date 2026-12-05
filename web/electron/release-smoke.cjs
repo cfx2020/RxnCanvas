@@ -326,7 +326,7 @@ function verifyReleaseWorkflow() {
   assert(fs.existsSync(workflowPath), "missing .github/workflows/desktop-release.yml")
   const workflow = fs.readFileSync(workflowPath, "utf8")
   for (const requiredText of [
-    "macos-14",
+    "macos-15",
     "windows-latest",
     "actions/setup-python@v5",
     "python-version: \"3.12\"",
