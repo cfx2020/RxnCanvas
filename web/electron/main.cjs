@@ -533,8 +533,9 @@ function cdxBufferFromClipboardText(value) {
 
 function installRuntimeSmokeExit(window) {
   const deadline = Date.now() + runtimeSmokeTimeoutMs
+  let phase = "loading renderer"
   const timeout = setTimeout(() => {
-    console.error(`RXNCANVAS_DESKTOP_RUNTIME_SMOKE_FAILED: runtime smoke did not complete within ${runtimeSmokeTimeoutMs}ms`)
+    console.error(`RXNCANVAS_DESKTOP_RUNTIME_SMOKE_FAILED: runtime smoke did not complete within ${runtimeSmokeTimeoutMs}ms (${phase})`)
     app.exit(1)
   }, runtimeSmokeTimeoutMs)
 
@@ -553,6 +554,7 @@ function installRuntimeSmokeExit(window) {
 
   window.webContents.once("did-finish-load", async () => {
     try {
+      phase = "parsing with bundled engine"
       const directory = await fs.mkdtemp(path.join(app.getPath("temp"), "rxncanvas-runtime-source-"))
       let sourceParse
       try {
@@ -569,9 +571,10 @@ function installRuntimeSmokeExit(window) {
       } finally {
         await fs.rm(directory, { recursive: true, force: true })
       }
+      phase = "checking renderer and preload"
       const result = await window.webContents.executeJavaScript(`
         new Promise((resolve, reject) => {
-          const rendererDeadline = ${JSON.stringify(deadline)}
+          const rendererDeadline = ${JSON.stringify(deadline - 1000)}
           const startupRestoreSmoke = ${JSON.stringify(runtimeStartupRestoreSmoke)}
           const forbiddenRuntimeUiTerms = [
             "Computer Profile",
