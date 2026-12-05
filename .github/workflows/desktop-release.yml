@@ -107,6 +107,7 @@ jobs:
         working-directory: web
         run: npm run perf:bundle
       - name: Run browser performance budget
+        id: browser-perf
         working-directory: web
         run: npm run perf:e2e
       - name: Run Electron shell smoke
@@ -115,6 +116,23 @@ jobs:
       - name: Run release configuration smoke
         working-directory: web
         run: npm run desktop:release:smoke
+      - name: Capture failed browser performance trace
+        if: failure() && steps.browser-perf.outcome == 'failure'
+        working-directory: web
+        env:
+          RXNCANVAS_PERF_TRACE_DIR: ${{ runner.temp }}/rxncanvas-perf
+        run: |
+          mkdir -p "$RXNCANVAS_PERF_TRACE_DIR"
+          system_profiler SPDisplaysDataType > "$RXNCANVAS_PERF_TRACE_DIR/display.txt"
+          node scripts/perf-e2e.cjs > "$RXNCANVAS_PERF_TRACE_DIR/metrics.log" 2>&1
+      - name: Retain browser performance diagnostics
+        if: failure() && steps.browser-perf.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-performance-diagnostics
+          retention-days: 3
+          path: ${{ runner.temp }}/rxncanvas-perf
+          if-no-files-found: ignore
 
   macos-unpacked-runtime:
     name: macOS unpacked runtime

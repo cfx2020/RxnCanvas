@@ -422,8 +422,13 @@ function verifyCurrentPlatformUnpackedApp() {
   const engineFrameworksPath = path.join(engineBundlePath, "Contents", "Frameworks")
   assert(fs.existsSync(path.join(engineResourcesPath, "cclib", "parser", "gaussianparser.py")), "bundled engine cclib parsers are missing")
   const hasPythonRuntime = [engineResourcesPath, engineFrameworksPath]
-    .flatMap((directory) => fs.readdirSync(directory))
-    .some((name) => /^libpython.*\.dylib$/.test(name))
+    .flatMap((directory) => [
+      path.join(directory, "Python.framework", "Python"),
+      ...fs.readdirSync(directory)
+        .filter((name) => /^libpython.*\.dylib$/.test(name))
+        .map((name) => path.join(directory, name)),
+    ])
+    .some((runtimePath) => fs.statSync(runtimePath, { throwIfNoEntry: false })?.isFile())
   assert(hasPythonRuntime, "bundled engine Python runtime libraries are missing")
   verifyCurrentMacElectronLocales(appPath, asarPath)
   verifyCurrentAsarBuildResources(asarPath)
