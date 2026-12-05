@@ -49,7 +49,10 @@
   position: absolute;
   inset: 0;
   transform-origin: 0 0;
-  /* Composite panning while letting zoom rasterize at its new scale. */
+}
+
+.canvas-world > .reaction-node {
+  /* Keep offscreen nodes out of the visible nodes' raster work. */
   backface-visibility: hidden;
 }
 
