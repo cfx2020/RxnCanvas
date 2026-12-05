@@ -62,23 +62,33 @@ export function useCanvasPreview({
     liveViewportRef.current = viewport
   }, [viewport])
 
+  useLayoutEffect(() => {
+    const world = canvasWorldRef.current
+    if (!world) return
+    // Redraw at the committed scale before caching the next gesture.
+    world.style.willChange = "auto"
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => world.style.removeProperty("will-change"))
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      world.style.removeProperty("will-change")
+    }
+  }, [canvasWorldRef, viewport.zoom])
+
   const getViewport = useCallback(() => liveViewportRef.current, [])
 
   const setCanvasLivePanActive = useCallback((active: boolean) => {
     if (livePanActiveRef.current === active) return
     livePanActiveRef.current = active
     canvasRef.current?.classList.toggle("is-live-pan", active)
-    if (!active) canvasWorldRef.current?.style.removeProperty("will-change")
-  }, [canvasRef, canvasWorldRef])
+  }, [canvasRef])
 
   const previewCanvasViewport = useCallback((nextViewport: CanvasViewport) => {
-    const zoomChanged = nextViewport.zoom !== liveViewportRef.current.zoom
     liveViewportRef.current = nextViewport
     const world = canvasWorldRef.current
     if (!world) return
     setCanvasLivePanActive(true)
-    // Reuse the raster during zoom, then redraw at the final scale on release.
-    if (zoomChanged) world.style.willChange = "transform"
     world.style.transform = `translate(${nextViewport.x}px, ${nextViewport.y}px) scale(${nextViewport.zoom})`
   }, [canvasWorldRef, setCanvasLivePanActive])
 

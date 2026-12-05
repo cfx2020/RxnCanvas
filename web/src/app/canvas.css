@@ -50,6 +50,7 @@
   inset: 0;
   transform-origin: 0 0;
   backface-visibility: hidden;
+  will-change: transform;
 }
 
 .canvas-world > * {
