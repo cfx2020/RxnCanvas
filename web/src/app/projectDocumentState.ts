@@ -17,7 +17,7 @@ export function projectDocumentState(input: ProjectPackageSerializationInput) {
       annotations: annotationDocumentKey(canvas.annotations),
       comparisonAnnotations: annotationDocumentKey(canvas.comparisonAnnotations),
     })),
-    energySettings: JSON.stringify(input.energySettings ?? { baselineNodeId: null, energySource: "solution" }),
+    energySettings: JSON.stringify(input.energySettings ?? { energySource: "solution" }),
   }
 }
 

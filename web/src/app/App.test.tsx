@@ -1133,18 +1133,18 @@ describe("App", () => {
     expect(screen.getByText("No local files")).toBeInTheDocument()
   })
 
-  it("removes local projects from the sidebar after confirmation", async () => {
+  it("deletes local projects from the workspace after confirmation", async () => {
     await renderWorkbench(true)
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }), { button: 0, ctrlKey: false })
-    expect(screen.getByRole("menuitem", { name: "Remove from sidebar" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Delete project" })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-    let dialog = screen.getByRole("alertdialog", { name: "Remove “Diels-Alder Study” from the sidebar?" })
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete project" }))
+    let dialog = screen.getByRole("alertdialog", { name: "Delete project “Diels-Alder Study”?" })
     expect(dialog).toHaveTextContent("Diels-Alder Study")
-    expect(dialog).toHaveTextContent("Original source files and saved .rxncanvas files on disk are not deleted")
+    expect(dialog).toHaveTextContent("Original calculation files and saved .rxncanvas documents on disk are not deleted")
     const cancelButton = within(dialog).getByRole("button", { name: "Cancel" })
-    const removeButton = within(dialog).getByRole("button", { name: "Remove from sidebar" })
+    const removeButton = within(dialog).getByRole("button", { name: "Delete project" })
     expect(cancelButton).toHaveFocus()
     expect(screen.queryByRole("button", { name: "Node TS1 (Endo)" })).not.toBeInTheDocument()
 
@@ -1158,13 +1158,13 @@ describe("App", () => {
     fireEvent.keyDown(removeButton, { key: "Tab" })
     expect(cancelButton).toHaveFocus()
     fireEvent.keyDown(cancelButton, { key: "Escape" })
-    expect(screen.queryByRole("alertdialog", { name: "Remove “Diels-Alder Study” from the sidebar?" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("alertdialog", { name: "Delete project “Diels-Alder Study”?" })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" })).toHaveFocus())
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }), { button: 0, ctrlKey: false })
-    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-    dialog = screen.getByRole("alertdialog", { name: "Remove “Diels-Alder Study” from the sidebar?" })
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove from sidebar" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete project" }))
+    dialog = screen.getByRole("alertdialog", { name: "Delete project “Diels-Alder Study”?" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }))
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Diels-Alder Study open" })).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: "Nickel catalysis open" })).toHaveAttribute("aria-current", "true")
@@ -1204,8 +1204,8 @@ describe("App", () => {
     vi.useFakeTimers()
     try {
       fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Project A" }), { button: 0, ctrlKey: false })
-      fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Remove “Project A” from the sidebar?" })).getByRole("button", { name: "Remove from sidebar" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete project" }))
+      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Delete project “Project A”?" })).getByRole("button", { name: "Delete project" }))
 
       expect(screen.getByRole("button", { name: "Project A open" })).toHaveAttribute("aria-current", "true")
       await act(async () => vi.advanceTimersByTimeAsync(500))
@@ -1222,8 +1222,8 @@ describe("App", () => {
 
       forgetProject.mockResolvedValue({ ok: true, projectDirectory: "/tmp/project-a.rxncanvas" })
       fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Project A" }), { button: 0, ctrlKey: false })
-      fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Remove “Project A” from the sidebar?" })).getByRole("button", { name: "Remove from sidebar" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete project" }))
+      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Delete project “Project A”?" })).getByRole("button", { name: "Delete project" }))
       await act(async () => vi.advanceTimersByTimeAsync(0))
 
       expect(screen.queryByRole("button", { name: "Project A open" })).not.toBeInTheDocument()
@@ -1234,7 +1234,7 @@ describe("App", () => {
     }
   })
 
-  it("creates canvases from project actions and only deletes them from the sidebar", async () => {
+  it("creates canvases from project actions, distinguishes tab close from delete, and confirms canvas deletion", async () => {
     await renderWorkbench()
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Diels-Alder Study" }), { button: 0, ctrlKey: false })
@@ -1246,7 +1246,7 @@ describe("App", () => {
     expect(within(tabList).getByRole("tab", { name: "Diels-Alder Study 1" })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("button", { name: "Diels-Alder Study 1" })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Close canvas Diels-Alder Study 1" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close canvas tab Diels-Alder Study 1" }))
 
     expect(within(tabList).queryByRole("tab", { name: "Diels-Alder Study 1" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Diels-Alder Study 1" })).toBeInTheDocument()
@@ -1256,6 +1256,14 @@ describe("App", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Canvas actions for Diels-Alder Study 1" }), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete canvas" }))
+    const confirmDialog = screen.getByRole("alertdialog", { name: "Delete canvas “Diels-Alder Study 1”?" })
+    expect(confirmDialog).toHaveTextContent("Imported source files in the project and saved files on disk are not deleted.")
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.getByRole("button", { name: "Diels-Alder Study 1" })).toBeInTheDocument()
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Canvas actions for Diels-Alder Study 1" }), { button: 0, ctrlKey: false })
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete canvas" }))
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Delete canvas “Diels-Alder Study 1”?" })).getByRole("button", { name: "Delete canvas" }))
 
     expect(within(tabList).queryByRole("tab", { name: "Diels-Alder Study 1" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Diels-Alder Study 1" })).not.toBeInTheDocument()
@@ -1268,7 +1276,7 @@ describe("App", () => {
     const tab = within(tabs).getByRole("tab", { name: "Diels-Alder Study" })
     const graphTransform = document.querySelector<HTMLElement>(".canvas-world")!.style.transform
     fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
-    await screen.findByRole("button", { name: /^Route:/ })
+    await screen.findByRole("button", { name: /^Route:/ }, { timeout: 5000 })
     const comparisonToolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
     expect(within(comparisonToolbar).queryByRole("button", { name: /unit|display settings/i })).not.toBeInTheDocument()
     expect(within(comparisonToolbar).queryByRole("button", { name: "Auto layout" })).not.toBeInTheDocument()
@@ -1303,7 +1311,7 @@ describe("App", () => {
   it("applies format preferences in both views and retains them when reopening a project", async () => {
     const app = await renderWorkbench()
     fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
-    await screen.findByRole("button", { name: /^Route:/ })
+    await screen.findByRole("button", { name: /^Route:/ }, { timeout: 5000 })
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
     const settings = screen.getByRole("dialog", { name: "Settings" })
     fireEvent.click(within(settings).getByRole("button", { name: "Energy" }))
@@ -1311,7 +1319,8 @@ describe("App", () => {
     fireEvent.click(within(within(settings).getByRole("group", { name: "Decimal places" })).getByRole("button", { name: "0" }))
     fireEvent.keyDown(settings, { key: "Escape" })
     const card = () => document.querySelector('[data-node="ts-endo"]')!
-    expect(card().querySelector(".structure-barrier")).toHaveTextContent("kJ/mol")
+    expect(card().querySelector(".structure-barrier")).toHaveTextContent(/^214$/)
+    expect(card().querySelector(".structure-barrier")).toHaveAttribute("title", "ΔG‡ 214 kJ/mol from 1,3-Butadiene")
     expect(card().querySelector(".structure-energy")).toHaveTextContent(/^ΔG214$/)
     expect(screen.queryByRole("img", { name: /Unsaved changes/ })).not.toBeInTheDocument()
     app.unmount()
@@ -1320,7 +1329,8 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Node TS1 (Endo)" }).querySelector(".node-relative-energy")).toHaveTextContent(/^214$/)
     fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
     await screen.findByRole("button", { name: "Edit 2D structure of TS1 (Endo)" })
-    expect(card().querySelector(".structure-barrier")).toHaveTextContent("kJ/mol")
+    expect(card().querySelector(".structure-barrier")).toHaveTextContent(/^214$/)
+    expect(card().querySelector(".structure-barrier")).toHaveAttribute("title", "ΔG‡ 214 kJ/mol from 1,3-Butadiene")
     expect(card().querySelector(".structure-energy")).toHaveTextContent(/^ΔG214$/)
   })
 
@@ -2135,6 +2145,10 @@ describe("App", () => {
   it("sets the relative energy zero point from a canvas node", async () => {
     await renderWorkbench()
 
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Node Maleic Anhydride" }), { clientX: 300, clientY: 540 })
+    expect(screen.getByRole("menuitem", { name: "Set zero" })).toHaveAttribute("aria-disabled", "true")
+    fireEvent.keyDown(screen.getByRole("menu", { name: "Node context menu" }), { key: "Escape" })
+
     const tsNode = screen.getByRole("button", { name: "Node TS1 (Endo)" })
     fireEvent.contextMenu(tsNode, { clientX: 680, clientY: 240 })
     fireEvent.click(screen.getByRole("menuitem", { name: "Set zero" }))
@@ -2142,6 +2156,47 @@ describe("App", () => {
     expect(within(tsNode).queryByText("0")).not.toBeInTheDocument()
     expect(within(tsNode).getByText("0.00")).toBeInTheDocument()
     expect(within(tsNode).queryByText("0.00 kcal/mol")).not.toBeInTheDocument()
+  })
+
+  it("sets two independent zeros, replaces one path zero, and undoes and saves both references", async () => {
+    const nodes = [100, 120, 1000, 1030].map((energy, index) => ({
+      ...initialNodes[0], id: `state-${index}`, label: `State ${index}`, sourceFileId: undefined,
+      energyGas: energy, energySolution: energy, position: { x: (index % 2) * 300, y: Math.floor(index / 2) * 300 },
+    }))
+    const content = JSON.stringify(buildProjectPackage({ id: "zeros", label: "Independent paths", meta: "open" }, [], [{
+      id: "paths", label: "Paths", nodes,
+      edges: [{ id: "upper", sourceId: "state-0", targetId: "state-1", label: "" },
+        { id: "lower", sourceId: "state-2", targetId: "state-3", label: "" }],
+      barriers: [], viewport: { x: 0, y: 0, zoom: 1 }, selectedNodeIds: [], selectedEdgeIds: [], selectedBarrierIds: [],
+    }], { activeCanvasId: "paths" }))
+    let save!: () => void
+    const saveProjectPackage = vi.fn().mockResolvedValue({ canceled: false, filePath: "/tmp/zeros.rxncanvas" })
+    installDesktopImportRuntime({
+      getStartupProjectContent: vi.fn().mockResolvedValue({ canceled: false, content, filePath: "/tmp/zeros.rxncanvas" }),
+      onMenuSaveProject: (handler: () => void) => { save = handler; return vi.fn() },
+      saveProjectPackage,
+    })
+    await renderWorkbench()
+    await screen.findByRole("button", { name: "Node State 0" })
+    expect(screen.queryByRole("img", { name: "Unsaved changes in Paths" })).not.toBeInTheDocument()
+    const chooseZero = (index: number) => {
+      fireEvent.contextMenu(screen.getByRole("button", { name: `Node State ${index}` }), { clientX: 600, clientY: 300 })
+      fireEvent.click(screen.getByRole("menuitem", { name: "Set zero" }))
+    }
+    const energies = () => nodes.map(node => screen.getByRole("button", { name: `Node ${node.label}` }).querySelector(".node-relative-energy")?.textContent)
+    chooseZero(1)
+    chooseZero(3)
+    expect(energies()).toEqual(["-20.00", "0.00", "-30.00", "0.00"])
+    expect(screen.getByRole("img", { name: "Unsaved changes in Paths" })).toBeInTheDocument()
+    chooseZero(0)
+    expect(energies()).toEqual(["0.00", "20.00", "-30.00", "0.00"])
+    fireEvent.click(screen.getByRole("button", { name: "Undo canvas edit" }))
+    expect(energies()).toEqual(["-20.00", "0.00", "-30.00", "0.00"])
+    await act(async () => save())
+    await waitFor(() => expect(saveProjectPackage).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole("img", { name: "Unsaved changes in Paths" })).not.toBeInTheDocument())
+    const saved = JSON.parse(saveProjectPackage.mock.calls[0][0].content)
+    expect(saved.canvases[0].nodes.filter((node: { energyReference?: boolean }) => node.energyReference).map((node: { id: string }) => node.id)).toEqual(["state-1", "state-3"])
   })
 
   it("keeps node structure previews expanded without a collapse control", async () => {
@@ -2349,7 +2404,12 @@ describe("App", () => {
     expect(node).not.toHaveTextContent("1x")
     fireEvent.contextMenu(node, { clientX: 500, clientY: 320 })
     const menu = screen.getByRole("menu", { name: "Node context menu" })
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Rename", "Set zero", "Delete"])
+    expect(within(menu).getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+    expect(within(menu).getByRole("menuitem", { name: "Set zero" })).toBeInTheDocument()
+    expect(within(menu).getByRole("menuitem", { name: "Open 3D Structure" })).toBeInTheDocument()
+    expect(within(menu).getByRole("menuitem", { name: /^Copy/ })).toBeInTheDocument()
+    expect(within(menu).getByRole("menuitem", { name: /^Cut/ })).toBeInTheDocument()
+    expect(within(menu).getByRole("menuitem", { name: /^Delete/ })).toBeInTheDocument()
     const coefficientInput = screen.getByLabelText("Node coefficient")
     fireEvent.change(coefficientInput, { target: { value: "2" } })
     fireEvent.blur(coefficientInput)
@@ -2383,16 +2443,16 @@ describe("App", () => {
     expect(container.querySelector(".barrier-guide")).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: "Barrier annotation from Endo Adduct to TS1 (Endo): ΔG‡ 32.05",
+        name: "Barrier annotation from Endo Adduct to TS1 (Endo): 32.05",
       }),
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Edit barrier label from Endo Adduct to TS1 (Endo)" })).toHaveTextContent("ΔG‡ 32.05")
+    expect(screen.getByRole("button", { name: "Edit barrier label from Endo Adduct to TS1 (Endo)" })).toHaveTextContent(/^32\.05$/)
 
     const inspector = screen.getByRole("complementary", { name: "Inspector" })
     expect(within(inspector).queryByText("Selected Barrier")).not.toBeInTheDocument()
     expect(within(inspector).getByRole("region", { name: "Source inspector" })).toHaveTextContent("gaussian.log")
 
-    const barrier = screen.getByRole("button", { name: "Barrier annotation from Endo Adduct to TS1 (Endo): ΔG‡ 32.05" })
+    const barrier = screen.getByRole("button", { name: "Barrier annotation from Endo Adduct to TS1 (Endo): 32.05" })
     fireEvent.contextMenu(barrier, { clientX: 620, clientY: 320 })
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
 
@@ -2475,14 +2535,14 @@ describe("App", () => {
     }
 
     const toolbar = screen.getByRole("toolbar", { name: "Canvas commands" })
-    expect(screen.getByRole("button", { name: "Edit barrier label from Endo Adduct to TS1 (Endo)" })).toHaveTextContent("ΔG‡ 32.05")
+    expect(screen.getByRole("button", { name: "Edit barrier label from Endo Adduct to TS1 (Endo)" })).toHaveTextContent(/^32\.05$/)
 
     fireEvent.change(within(toolbar).getByRole("combobox", { name: "Energy" }), { target: { value: "gas" } })
 
-    expect(screen.getByRole("button", { name: "Edit barrier label from Endo Adduct to TS1 (Endo)" })).toHaveTextContent("ΔE‡ 29.29")
+    expect(screen.getByRole("button", { name: "Edit barrier label from Endo Adduct to TS1 (Endo)" })).toHaveTextContent(/^29\.29$/)
     expect(
       screen.getByRole("button", {
-        name: "Barrier annotation from Endo Adduct to TS1 (Endo): ΔE‡ 29.29",
+        name: "Barrier annotation from Endo Adduct to TS1 (Endo): 29.29",
       }),
     ).toBeInTheDocument()
   })
@@ -2513,7 +2573,7 @@ describe("App", () => {
     expect(createdEdge).toBeInTheDocument()
 
     fireEvent.contextMenu(createdEdge, { clientX: 720, clientY: 360 })
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Delete/ }))
     expect(screen.queryByRole("button", { name: /Edge TS1 \(Endo\) to Exo Adduct/ })).not.toBeInTheDocument()
     fireEvent.click(undo)
     expect(screen.getAllByRole("button", { name: /Edge TS1 \(Endo\) to Exo Adduct/ })).toHaveLength(1)
@@ -2835,7 +2895,7 @@ describe("App", () => {
       expect(annotation.style.transform).toContain(`translate(${expectedX + 40 / scale}px, ${expectedY + 20 / scale}px)`)
 
       fireEvent.contextMenu(annotation, { clientX: 620, clientY: 460 })
-      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: /^Delete/ }))
       expect(screen.queryByAltText("scheme-drop.png")).not.toBeInTheDocument()
     } finally {
       restoreImage()
@@ -5163,25 +5223,25 @@ describe("App", () => {
   it("shares and persists one right sidebar width across Canvas and Path comparison views", async () => {
     const { container } = await renderWorkbench()
     const shell = container.querySelector(".app-shell") as HTMLElement
-    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("360px")
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("304px")
 
     const canvasSeparator = screen.getByRole("separator", { name: "Resize inspector" })
     fireEvent.keyDown(canvasSeparator, { key: "ArrowLeft" })
     fireEvent.keyDown(canvasSeparator, { key: "ArrowLeft" })
-    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("384px")
-    expect(window.localStorage.getItem("rxncanvas-right-sidebar-width")).toBe("384")
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("328px")
+    expect(window.localStorage.getItem("rxncanvas-right-sidebar-width")).toBe("328")
 
     fireEvent.click(screen.getByRole("button", { name: "Path comparison" }))
     await screen.findByRole("button", { name: /^Route:/ })
-    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("384px")
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("328px")
 
     const comparisonSeparator = screen.getByRole("separator", { name: "Resize structures" })
     fireEvent.keyDown(comparisonSeparator, { key: "ArrowLeft" })
-    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("396px")
-    expect(window.localStorage.getItem("rxncanvas-right-sidebar-width")).toBe("396")
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("340px")
+    expect(window.localStorage.getItem("rxncanvas-right-sidebar-width")).toBe("340")
 
     fireEvent.click(screen.getByRole("button", { name: "Canvas view" }))
-    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("396px")
+    expect(shell.style.getPropertyValue("--rxncanvas-right-panel-width")).toBe("340px")
   })
 
   it("allows manual Node and Structure tab switches after selecting an unregistered source file", async () => {

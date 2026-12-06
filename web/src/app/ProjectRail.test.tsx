@@ -264,4 +264,172 @@ describe("ProjectRail", () => {
     fireEvent.doubleClick(separator)
     expect(separator).toHaveAttribute("aria-valuenow", "35")
   })
+
+  it("toggles active project canvas list on repeat clicks without switching canvas or collapsing from action buttons", () => {
+    const onOpenProject = vi.fn()
+    const onSelectCanvas = vi.fn()
+    const onDeleteProject = vi.fn()
+    const onDeleteCanvas = vi.fn()
+
+    const { rerender } = render(
+      <ProjectRail
+        projects={[
+          { id: "p1", label: "Ir Study", meta: "open" },
+          { id: "p2", label: "Ni Study", meta: "open" },
+        ]}
+        activeProjectId="p1"
+        files={[]}
+        selectedFileIds={[]}
+        canvases={[
+          { id: "c1", label: "Canvas 1", snapshot: null },
+          { id: "c2", label: "Canvas 2", snapshot: null },
+        ]}
+        activeCanvasId="c1"
+        onCreateProject={vi.fn()}
+        onOpenProject={onOpenProject}
+        onDeleteProject={onDeleteProject}
+        onOpenProjectPackage={vi.fn()}
+        onImportFiles={vi.fn()}
+        onDropProjectFiles={vi.fn()}
+        onSelectFile={vi.fn()}
+        onDeleteFiles={vi.fn()}
+        onSelectCanvas={onSelectCanvas}
+        onDeleteCanvas={onDeleteCanvas}
+      />,
+    )
+
+    const activeProjectButton = screen.getByRole("button", { name: "Ir Study open" })
+    const collapseContainer = document.querySelector(".project-canvas-collapse") as HTMLElement
+    expect(activeProjectButton).toHaveAttribute("aria-expanded", "true")
+    expect(collapseContainer).toHaveAttribute("data-expanded", "true")
+
+    // Clicking the more menu button on the active project must NOT collapse the canvas list
+    const projectActions = screen.getByRole("button", { name: "Project actions for Ir Study" })
+    fireEvent.pointerDown(projectActions, { button: 0, ctrlKey: false })
+    fireEvent.click(projectActions)
+    expect(activeProjectButton).toHaveAttribute("aria-expanded", "true")
+    expect(collapseContainer).toHaveAttribute("data-expanded", "true")
+    expect(onOpenProject).not.toHaveBeenCalled()
+
+    // Repeat-clicking the active project collapses its canvas list without affecting the current canvas
+    fireEvent.click(activeProjectButton)
+    expect(activeProjectButton).toHaveAttribute("aria-expanded", "false")
+    expect(collapseContainer).not.toHaveAttribute("data-expanded")
+    expect(collapseContainer).toHaveAttribute("aria-hidden", "true")
+    expect(onOpenProject).not.toHaveBeenCalled()
+    expect(onSelectCanvas).not.toHaveBeenCalled()
+
+    // Repeat-clicking again expands the canvas list
+    fireEvent.click(activeProjectButton)
+    expect(activeProjectButton).toHaveAttribute("aria-expanded", "true")
+    expect(collapseContainer).toHaveAttribute("data-expanded", "true")
+
+    // Collapse, then switch to p2 and back to p1 -> auto-expands on project switch
+    fireEvent.click(activeProjectButton)
+    expect(activeProjectButton).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(screen.getByRole("button", { name: "Ni Study open" }))
+    expect(onOpenProject).toHaveBeenCalledWith("p2")
+
+    rerender(
+      <ProjectRail
+        projects={[
+          { id: "p1", label: "Ir Study", meta: "open" },
+          { id: "p2", label: "Ni Study", meta: "open" },
+        ]}
+        activeProjectId="p2"
+        files={[]}
+        selectedFileIds={[]}
+        canvases={[{ id: "c3", label: "Canvas 3", snapshot: null }]}
+        activeCanvasId="c3"
+        onCreateProject={vi.fn()}
+        onOpenProject={onOpenProject}
+        onDeleteProject={onDeleteProject}
+        onOpenProjectPackage={vi.fn()}
+        onImportFiles={vi.fn()}
+        onDropProjectFiles={vi.fn()}
+        onSelectFile={vi.fn()}
+        onDeleteFiles={vi.fn()}
+        onSelectCanvas={onSelectCanvas}
+        onDeleteCanvas={onDeleteCanvas}
+      />,
+    )
+    rerender(
+      <ProjectRail
+        projects={[
+          { id: "p1", label: "Ir Study", meta: "open" },
+          { id: "p2", label: "Ni Study", meta: "open" },
+        ]}
+        activeProjectId="p1"
+        files={[]}
+        selectedFileIds={[]}
+        canvases={[
+          { id: "c1", label: "Canvas 1", snapshot: null },
+          { id: "c2", label: "Canvas 2", snapshot: null },
+        ]}
+        activeCanvasId="c1"
+        onCreateProject={vi.fn()}
+        onOpenProject={onOpenProject}
+        onDeleteProject={onDeleteProject}
+        onOpenProjectPackage={vi.fn()}
+        onImportFiles={vi.fn()}
+        onDropProjectFiles={vi.fn()}
+        onSelectFile={vi.fn()}
+        onDeleteFiles={vi.fn()}
+        onSelectCanvas={onSelectCanvas}
+        onDeleteCanvas={onDeleteCanvas}
+      />,
+    )
+    expect(screen.getByRole("button", { name: "Ir Study open" })).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("opens right-click context menus and confirmation dialogs for Delete project and Delete canvas", () => {
+    const onDeleteProject = vi.fn()
+    const onDeleteCanvas = vi.fn()
+
+    render(
+      <ProjectRail
+        projects={[{ id: "p1", label: "Ir Study", meta: "open" }]}
+        activeProjectId="p1"
+        files={[]}
+        selectedFileIds={[]}
+        canvases={[
+          { id: "c1", label: "Main pathway", snapshot: null },
+          { id: "c2", label: "Side pathway", snapshot: null },
+        ]}
+        activeCanvasId="c1"
+        onCreateProject={vi.fn()}
+        onOpenProject={vi.fn()}
+        onDeleteProject={onDeleteProject}
+        onOpenProjectPackage={vi.fn()}
+        onImportFiles={vi.fn()}
+        onDropProjectFiles={vi.fn()}
+        onSelectFile={vi.fn()}
+        onDeleteFiles={vi.fn()}
+        onDeleteCanvas={onDeleteCanvas}
+      />,
+    )
+
+    // Project right-click -> Delete project -> Cancel -> Confirm
+    const projectItem = screen.getByRole("button", { name: "Ir Study open" }).closest(".project-rail-item") as HTMLElement
+    fireEvent.contextMenu(projectItem, { clientX: 120, clientY: 160 })
+    const projectMenu = screen.getByRole("menu", { name: "Project actions for Ir Study" })
+    fireEvent.click(within(projectMenu).getByRole("menuitem", { name: "Delete project" }))
+
+    const projectDialog = screen.getByRole("alertdialog", { name: "Delete project “Ir Study”?" })
+    expect(projectDialog).toHaveTextContent("Original calculation files and saved .rxncanvas documents on disk are not deleted.")
+    fireEvent.click(within(projectDialog).getByRole("button", { name: "Cancel" }))
+    expect(onDeleteProject).not.toHaveBeenCalled()
+
+    // Canvas right-click -> Delete canvas -> Confirm
+    const canvasItem = screen.getByRole("button", { name: "Side pathway" }).closest(".project-canvas-row-shell") as HTMLElement
+    fireEvent.contextMenu(canvasItem, { clientX: 130, clientY: 210 })
+    const canvasMenu = screen.getByRole("menu", { name: "Actions for Side pathway" })
+    fireEvent.click(within(canvasMenu).getByRole("menuitem", { name: "Delete canvas" }))
+
+    const canvasDialog = screen.getByRole("alertdialog", { name: "Delete canvas “Side pathway”?" })
+    expect(canvasDialog).toHaveTextContent("Permanently deletes this canvas and its graph layout from “Ir Study”.")
+    expect(canvasDialog).toHaveTextContent("Imported source files in the project and saved files on disk are not deleted.")
+    fireEvent.click(within(canvasDialog).getByRole("button", { name: "Delete canvas" }))
+    expect(onDeleteCanvas).toHaveBeenCalledWith("c2")
+  })
 })

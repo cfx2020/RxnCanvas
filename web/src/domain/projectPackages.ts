@@ -49,6 +49,7 @@ export type FlowNode = {
   kind: NodeKind
   pathRole?: NodePathRole
   coefficient?: number
+  energyReference?: boolean
   method: string
   solvent: string
   energyGas: number | null
@@ -183,7 +184,6 @@ export type RxnCanvasProjectPackage = {
 }
 
 export type ProjectEnergySettings = {
-  baselineNodeId: string | null
   energySource: "solution" | "gas"
 }
 
@@ -336,7 +336,6 @@ export function parseProjectPackage(content: string): RxnCanvasProjectPackage | 
 function normalizeProjectEnergySettings(value: unknown): ProjectEnergySettings {
   const settings = isObject(value) ? value : {}
   return {
-    baselineNodeId: typeof settings.baselineNodeId === "string" ? settings.baselineNodeId : null,
     energySource: settings.energySource === "gas" ? "gas" : "solution",
   }
 }
@@ -459,6 +458,7 @@ function normalizeProjectNode(node: FlowNode | Partial<FlowNode>, index: number)
     kind: isNodeKind(node.kind) ? node.kind : "intermediate",
     pathRole: isNodePathRole(node.pathRole) ? node.pathRole : undefined,
     coefficient: finiteNonZeroNumberOrUndefined(node.coefficient),
+    energyReference: node.energyReference === true || undefined,
     method: stringOrFallback(node.method, "unassigned"),
     solvent: stringOrFallback(node.solvent, "unassigned"),
     energyGas: finiteNumberOrNull(node.energyGas),

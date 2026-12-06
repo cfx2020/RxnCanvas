@@ -57,7 +57,7 @@ describe("CanvasWorkspace", () => {
         barrierDraft={null}
         energyDisplayOptions={defaultEnergyDisplayOptions}
         energyRows={[]}
-        relativeZeroNodeId={null}
+        relativeZeroNodeIds={new Set()}
         onCanvasPointerDown={vi.fn()}
         onCanvasKeyDown={vi.fn()}
         onPointerMove={vi.fn()}
@@ -129,7 +129,7 @@ describe("CanvasWorkspace", () => {
       barrierDraft: null,
       energyDisplayOptions: defaultEnergyDisplayOptions,
       energyRows: [],
-      relativeZeroNodeId: null,
+      relativeZeroNodeIds: new Set<string>(),
       onCanvasPointerDown: vi.fn(),
       onCanvasKeyDown: vi.fn(),
       onPointerMove: vi.fn(),
@@ -403,7 +403,7 @@ describe("CanvasWorkspace", () => {
         barrierDraft={null}
         energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
         energyRows={[]}
-        relativeZeroNodeId={null}
+        relativeZeroNodeIds={new Set()}
         onCanvasPointerDown={vi.fn()}
         onCanvasKeyDown={vi.fn()}
         onPointerMove={vi.fn()}
@@ -477,7 +477,7 @@ describe("CanvasWorkspace", () => {
         barrierDraft={null}
         energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
         energyRows={[]}
-        relativeZeroNodeId={null}
+        relativeZeroNodeIds={new Set()}
         onCanvasPointerDown={vi.fn()}
         onCanvasKeyDown={vi.fn()}
         onPointerMove={vi.fn()}
@@ -538,6 +538,7 @@ describe("CanvasWorkspace", () => {
       energyTable: null,
       relativeEnergyTable: null,
       relative: null,
+      baselineNodeId: null,
       relativeRole,
       showInRelativeTable: false,
       expressionTerms: [],
@@ -577,7 +578,7 @@ describe("CanvasWorkspace", () => {
         barrierDraft={null}
         energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
         energyRows={[row, releaseRow]}
-        relativeZeroNodeId={null}
+        relativeZeroNodeIds={new Set()}
         onCanvasPointerDown={vi.fn()}
         onCanvasKeyDown={vi.fn()}
         onPointerMove={vi.fn()}
@@ -657,7 +658,7 @@ describe("CanvasWorkspace", () => {
         barrierDraft={null}
         energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
         energyRows={[]}
-        relativeZeroNodeId={null}
+        relativeZeroNodeIds={new Set()}
         onCanvasPointerDown={vi.fn()}
         onCanvasKeyDown={vi.fn()}
         onPointerMove={onPointerMove}
@@ -724,7 +725,7 @@ describe("CanvasWorkspace", () => {
         barrierDraft={null}
         energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
         energyRows={[]}
-        relativeZeroNodeId={null}
+        relativeZeroNodeIds={new Set()}
         onCanvasPointerDown={vi.fn()}
         onCanvasKeyDown={vi.fn()}
         onPointerMove={vi.fn()}
@@ -798,7 +799,7 @@ describe("CanvasWorkspace", () => {
         barrierDraft={null}
         energyDisplayOptions={{ ...defaultEnergyDisplayOptions }}
         energyRows={[]}
-        relativeZeroNodeId={null}
+        relativeZeroNodeIds={new Set()}
         onCanvasPointerDown={vi.fn()}
         onCanvasKeyDown={vi.fn()}
         onPointerMove={vi.fn()}

@@ -56,7 +56,7 @@ body.is-resizing-sidebar .window-toolbar {
 }
 
 .sidebar-slot-left[data-open] {
-  width: calc(var(--rxncanvas-project-rail-width, 228px) + var(--rxn-shell-gap, 6px));
+  width: calc(var(--rxncanvas-project-rail-width, 204px) + var(--rxn-shell-gap, 6px));
 }
 
 .sidebar-slot-left > .project-rail {
@@ -65,7 +65,7 @@ body.is-resizing-sidebar .window-toolbar {
   right: var(--rxn-shell-gap, 6px) !important;
   bottom: 0 !important;
   left: auto !important;
-  width: var(--rxncanvas-project-rail-width, 228px) !important;
+  width: var(--rxncanvas-project-rail-width, 204px) !important;
   height: 100% !important;
 }
 
@@ -75,7 +75,7 @@ body.is-resizing-sidebar .window-toolbar {
 }
 
 .sidebar-slot-right[data-open] {
-  width: calc(var(--rxncanvas-right-panel-width, 360px) + var(--rxn-shell-gap, 6px));
+  width: calc(var(--rxncanvas-right-panel-width, 304px) + var(--rxn-shell-gap, 6px));
 }
 
 .sidebar-slot-right > .inspector-panel {
@@ -86,7 +86,7 @@ body.is-resizing-sidebar .window-toolbar {
   bottom: 0 !important;
   display: flex !important;
   flex-direction: column !important;
-  width: var(--rxncanvas-right-panel-width, 360px) !important;
+  width: var(--rxncanvas-right-panel-width, 304px) !important;
   min-width: 0 !important;
   max-width: none !important;
   height: 100% !important;
@@ -556,7 +556,7 @@ body.is-resizing-right-sidebar .inspector-resize-handle::after {
  * right sidebar stays docked with a single unified width clamp across both views. */
 @media (max-width: 1180px) {
   .app-shell {
-    --rxncanvas-right-panel-width: min(var(--rxncanvas-right-panel-raw-width, 360px), 38vw);
+    --rxncanvas-right-panel-width: min(var(--rxncanvas-right-panel-raw-width, 304px), 38vw);
   }
 
   .sidebar-slot-left,
@@ -574,7 +574,7 @@ body.is-resizing-right-sidebar .inspector-resize-handle::after {
     left: var(--rxn-shell-inset, 6px) !important;
     right: auto !important;
     z-index: var(--rxn-z-rail-overlay);
-    width: min(var(--rxncanvas-project-rail-width, 240px), calc(100vw - 24px)) !important;
+    width: min(var(--rxncanvas-project-rail-width, 204px), calc(100vw - 24px)) !important;
     height: auto !important;
     max-height: calc(100dvh - var(--rxn-shell-inset, 6px) * 2);
     transform: translate3d(calc(-100% - 12px), 0, 0);
@@ -614,7 +614,7 @@ body.is-resizing-right-sidebar .inspector-resize-handle::after {
     bottom: var(--rxn-shell-inset, 6px) !important;
     left: auto !important;
     z-index: var(--rxn-z-rail-overlay);
-    width: min(var(--rxncanvas-right-panel-raw-width, 360px), calc(100vw - 12px)) !important;
+    width: min(var(--rxncanvas-right-panel-raw-width, 304px), calc(100vw - 12px)) !important;
     height: auto !important;
     max-height: calc(100dvh - var(--rxn-shell-inset, 6px) * 2) !important;
     transform: translate3d(calc(100% + 12px), 0, 0) !important;

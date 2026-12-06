@@ -574,6 +574,7 @@ function reportRowToEnergyTableRow(row: ReportExportEnergyRow): EnergyTableRow {
     energyTable: row.energyTable ?? null,
     relativeEnergyTable: row.relativeEnergyTable ?? null,
     relative: row.relative,
+    baselineNodeId: null,
     relativeRole: "path-point",
     showInRelativeTable: row.showInRelativeTable ?? true,
     expressionTerms: [],

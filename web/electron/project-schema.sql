@@ -2,7 +2,6 @@ CREATE TABLE project (
   id               INTEGER PRIMARY KEY CHECK (id = 1),
   label            TEXT NOT NULL,
   energy_source    TEXT NOT NULL CHECK (energy_source IN ('gas', 'solution')),
-  baseline_node_id TEXT,
   active_canvas_id TEXT NOT NULL
 ) STRICT;
 
@@ -27,6 +26,7 @@ CREATE TABLE nodes (
   kind                TEXT NOT NULL CHECK (kind IN ('reactant', 'transition', 'intermediate', 'product')),
   path_role           TEXT CHECK (path_role IN ('state', 'participant')),
   coefficient         REAL CHECK (coefficient <> 0),
+  energy_reference    INTEGER CHECK (energy_reference = 1),
   method              TEXT NOT NULL,
   solvent             TEXT NOT NULL,
   energy_gas          REAL,

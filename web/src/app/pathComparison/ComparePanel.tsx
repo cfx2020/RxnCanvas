@@ -105,9 +105,15 @@ function StructureCard({ state, file, hydrate, abbreviateGroups, route, model, p
           : <Molecule3DmolViewer atoms={atoms} formula={node.formula} sourceName={state.name} compact
               vibrationMode={playable ? vibration : null} vibrationPlaying={visible && playable && playing} />)}
       </div>
-      {barrier && <p className="structure-barrier" data-dc-id={`barrier-readout-${state.name}`}>
-        <b>{q}‡ {numberText(convert(barrier.value, unit), digits)}</b><span>{unitLabel(unit)}</span><span className="structure-barrier-ref">from {barrier.ref.name}</span>
-      </p>}
+      {barrier && (() => {
+        const barrierValueText = numberText(convert(barrier.value, unit), digits)
+        const barrierTooltip = `${q}‡ ${barrierValueText} ${unitLabel(unit)} from ${barrier.ref.name}`
+        return (
+          <p className="structure-barrier" title={barrierTooltip} aria-label={barrierTooltip} data-dc-id={`barrier-readout-${state.name}`}>
+            <b>{barrierValueText}</b>
+          </p>
+        )
+      })()}
       {manual && <span className="structure-edited">Edited</span>}
     </article>
   )

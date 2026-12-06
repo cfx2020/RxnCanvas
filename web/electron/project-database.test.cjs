@@ -10,14 +10,14 @@ const { graphRows, sourceRows, diffRows, decodeOverview, assignPositions, GRAPH_
 function project() {
   return {
     project: { id: "p1", label: "Study", meta: "" },
-    activeCanvasId: "c1", energySettings: { baselineNodeId: "n1", energySource: "gas" },
+    activeCanvasId: "c1", energySettings: { energySource: "gas" },
     canvases: [{
       id: "c1", label: "Path", viewport: { x: 7, y: 8, zoom: 1.2 },
       selectedNodeIds: ["n1"], selectedEdgeIds: [], selectedBarrierIds: [],
       nodes: [{
         id: "n1", label: "TS", formula: "H2", kind: "transition", method: "B3LYP", solvent: "THF",
         energyGas: -1.23456789123456, energySolution: -1.2, energyUnit: "hartree", sourceFileId: "s1",
-        position: { x: 21, y: -32 }, coefficient: 2, energyTable: { egasHartree: -1.23456789123456, standardStateCorrectionHartree: 0.003019 },
+        position: { x: 21, y: -32 }, coefficient: 2, energyReference: true, energyTable: { egasHartree: -1.23456789123456, standardStateCorrectionHartree: 0.003019 },
         corrections: [{ id: "correction", value: -2.3, kind: "manual", unit: "kcal/mol", note: "reference" }],
         manualStructureMolfile: "a molfile",
       }], edges: [], barriers: [], annotations: [{ id: "label", type: "text", text: "中文 label", position: { x: 1, y: 2 } }],
@@ -221,13 +221,67 @@ test("comparison annotations persist per canvas and surface while sharing dedupl
   assert.equal(f.database.db.prepare("SELECT COUNT(*) AS count FROM sqlar WHERE name = ?").get(sharedImageFile).count, 0)
 })
 
-test("legacy v1 SQLite documents migrate seamlessly to v3 surface-scoped annotations", async t => {
+test("energy references roundtrip per canvas and migrate an existing single-reference document without losing scientific data", async t => {
+  const f = await fixture(t)
+  const { connect } = require("./sqlite-driver.cjs")
+  const migratedDirectory = path.join(f.directory, "legacy")
+  await fs.mkdir(migratedDirectory)
+  const snapshot = path.join(migratedDirectory, "working.sqlite")
+  await publishDatabase(f.database.db, snapshot, null, validateSnapshot)
+  const currentSchema = await fs.readFile(path.join(__dirname, "project-schema.sql"), "utf8")
+  const oldProjectSql = /CREATE TABLE project \([\s\S]*?\) STRICT;/.exec(currentSchema)[0]
+    .replace("  active_canvas_id TEXT NOT NULL", "  baseline_node_id TEXT,\n  active_canvas_id TEXT NOT NULL")
+  const oldNodesSql = /CREATE TABLE nodes \([\s\S]*?\) STRICT, WITHOUT ROWID;/.exec(currentSchema)[0]
+    .replace("  energy_reference    INTEGER CHECK (energy_reference = 1),\n", "")
+  const raw = connect(snapshot)
+  try {
+    const columns = raw.prepare("PRAGMA table_info(nodes)").all().map(row => row.name).filter(name => name !== "energy_reference").join(",")
+    raw.exec(`PRAGMA foreign_keys = OFF; BEGIN;
+      CREATE TEMP TABLE project_backup AS SELECT * FROM project;
+      CREATE TEMP TABLE nodes_backup AS SELECT * FROM nodes;
+      DROP TABLE project; DROP TABLE nodes;
+      ${oldProjectSql} ${oldNodesSql}
+      INSERT INTO project SELECT id, label, energy_source, 'n1', active_canvas_id FROM project_backup;
+      INSERT INTO nodes (${columns}) SELECT ${columns} FROM nodes_backup;
+      DROP TABLE project_backup; DROP TABLE nodes_backup;
+      PRAGMA user_version = 3; COMMIT;`)
+  } finally { raw.close() }
+  const migrated = new ProjectDatabase(migratedDirectory, { existing: true })
+  try {
+    const state = decodeOverview(migrated.overview(), "migrated")
+    const node = state.canvases[0].nodes[0]
+    assert.equal(node.energyReference, true)
+    assert.equal(node.energyGas, f.state.canvases[0].nodes[0].energyGas)
+    assert.deepEqual(node.corrections, f.state.canvases[0].nodes[0].corrections)
+    assert.equal(node.manualStructureMolfile, "a molfile")
+    assert.deepEqual(await fs.readFile((await migrated.materialize("s1", f.sources[0].sha256)).filePath), f.bytes)
+
+    const before = graphRows(state)
+    state.canvases[0].nodes.push({ ...node, id: "n2" })
+    state.canvases.push({ ...state.canvases[0], id: "c2", nodes: [{ ...node, energyReference: undefined }] })
+    migrated.apply({ tables: diffRows(before, graphRows(state, before)), sources: f.sources, images: [] })
+    const output = path.join(f.directory, "Multiple references.rxncanvas")
+    await publishDatabase(migrated.db, output, null, validateSnapshot)
+    const reopenDirectory = path.join(f.directory, "multiple")
+    await fs.mkdir(reopenDirectory)
+    await copyDocument(output, path.join(reopenDirectory, "working.sqlite"))
+    const reopened = new ProjectDatabase(reopenDirectory, { existing: true })
+    try {
+      const saved = decodeOverview(reopened.overview(), "saved")
+      assert.deepEqual(saved.canvases.map(canvas => canvas.nodes.filter(node => node.energyReference).map(node => node.id)), [["n1", "n2"], []])
+    } finally { reopened.close() }
+  } finally { migrated.close() }
+})
+
+test("legacy v1 SQLite documents retain annotations when migrated to the current schema", async t => {
   const { connect } = require("./sqlite-driver.cjs")
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "rxncanvas-v1-migrate-"))
   t.after(() => fs.rm(dir, { recursive: true, force: true }))
   const v1Schema = (await fs.readFile(path.join(__dirname, "project-schema.sql"), "utf8"))
     .replace("  surface          TEXT NOT NULL DEFAULT 'canvas' CHECK (surface IN ('canvas', 'comparison')),\n", "")
     .replace("PRIMARY KEY (canvas_id, surface, id)", "PRIMARY KEY (canvas_id, id)")
+    .replace("  energy_reference    INTEGER CHECK (energy_reference = 1),\n", "")
+    .replace("  active_canvas_id TEXT NOT NULL", "  baseline_node_id TEXT,\n  active_canvas_id TEXT NOT NULL")
   const v1Path = path.join(dir, "working.sqlite")
   const rawDb = connect(v1Path)
   try {
@@ -239,7 +293,7 @@ test("legacy v1 SQLite documents migrate seamlessly to v3 surface-scoped annotat
 
   const migrated = new ProjectDatabase(dir, { existing: true })
   try {
-    assert.equal(migrated.db.prepare("PRAGMA user_version").get().user_version, 3)
+    assert.equal(migrated.db.prepare("PRAGMA user_version").get().user_version, 4)
     const decoded = decodeOverview(migrated.overview(), "legacy")
     assert.equal(decoded.canvases[0].annotations.length, 1)
     assert.equal(decoded.canvases[0].annotations[0].text, "Old canvas note")

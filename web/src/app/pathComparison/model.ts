@@ -12,11 +12,11 @@ export type Model = ReturnType<typeof buildComparisonModel>
 const series = ["blue", "rose", "orange", "ochre", "violet", "aqua", "green"]
 const routeLimit = 256
 
-export function buildComparisonModel(nodes: FlowNode[], edges: FlowEdge[], baselineNodeId: string | null) {
+export function buildComparisonModel(nodes: FlowNode[], edges: FlowEdge[]) {
   const relative = (energySource: Phase) => {
     const available = new Set(nodes.filter(node => Number.isFinite(energySource === "solution"
       ? node.energyTable?.gsolHartree ?? node.energySolution : node.energyTable?.egasHartree ?? node.energyGas)).map(node => node.id))
-    const rows = energyTableRows(nodes, { energySource, baselineNodeId, outputUnit: "kcal/mol" }, edges)
+    const rows = energyTableRows(nodes, { energySource, outputUnit: "kcal/mol" }, edges)
     return new Map(rows.map(row => [row.nodeId, available.has(row.nodeId) && row.relativeExpressionTerms.every(term => available.has(term.nodeId))
       ? row.relative : null]))
   }

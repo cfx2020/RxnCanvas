@@ -119,7 +119,7 @@ describe("project saving", () => {
     expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1"])
     await act(() => hook.result.current.save("study"))
     expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual([])
-    hook.rerender({ items: [{ ...edited, energySettings: { baselineNodeId: null, energySource: "gas" } }], automatic: false })
+    hook.rerender({ items: [{ ...edited, energySettings: { energySource: "gas" } }], automatic: false })
     expect(hook.result.current.dirtyCanvasIds.get("study")).toEqual(["canvas-1", "canvas-2"])
   })
 
@@ -320,7 +320,7 @@ it("ignores view changes but detects exact image, energy, edge and node edits", 
   changed.canvases[0].viewport = { x: 150, y: -20, zoom: 0.4 }
   changed.canvases[0].selectedNodeIds = ["node"]
   expect(sameProjectDocumentState(projectDocumentState(changed), base)).toBe(true)
-  changed.energySettings = { baselineNodeId: "node", energySource: "gas" }
+  changed.energySettings = { energySource: "gas" }
   expect(sameProjectDocumentState(projectDocumentState(changed), base)).toBe(false)
   const image = { id: "image", type: "image" as const, position: { x: 1, y: 2 }, width: 20, height: 20, dataUrl: "data:image/png;base64,AAAA" }
   const withImage = { ...original, canvases: [{ ...original.canvases[0], annotations: [image] }] }

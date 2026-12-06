@@ -16,7 +16,7 @@ it.each([0.2343, 0])('offers each state at a crowded plateau with a %s kcal/mol 
   })
   const nodes = [node('Start', 0), node('Lower', -20), node('Upper', -20 + gap)]
   const edges = nodes.slice(1).map(({ id }) => ({ id: `to-${id}`, sourceId: 'Start', targetId: id, label: '' }))
-  const model = buildComparisonModel(nodes, edges, 'Start')
+  const model = buildComparisonModel(nodes, edges)
   const pick = vi.fn()
   const { container } = render(<EnergyMap model={model} phase="solution" unit="kcal/mol" decimals={1} route={model.routes[0]}
     previewRoute={null} windowIds={[]} focusId={null} presentation={{ current: {} }} onPickState={pick}

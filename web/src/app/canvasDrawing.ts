@@ -145,7 +145,6 @@ export function defaultBarrierLabel(
   energyDisplayOptions: EnergyDisplayOptions,
   relativeEnergyByNodeId?: BarrierRelativeEnergyLookup,
 ): string {
-  const preferredSymbol = energyDisplayOptions.energySource === "solution" ? "ΔG‡" : "ΔE‡"
   const endpoints = resolveBarrierEndpoints(source, target, relativeEnergyByNodeId)
   if (relativeEnergyByNodeId) {
     const referenceRelative = relativeEnergyByNodeId.get(endpoints.reference.id)
@@ -155,9 +154,9 @@ export function defaultBarrierLabel(
       : endpoints.reference.pathRole === "participant" && typeof peakRelative === "number"
         ? peakRelative
         : null
-    if (typeof delta !== "number") return `${preferredSymbol} pending`
+    if (typeof delta !== "number") return "pending"
     const value = relativeEnergyValueFromKcal(delta, energyDisplayOptions.outputUnit)
-    return `${preferredSymbol} ${formatRelativeEnergyValue(value, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces)}`
+    return formatRelativeEnergyValue(value, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces)
   }
 
   const gasDelta = energyDeltaKcal(endpoints.reference.energyGas, endpoints.reference.energyUnit, endpoints.peak.energyGas, endpoints.peak.energyUnit)
@@ -165,10 +164,9 @@ export function defaultBarrierLabel(
   const preferredDelta = energyDisplayOptions.energySource === "solution" ? solutionDelta : gasDelta
   const fallbackDelta = energyDisplayOptions.energySource === "solution" ? gasDelta : solutionDelta
   const delta = preferredDelta ?? fallbackDelta
-  const fallbackSymbol = energyDisplayOptions.energySource === "solution" ? "ΔE‡" : "ΔG‡"
-  if (typeof delta !== "number") return `${preferredSymbol} pending`
+  if (typeof delta !== "number") return "pending"
   const value = relativeEnergyValueFromKcal(delta, energyDisplayOptions.outputUnit)
-  return `${preferredDelta === null ? fallbackSymbol : preferredSymbol} ${formatRelativeEnergyValue(value, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces)}`
+  return formatRelativeEnergyValue(value, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces)
 }
 
 

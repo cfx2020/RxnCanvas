@@ -5,8 +5,7 @@ import { openBrowserProjectArchive } from "./browserProjectDocuments"
 import { createStoredProject, stageStoredSource, loadSourceDetails, loadProjectImage, auditStoredProject } from "./projectStorage"
 import { UnsavedChangesDialog } from "./UnsavedChangesDialog"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { PositionedMenu, PositionedMenuItem } from "@/components/ui/dropdown-menu"
+import { CanvasContextMenu } from "./CanvasContextMenu"
 import { ProjectWelcome } from "./ProjectWelcome"
 import { ProjectValidationNotice } from "./ProjectValidationNotice"
 import { CanvasTabBar } from "./CanvasTabBar"
@@ -83,8 +82,6 @@ import {
   defaultProjectEnergySettings,
   energyTableNodeSelectionTransition,
   energyTableRows,
-  nodeCoefficient,
-  relativeEnergyZeroNode,
   relativeEnergyZeroSelectionTransition,
   type EnergyDisplayOptions,
 } from "./energyDisplay"
@@ -286,10 +283,10 @@ const energyDecimalPlacesStorageKey = "rxncanvas-energy-decimal-places"
 const projectRailWidthStorageKey = "rxncanvas-project-rail-width"
 const rightSidebarWidthStorageKey = "rxncanvas-right-sidebar-width"
 const projectRailMinWidth = 196
-const projectRailDefaultWidth = 228
+const projectRailDefaultWidth = 204
 const projectRailMaxWidth = 360
 const rightSidebarMinWidth = 280
-const rightSidebarDefaultWidth = 360
+const rightSidebarDefaultWidth = 304
 const rightSidebarMaxWidth = 600
 
 type ProjectRestoreRuntimeState = {
@@ -787,9 +784,9 @@ export function App() {
     () => new Map(energyRows.map((row) => [row.nodeId, row.relative])),
     [energyRows],
   )
-  const relativeZeroNodeId = useMemo(
-    () => relativeEnergyZeroNode(nodes, energyDisplayOptions, edges)?.id ?? null,
-    [edges, energyDisplayOptions, nodes],
+  const relativeZeroNodeIds = useMemo(
+    () => new Set(energyRows.filter(row => row.nodeId === row.baselineNodeId).map(row => row.nodeId)),
+    [energyRows],
   )
   const hasCanvasSelection = selectionHasItems({
     nodeIds: selectedNodeIds,
@@ -2951,12 +2948,15 @@ export function App() {
   }, [activeProjectId])
 
   const setRelativeEnergyZeroFromNode = useCallback((nodeId: string) => {
-    const transition = relativeEnergyZeroSelectionTransition(energySettings, nodeId)
-    setEnergySettings(transition.energySettings)
+    const transition = relativeEnergyZeroSelectionTransition(nodes, edges, nodeId)
+    if (transition.nodes.some((node, index) => node !== nodes[index])) {
+      pushEditHistory()
+      setNodes(transition.nodes)
+    }
     applyCanvasSelection(transition.selection)
     setKeyboardEdgeSourceId(transition.keyboardEdgeSourceId)
     setInspectorMode(transition.inspectorMode)
-  }, [applyCanvasSelection, energySettings])
+  }, [applyCanvasSelection, nodes, edges, pushEditHistory])
 
   const setEnergySource = useCallback((energySource: EnergyDisplayOptions["energySource"]) => {
     setEnergySettings(current => current.energySource === energySource ? current : { ...current, energySource })
@@ -3058,9 +3058,6 @@ export function App() {
   }, [barriers, deleteSelection, edges, nodes, selectedBarrierIds, selectedEdgeIds, selectedNodeIds])
 
   const contextMenuNodeId = canvasContextMenu?.target.kind === "node" ? canvasContextMenu.target.nodeId : null
-  const contextMenuNode = contextMenuNodeId ? nodeMap.get(contextMenuNodeId) ?? null : null
-  const contextMenuEdgeId = canvasContextMenu?.target.kind === "edge" ? canvasContextMenu.target.edgeId : null
-  const contextMenuAnnotationId = canvasContextMenu?.target.kind === "annotation" ? canvasContextMenu.target.annotationId : null
   const beginMoveAnnotation = useCallback(() => {
     pushEditHistory()
   }, [pushEditHistory])
@@ -3069,8 +3066,19 @@ export function App() {
       annotation.id === annotationId ? { ...annotation, position } : annotation
     )))
   }, [])
+  const insertTextAnnotationAtPoint = useCallback((clientX: number, clientY: number) => {
+    const position = screenToWorld({ x: clientX, y: clientY })
+    const id = createCanvasAnnotationId("text")
+    pushEditHistory()
+    setAnnotations((current) => [...current, { id, type: "text", position, text: "" }])
+    setEditingAnnotationId(id)
+  }, [pushEditHistory, screenToWorld])
   const deleteContextMenuSelection = useCallback(() => {
     if (!canvasContextMenu) return
+    if (canvasContextMenu.target.kind === "canvas") {
+      setCanvasContextMenu(null)
+      return
+    }
     if (canvasContextMenu.target.kind === "annotation") {
       pushEditHistory()
       deleteAnnotation(canvasContextMenu.target.annotationId)
@@ -3370,42 +3378,28 @@ export function App() {
       {commandPaletteOpen && !appModalOpen ? <CommandPalette commands={workbenchCommands} onClose={() => setCommandPaletteOpen(false)} /> : null}
 
       {canvasContextMenu ? (
-        <PositionedMenu x={canvasContextMenu.x} y={canvasContextMenu.y} onClose={() => setCanvasContextMenu(null)}
-          label={contextMenuNodeId ? "Node context menu" : contextMenuEdgeId ? "Edge context menu" : contextMenuAnnotationId ? "Canvas annotation context menu" : "Canvas context menu"}
-        >
-          {contextMenuNodeId ? (
-            <>
-              <PositionedMenuItem onSelect={renameContextMenuNode}>Rename</PositionedMenuItem>
-              <label className="flex items-center gap-2 px-2 py-1">
-                <span>Coefficient</span>
-                <Input compact
-                  type="number"
-                  inputMode="decimal"
-                  name="node-coefficient"
-                  autoComplete="off"
-                  defaultValue={contextMenuNode ? nodeCoefficient(contextMenuNode) : 1}
-                  aria-label="Node coefficient"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => {
-                    event.stopPropagation()
-                    if (event.key === "Enter") event.currentTarget.blur()
-                    if (event.key === "Escape") setCanvasContextMenu(null)
-                  }}
-                  onBlur={(event) => {
-                    if (!contextMenuNodeId) return
-                    const value = Number(event.currentTarget.value)
-                    if (Number.isFinite(value) && value !== 0) updateNodeCoefficient(contextMenuNodeId, Number(value.toFixed(6)))
-                    setCanvasContextMenu(null)
-                  }}
-                />
-              </label>
-              <PositionedMenuItem onSelect={setZeroFromContextMenuNode}>Set zero</PositionedMenuItem>
-            </>
-          ) : null}
-          <PositionedMenuItem destructive onSelect={deleteContextMenuSelection}>
-            Delete
-          </PositionedMenuItem>
-        </PositionedMenu>
+        <CanvasContextMenu
+          request={canvasContextMenu}
+          nodeMap={nodeMap}
+          annotations={annotations}
+          hasNodes={nodes.length > 0}
+          hasGraphItems={nodes.length + edges.length + barriers.length > 0}
+          onClose={() => setCanvasContextMenu(null)}
+          onRenameNode={renameContextMenuNode}
+          onUpdateNodeCoefficient={updateNodeCoefficient}
+          onSetZeroNode={setZeroFromContextMenuNode}
+          onOpenStructure={openStructurePreview}
+          onEditTextAnnotation={setEditingAnnotationId}
+          onCopySelection={copyCanvasSelection}
+          onCutSelection={cutCanvasSelection}
+          onPaste={pasteCanvasClipboard}
+          onSelectAll={selectAllCanvasItems}
+          onFitView={fitCanvasViewport}
+          onAutoLayout={applyAutoLayout}
+          onInsertTextAtPoint={insertTextAnnotationAtPoint}
+          onInsertImageAtPoint={openImagePicker}
+          onDeleteSelection={deleteContextMenuSelection}
+        />
       ) : null}
 
       <main className={`workspace${leftSidebarVisible ? "" : " is-left-collapsed"}${rightPanelOpen ? "" : " is-right-collapsed"}`}>
@@ -3438,12 +3432,15 @@ export function App() {
             ) : null}
             {activeProject ? <CanvasTabBar
               tabs={openCanvasTabs}
+              totalCanvasCount={canvasTabs.length}
+              projectLabel={activeProject.label}
               activeTabId={activeCanvasTabId}
               dirtyTabIds={saving.dirtyCanvasIds.get(activeProject.id) ?? []}
               onSelectTab={switchCanvasTab}
               onCreateTab={createCanvasTab}
               onRenameTab={renameCanvasTab}
               onCloseTab={closeCanvasTab}
+              onDeleteTab={deleteCanvasTab}
             /> : <span className="window-toolbar-spacer" aria-hidden="true" />}
             {activeProject && !rightPanelOpen ? (
               <div className="window-toolbar-actions" aria-label="Window actions">
@@ -3547,7 +3544,7 @@ export function App() {
                   barrierDraft={barrierDraft}
                   energyDisplayOptions={energyDisplayOptions}
                   energyRows={energyRows}
-                  relativeZeroNodeId={relativeZeroNodeId}
+                  relativeZeroNodeIds={relativeZeroNodeIds}
                   onCanvasPointerDown={handleCanvasPointerDown}
                   onCanvasKeyDown={handleCanvasKeyDown}
                   onPointerMove={handlePointerMove}
@@ -3876,6 +3873,7 @@ function buildEnergyRowsSignature(
     node.energySolution ?? "",
     node.energyUnit,
     node.coefficient ?? "",
+    node.energyReference ?? false,
     node.charge ?? "",
     node.spinMultiplicity ?? "",
     node.sourceFileId ?? "",
@@ -3889,7 +3887,7 @@ function buildEnergyRowsSignature(
     JSON.stringify(node.energyTable ?? null),
     JSON.stringify(node.corrections ?? []),
   ].join("~")).join("||")
-  return `${options.baselineNodeId ?? ""}#${options.energySource}#${options.outputUnit}#${edgeSignature}#${nodeSignature}`
+  return `${options.energySource}#${options.outputUnit}#${edgeSignature}#${nodeSignature}`
 }
 
 function desktopImportFailureShouldRemovePlaceholder(file: ImportSourceFile): boolean {

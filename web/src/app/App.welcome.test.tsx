@@ -71,8 +71,8 @@ describe("first launch", () => {
     expect(screen.getByText("No nodes in this project")).toBeInTheDocument()
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Project actions for Catalyst study" }), { button: 0, ctrlKey: false })
-    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from sidebar" }))
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove from sidebar" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete project" }))
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete project" }))
     fireEvent.click(await screen.findByRole("button", { name: "Don’t Save" }))
     expect(await screen.findByRole("heading", { name: "Welcome to RxnCanvas" })).toBeInTheDocument()
     expect(document.querySelectorAll(".project-rail-item")).toHaveLength(0)

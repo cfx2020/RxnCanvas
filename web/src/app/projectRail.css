@@ -3,7 +3,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: var(--rxncanvas-project-rail-width, 228px);
+  width: var(--rxncanvas-project-rail-width, 204px);
   height: 100%;
   min-width: 0;
   min-height: 0;
@@ -212,7 +212,134 @@
 
 .project-rail-project-group {
   display: grid;
+  gap: 0;
+}
+
+.project-rail-folder-icon {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 15px;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+}
+
+.project-rail-folder-icon > svg {
+  grid-area: 1 / 1;
+}
+
+.project-rail-folder {
+  transition: opacity var(--rxn-transition-fast), transform var(--rxn-transition-fast);
+}
+
+.project-rail-chevron {
+  opacity: 0;
+  transform: rotate(0deg) scale(0.88);
+  transition: opacity var(--rxn-transition-fast), transform var(--rxn-transition-standard);
+}
+
+.project-rail-folder-icon[data-expanded] .project-rail-chevron {
+  transform: rotate(90deg) scale(1);
+}
+
+/* Show disclosure state when collapsed, or on hover/focus of a multi-canvas project row. */
+.project-rail-folder-icon[data-collapsible]:not([data-expanded]) .project-rail-folder,
+.project-rail-item:is(:hover, :focus-within) .project-rail-folder-icon[data-collapsible] .project-rail-folder {
+  opacity: 0;
+  transform: scale(0.88);
+}
+
+.project-rail-folder-icon[data-collapsible]:not([data-expanded]) .project-rail-chevron,
+.project-rail-item:is(:hover, :focus-within) .project-rail-folder-icon[data-collapsible] .project-rail-chevron {
+  opacity: 1;
+}
+
+.project-canvas-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--rxn-transition-standard),
+    opacity var(--rxn-transition-fast);
+}
+
+.project-canvas-collapse[data-expanded] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+@starting-style {
+  .project-canvas-collapse[data-expanded] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.project-canvas-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.project-canvas-list {
+  margin-top: 2px;
+  margin-bottom: 2px;
+  transform: translateY(-3px);
+  transition: transform var(--rxn-transition-standard);
+}
+
+.project-canvas-collapse[data-expanded] .project-canvas-list {
+  transform: translateY(0);
+}
+
+@starting-style {
+  .project-canvas-collapse[data-expanded] .project-canvas-list {
+    transform: translateY(-3px);
+  }
+}
+
+.project-rail-file-list-shell {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-rail-project-group[data-active] > .project-rail-item {
+    animation: project-rail-active-in var(--rxn-transition-fast);
+  }
+
+  .project-rail-file-list-shell {
+    animation: project-rail-files-in var(--rxn-transition-fast);
+  }
+
+  @keyframes project-rail-active-in {
+    from {
+      opacity: 0.84;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes project-rail-files-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-rail-folder,
+  .project-rail-chevron,
+  .project-canvas-collapse,
+  .project-canvas-list {
+    transition: none;
+  }
 }
 
 .project-rail-footer {

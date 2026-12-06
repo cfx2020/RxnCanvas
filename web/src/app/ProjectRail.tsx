@@ -1,11 +1,11 @@
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, PositionedMenu, PositionedMenuItem } from "@/components/ui/dropdown-menu"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuRadioGroup, DropdownMenuRadioItem, PositionedMenu, PositionedMenuItem, PositionedMenuSeparator } from "@/components/ui/dropdown-menu"
+import { ConfirmDialog } from "@/components/ui/dialog"
 import { Sidebar, SidebarGroupLabel, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub } from "@/components/ui/sidebar"
 import { Input } from "@/components/ui/input"
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { CreateProjectForm } from "./CreateProjectForm"
-import { ArrowDownAZ, Check, FilePlus2, Filter, Folder, FolderMinus, FolderOpen, FolderPlus, MoreHorizontal, PanelLeft, Plus, Search, Settings2, Trash2, UploadCloud, X } from "lucide-react"
+import { ArrowDownAZ, Check, ChevronRight, FilePlus2, Filter, Folder, FolderOpen, FolderPlus, MoreHorizontal, PanelLeft, Plus, Search, Settings2, Trash2, UploadCloud, X } from "lucide-react"
 import type { ProjectSummary, SourceFile } from "../domain/projectPackages"
 import type { CanvasTabState } from "./projectCanvasState"
 import {
@@ -117,7 +117,12 @@ export const ProjectRail = memo(function ProjectRail({
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const [projectActionId, setProjectActionId] = useState<string | null>(null)
   const [canvasActionId, setCanvasActionId] = useState<string | null>(null)
+  const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectId: string } | null>(null)
+  const [canvasContextMenu, setCanvasContextMenu] = useState<{ x: number; y: number; canvasId: string } | null>(null)
   const [deleteConfirmProjectId, setDeleteConfirmProjectId] = useState<string | null>(null)
+  const [deleteConfirmCanvasId, setDeleteConfirmCanvasId] = useState<string | null>(null)
+  const [collapsedProjectIds, setCollapsedProjectIds] = useState<Set<string>>(() => new Set())
+  const [cachedCanvasesByProject, setCachedCanvasesByProject] = useState<Record<string, { id: string; label: string }[]>>({})
   const [fileContextMenu, setFileContextMenu] = useState<FileContextMenuState | null>(null)
   const [fileToolOpen, setFileToolOpen] = useState<Exclude<FileToolMode, "search"> | null>(null)
   const [fileSearchOpen, setFileSearchOpen] = useState(false)
@@ -125,6 +130,10 @@ export const ProjectRail = memo(function ProjectRail({
   const railRef = useRef<HTMLElement | null>(null)
   const workspaceTrigger = useRef<HTMLButtonElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const projectActionTriggersRef = useRef(new Map<string, HTMLButtonElement>())
+  const canvasActionTriggersRef = useRef(new Map<string, HTMLButtonElement>())
+  const previousActiveProjectIdRef = useRef(activeProjectId)
+  const previousCanvasCountRef = useRef(canvases.length)
   const selectedFileSet = useMemo(() => new Set(selectedFileIds), [selectedFileIds])
   const fileGroups = useMemo(() => sourceFileGroupsForDisplay(files), [files])
   const [fileSearchQuery, setFileSearchQuery] = useState("")
@@ -158,11 +167,99 @@ export const ProjectRail = memo(function ProjectRail({
     const canvasIds = new Set(canvases.map((canvas) => canvas.id))
     if (projectActionId && !projectIds.has(projectActionId)) setProjectActionId(null)
     if (canvasActionId && !canvasIds.has(canvasActionId)) setCanvasActionId(null)
+    if (projectContextMenu && !projectIds.has(projectContextMenu.projectId)) setProjectContextMenu(null)
+    if (canvasContextMenu && !canvasIds.has(canvasContextMenu.canvasId)) setCanvasContextMenu(null)
     if (deleteConfirmProjectId && !projectIds.has(deleteConfirmProjectId)) setDeleteConfirmProjectId(null)
+    if (deleteConfirmCanvasId && !canvasIds.has(deleteConfirmCanvasId)) setDeleteConfirmCanvasId(null)
     if (fileContextMenu && !fileContextMenu.fileIds.some((fileId) => files.some((file) => file.id === fileId))) {
       setFileContextMenu(null)
     }
-  }, [canvasActionId, canvases, deleteConfirmProjectId, fileContextMenu, files, projectActionId, projects])
+    setCollapsedProjectIds((current) => {
+      let changed = false
+      for (const id of current) {
+        if (!projectIds.has(id)) {
+          changed = true
+          break
+        }
+      }
+      if (!changed) return current
+      const next = new Set<string>()
+      for (const id of current) {
+        if (projectIds.has(id)) next.add(id)
+      }
+      return next
+    })
+    setCachedCanvasesByProject((current) => {
+      let changed = false
+      for (const id of Object.keys(current)) {
+        if (!projectIds.has(id)) {
+          changed = true
+          break
+        }
+      }
+      if (!changed) return current
+      const next: Record<string, { id: string; label: string }[]> = {}
+      for (const [id, items] of Object.entries(current)) {
+        if (projectIds.has(id)) next[id] = items
+      }
+      return next
+    })
+  }, [canvasActionId, canvasContextMenu, canvases, deleteConfirmCanvasId, deleteConfirmProjectId, fileContextMenu, files, projectActionId, projectContextMenu, projects])
+
+  useEffect(() => {
+    if (!activeProjectId || canvases.length === 0) return
+    setCachedCanvasesByProject((current) => {
+      const prev = current[activeProjectId]
+      if (
+        prev
+        && prev.length === canvases.length
+        && prev.every((item, index) => item.id === canvases[index]?.id && item.label === canvases[index]?.label)
+      ) {
+        return current
+      }
+      return {
+        ...current,
+        [activeProjectId]: canvases.map((item) => ({ id: item.id, label: item.label })),
+      }
+    })
+  }, [activeProjectId, canvases])
+
+  useEffect(() => {
+    const previousActiveId = previousActiveProjectIdRef.current
+    const previousCanvasCount = previousCanvasCountRef.current
+    previousActiveProjectIdRef.current = activeProjectId
+    previousCanvasCountRef.current = canvases.length
+    if (!activeProjectId) return
+    const switchedProject = previousActiveId !== activeProjectId
+    const addedCanvas = !switchedProject && canvases.length > previousCanvasCount
+    if ((switchedProject || addedCanvas) && collapsedProjectIds.has(activeProjectId)) {
+      setCollapsedProjectIds((current) => {
+        if (!current.has(activeProjectId)) return current
+        const next = new Set(current)
+        next.delete(activeProjectId)
+        return next
+      })
+    }
+  }, [activeProjectId, canvases.length, collapsedProjectIds])
+
+  const closeRailMenus = () => {
+    setWorkspaceMenuOpen(false)
+    setProjectActionId(null)
+    setCanvasActionId(null)
+    setProjectContextMenu(null)
+    setCanvasContextMenu(null)
+    setFileContextMenu(null)
+    setFileToolOpen(null)
+  }
+
+  const toggleProjectCollapsed = (projectId: string) => {
+    setCollapsedProjectIds((current) => {
+      const next = new Set(current)
+      if (next.has(projectId)) next.delete(projectId)
+      else next.add(projectId)
+      return next
+    })
+  }
 
   useEffect(() => {
     if (!projectCreatorOpen) return
@@ -189,11 +286,9 @@ export const ProjectRail = memo(function ProjectRail({
   const openFileContextMenu = (group: SourceFileGroup, event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault()
     event.stopPropagation()
-    setWorkspaceMenuOpen(false)
-    setProjectActionId(null)
-    setCanvasActionId(null)
+    closeRailMenus()
     setDeleteConfirmProjectId(null)
-    setFileToolOpen(null)
+    setDeleteConfirmCanvasId(null)
 
     const groupIsSelected = group.files.some((file) => selectedFileSet.has(file.id))
     const actionFiles = groupIsSelected && selectedFileGroupFiles.length > 0 ? selectedFileGroupFiles : group.files
@@ -346,85 +441,192 @@ export const ProjectRail = memo(function ProjectRail({
               ) : null}
               {projects.map((project) => {
                 const active = project.id === activeProjectId
+                const projectCanvases = active
+                  ? canvases
+                  : (cachedCanvasesByProject[project.id] ?? [])
+                const hasCollapsibleCanvases = active ? canvases.length > 0 : projectCanvases.length > 0
+                const isExpanded = active && canvases.length > 0 && !collapsedProjectIds.has(project.id)
+                const canDeleteCanvas = active && Boolean(onDeleteCanvas) && canvases.length > 1
+                const canvasListId = `project-canvases-${project.id}`
                 return (
-                  <div key={project.id} className="project-rail-project-group">
+                  <div key={project.id} className="project-rail-project-group" data-active={active || undefined}>
                     <ProjectRailItem
                       project={project}
                       active={active}
+                      hasCanvases={active && canvases.length > 0}
+                      expanded={isExpanded}
+                      canvasListId={canvasListId}
                       menuOpen={projectActionId === project.id}
+                      contextOpen={projectContextMenu?.projectId === project.id}
                       confirmOpen={deleteConfirmProjectId === project.id}
-                      onOpen={() => {
-                        setProjectActionId(null)
-                        setCanvasActionId(null)
+                      registerActionTrigger={(button) => {
+                        if (button) projectActionTriggersRef.current.set(project.id, button)
+                        else projectActionTriggersRef.current.delete(project.id)
+                      }}
+                      onActivate={() => {
+                        closeRailMenus()
                         setDeleteConfirmProjectId(null)
+                        setDeleteConfirmCanvasId(null)
+                        if (active) {
+                          if (canvases.length > 0) toggleProjectCollapsed(project.id)
+                          return
+                        }
+                        setCollapsedProjectIds((current) => {
+                          if (!current.has(project.id)) return current
+                          const next = new Set(current)
+                          next.delete(project.id)
+                          return next
+                        })
                         onOpenProject(project.id)
                       }}
                       onMenuChange={open => {
-                        if (open) { setCanvasActionId(null); setDeleteConfirmProjectId(null) }
+                        if (open) {
+                          setWorkspaceMenuOpen(false)
+                          setCanvasActionId(null)
+                          setProjectContextMenu(null)
+                          setCanvasContextMenu(null)
+                          setFileContextMenu(null)
+                          setDeleteConfirmProjectId(null)
+                          setDeleteConfirmCanvasId(null)
+                        }
                         setProjectActionId(open ? project.id : null)
                       }}
-                      onCreateCanvas={() => {
-                        setProjectActionId(null)
-                        setCanvasActionId(null)
+                      onOpenContextMenu={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        closeRailMenus()
                         setDeleteConfirmProjectId(null)
+                        setDeleteConfirmCanvasId(null)
+                        setProjectContextMenu({ x: event.clientX, y: event.clientY, projectId: project.id })
+                      }}
+                      onCreateCanvas={() => {
+                        closeRailMenus()
+                        setDeleteConfirmProjectId(null)
+                        setDeleteConfirmCanvasId(null)
+                        setCollapsedProjectIds((current) => {
+                          if (!current.has(project.id)) return current
+                          const next = new Set(current)
+                          next.delete(project.id)
+                          return next
+                        })
                         onCreateCanvas?.(project.id)
                       }}
                       onDropFiles={(droppedFiles) => {
-                        setProjectActionId(null)
-                        setCanvasActionId(null)
+                        closeRailMenus()
                         setDeleteConfirmProjectId(null)
+                        setDeleteConfirmCanvasId(null)
                         onDropProjectFiles(project.id, droppedFiles)
                       }}
                       onRequestDelete={() => {
-                        setProjectActionId(null)
-                        setCanvasActionId(null)
+                        closeRailMenus()
+                        setDeleteConfirmCanvasId(null)
                         setDeleteConfirmProjectId(project.id)
                       }}
-                      onCancelDelete={() => setDeleteConfirmProjectId(null)}
-                      onConfirmDelete={() => {
-                        setDeleteConfirmProjectId(null)
-                        onDeleteProject(project.id)
-                      }}
                     />
-                    {active && canvases.length > 1 ? (
-                      <SidebarMenuSub className="project-canvas-list" aria-label={`${project.label} canvases`}>
-                        {canvases.map((canvas) => (
-                          <SidebarMenuItem
-                            key={canvas.id}
-                            className="project-canvas-row-shell"
-                            active={canvas.id === activeCanvasId}
-                            open={canvasActionId === canvas.id}
-                          >
-                            <SidebarMenuButton
-                              className="project-canvas-row h-6.5"
-                              aria-current={canvas.id === activeCanvasId ? "true" : undefined}
-                              onClick={() => {
-                                setProjectActionId(null)
-                                setCanvasActionId(null)
-                                setDeleteConfirmProjectId(null)
-                                onSelectCanvas?.(canvas.id)
-                              }}
-                            >
-                              <span>{canvas.label}</span>
-                            </SidebarMenuButton>
-                            <DropdownMenu modal={false} open={canvasActionId === canvas.id} onOpenChange={open => setCanvasActionId(open ? canvas.id : null)}>
-                            <DropdownMenuTrigger asChild><SidebarMenuAction
-                              className="project-canvas-more size-6"
-                              aria-label={`Canvas actions for ${canvas.label}`}
-                              title={`Canvas actions for ${canvas.label}`}
-                            >
-                              <MoreHorizontal size={14} />
-                            </SidebarMenuAction></DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" aria-label={`Actions for ${canvas.label}`}><DropdownMenuGroup>
-                                <DropdownMenuItem destructive onSelect={() => onDeleteCanvas?.(canvas.id)}>
-                                  <Trash2 size={14} />
-                                  <span>Delete canvas</span>
-                                </DropdownMenuItem>
-                              </DropdownMenuGroup></DropdownMenuContent>
-                            </DropdownMenu>
-                          </SidebarMenuItem>
-                        ))}
-                      </SidebarMenuSub>
+                    {hasCollapsibleCanvases ? (
+                      <div
+                        className="project-canvas-collapse"
+                        data-expanded={isExpanded || undefined}
+                        aria-hidden={!isExpanded || undefined}
+                        inert={!isExpanded || undefined}
+                      >
+                        <div className="project-canvas-collapse-inner">
+                          <SidebarMenuSub id={canvasListId} className="project-canvas-list" aria-label={`${project.label} canvases`}>
+                            {projectCanvases.map((canvas) => {
+                              const canvasMenuOpen = active && canvasActionId === canvas.id
+                              const canvasCtxOpen = active && canvasContextMenu?.canvasId === canvas.id
+                              const canvasConfirmOpen = active && deleteConfirmCanvasId === canvas.id
+                              return (
+                                <SidebarMenuItem
+                                  key={canvas.id}
+                                  className="project-canvas-row-shell"
+                                  active={active && canvas.id === activeCanvasId}
+                                  open={canvasMenuOpen || canvasCtxOpen || canvasConfirmOpen}
+                                  onContextMenu={(event) => {
+                                    if (!active) return
+                                    event.preventDefault()
+                                    event.stopPropagation()
+                                    closeRailMenus()
+                                    setDeleteConfirmProjectId(null)
+                                    setDeleteConfirmCanvasId(null)
+                                    setCanvasContextMenu({ x: event.clientX, y: event.clientY, canvasId: canvas.id })
+                                  }}
+                                >
+                                  <SidebarMenuButton
+                                    className="project-canvas-row h-6.5"
+                                    aria-current={active && canvas.id === activeCanvasId ? "true" : undefined}
+                                    onClick={() => {
+                                      if (!active) return
+                                      closeRailMenus()
+                                      setDeleteConfirmProjectId(null)
+                                      setDeleteConfirmCanvasId(null)
+                                      onSelectCanvas?.(canvas.id)
+                                    }}
+                                  >
+                                    <span>{canvas.label}</span>
+                                  </SidebarMenuButton>
+                                  <DropdownMenu
+                                    modal={false}
+                                    open={canvasMenuOpen}
+                                    onOpenChange={open => {
+                                      if (!active) return
+                                      if (open) {
+                                        setWorkspaceMenuOpen(false)
+                                        setProjectActionId(null)
+                                        setProjectContextMenu(null)
+                                        setCanvasContextMenu(null)
+                                        setFileContextMenu(null)
+                                        setDeleteConfirmProjectId(null)
+                                        setDeleteConfirmCanvasId(null)
+                                      }
+                                      setCanvasActionId(open ? canvas.id : null)
+                                    }}
+                                  >
+                                    <DropdownMenuTrigger asChild>
+                                      <SidebarMenuAction
+                                        ref={(button) => {
+                                          if (!active) return
+                                          if (button) canvasActionTriggersRef.current.set(canvas.id, button)
+                                          else canvasActionTriggersRef.current.delete(canvas.id)
+                                        }}
+                                        className="project-canvas-more size-6"
+                                        aria-label={`Canvas actions for ${canvas.label}`}
+                                        title={`Canvas actions for ${canvas.label}`}
+                                        onClick={(event) => event.stopPropagation()}
+                                        onPointerDown={(event) => event.stopPropagation()}
+                                      >
+                                        <MoreHorizontal size={14} />
+                                      </SidebarMenuAction>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                      align="end"
+                                      aria-label={`Actions for ${canvas.label}`}
+                                      onCloseAutoFocus={event => { if (canvasConfirmOpen) event.preventDefault() }}
+                                    >
+                                      <DropdownMenuGroup>
+                                        <DropdownMenuItem
+                                          destructive
+                                          disabled={!canDeleteCanvas}
+                                          title={!canDeleteCanvas ? "A project must keep at least one canvas" : undefined}
+                                          onSelect={() => {
+                                            if (!canDeleteCanvas) return
+                                            closeRailMenus()
+                                            setDeleteConfirmProjectId(null)
+                                            setDeleteConfirmCanvasId(canvas.id)
+                                          }}
+                                        >
+                                          <Trash2 size={14} aria-hidden="true" />
+                                          <span>Delete canvas</span>
+                                        </DropdownMenuItem>
+                                      </DropdownMenuGroup>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </SidebarMenuItem>
+                              )
+                            })}
+                          </SidebarMenuSub>
+                        </div>
+                      </div>
                     ) : null}
                   </div>
                 )
@@ -554,6 +756,7 @@ export const ProjectRail = memo(function ProjectRail({
                 </div>
               ) : null}
             >
+            <div className="project-rail-file-list-shell" key={activeProjectId || "empty"}>
               {files.length === 0 ? (
                 <p className="rail-empty">No local files</p>
               ) : visibleFileGroups.length === 0 ? (
@@ -568,6 +771,7 @@ export const ProjectRail = memo(function ProjectRail({
                   onOpenContextMenu={openFileContextMenu}
                 />
               ))}
+            </div>
             </RailSection>
           </div>
         </div>
@@ -601,12 +805,119 @@ export const ProjectRail = memo(function ProjectRail({
           onKeyDown={resizeSidebarFromKeyboard}
         />
       ) : null}
+      {projectContextMenu ? (() => {
+        const targetProject = projects.find((item) => item.id === projectContextMenu.projectId)
+        if (!targetProject) return null
+        return (
+          <PositionedMenu
+            x={projectContextMenu.x}
+            y={projectContextMenu.y}
+            label={`Project actions for ${targetProject.label}`}
+            onClose={() => setProjectContextMenu(null)}
+          >
+            <PositionedMenuItem
+              onSelect={() => {
+                setProjectContextMenu(null)
+                setCollapsedProjectIds((current) => {
+                  if (!current.has(targetProject.id)) return current
+                  const next = new Set(current)
+                  next.delete(targetProject.id)
+                  return next
+                })
+                onCreateCanvas?.(targetProject.id)
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>New canvas</span>
+            </PositionedMenuItem>
+            <PositionedMenuSeparator />
+            <PositionedMenuItem
+              destructive
+              onSelect={() => {
+                setProjectContextMenu(null)
+                setDeleteConfirmCanvasId(null)
+                setDeleteConfirmProjectId(targetProject.id)
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Delete project</span>
+            </PositionedMenuItem>
+          </PositionedMenu>
+        )
+      })() : null}
+      {canvasContextMenu ? (() => {
+        const targetCanvas = canvases.find((item) => item.id === canvasContextMenu.canvasId)
+        if (!targetCanvas) return null
+        const canDeleteCanvas = Boolean(onDeleteCanvas) && canvases.length > 1
+        return (
+          <PositionedMenu
+            x={canvasContextMenu.x}
+            y={canvasContextMenu.y}
+            label={`Actions for ${targetCanvas.label}`}
+            onClose={() => setCanvasContextMenu(null)}
+          >
+            <PositionedMenuItem
+              destructive
+              disabled={!canDeleteCanvas}
+              title={!canDeleteCanvas ? "A project must keep at least one canvas" : undefined}
+              onSelect={() => {
+                if (!canDeleteCanvas) return
+                setCanvasContextMenu(null)
+                setDeleteConfirmProjectId(null)
+                setDeleteConfirmCanvasId(targetCanvas.id)
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Delete canvas</span>
+            </PositionedMenuItem>
+          </PositionedMenu>
+        )
+      })() : null}
       {fileContextMenu && <PositionedMenu x={fileContextMenu.x} y={fileContextMenu.y} label={`File actions for ${fileContextMenu.label}`} onClose={() => setFileContextMenu(null)}>
           <PositionedMenuItem destructive onSelect={() => onDeleteFiles(fileContextMenu.fileIds)}>
             <Trash2 size={14} aria-hidden="true" />
             <span>Delete file and nodes</span>
           </PositionedMenuItem>
         </PositionedMenu>}
+      {deleteConfirmProjectId ? (() => {
+        const confirmProject = projects.find((item) => item.id === deleteConfirmProjectId)
+        if (!confirmProject) return null
+        return (
+          <ConfirmDialog
+            title={`Delete project “${confirmProject.label}”?`}
+            description="Deletes this project, its canvases, and imported source registrations from the current workspace."
+            note="Original calculation files and saved .rxncanvas documents on disk are not deleted."
+            confirmLabel="Delete project"
+            returnFocusTo={projectActionTriggersRef.current.get(confirmProject.id) ?? null}
+            onCancel={() => setDeleteConfirmProjectId(null)}
+            onConfirm={() => {
+              const id = confirmProject.id
+              setDeleteConfirmProjectId(null)
+              onDeleteProject(id)
+            }}
+          />
+        )
+      })() : null}
+      {deleteConfirmCanvasId ? (() => {
+        const confirmCanvas = canvases.find((item) => item.id === deleteConfirmCanvasId)
+        if (!confirmCanvas) return null
+        const activeProject = projects.find((item) => item.id === activeProjectId)
+        return (
+          <ConfirmDialog
+            title={`Delete canvas “${confirmCanvas.label}”?`}
+            description={`Permanently deletes this canvas and its graph layout from ${activeProject ? `“${activeProject.label}”` : "the current project"}.`}
+            note="Imported source files in the project and saved files on disk are not deleted."
+            confirmLabel="Delete canvas"
+            returnFocusTo={canvasActionTriggersRef.current.get(confirmCanvas.id) ?? null}
+            onCancel={() => setDeleteConfirmCanvasId(null)}
+            onConfirm={() => {
+              const id = confirmCanvas.id
+              setDeleteConfirmCanvasId(null)
+              onDeleteCanvas?.(id)
+            }}
+          />
+        )
+      })() : null}
     </>
   )
 
@@ -622,30 +933,36 @@ type FileContextMenuState = {
 function ProjectRailItem({
   project,
   active,
+  hasCanvases,
+  expanded,
+  canvasListId,
   menuOpen,
+  contextOpen,
   confirmOpen,
-  onOpen,
+  registerActionTrigger,
+  onActivate,
   onMenuChange,
+  onOpenContextMenu,
   onCreateCanvas,
   onDropFiles,
   onRequestDelete,
-  onCancelDelete,
-  onConfirmDelete,
 }: {
   project: ProjectSummary
   active: boolean
+  hasCanvases: boolean
+  expanded: boolean
+  canvasListId: string
   menuOpen: boolean
+  contextOpen: boolean
   confirmOpen: boolean
-  onOpen: () => void
+  registerActionTrigger: (button: HTMLButtonElement | null) => void
+  onActivate: () => void
   onMenuChange: (open: boolean) => void
+  onOpenContextMenu: (event: MouseEvent<HTMLDivElement>) => void
   onCreateCanvas: () => void
   onDropFiles: (files: File[]) => void
   onRequestDelete: () => void
-  onCancelDelete: () => void
-  onConfirmDelete: () => void
 }) {
-  const actionButtonRef = useRef<HTMLButtonElement | null>(null)
-
   const acceptDroppedFiles = (event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event.dataTransfer)) return
     event.preventDefault()
@@ -663,7 +980,8 @@ function ProjectRailItem({
     <SidebarMenuItem
       className="project-rail-item"
       active={active}
-      open={menuOpen || confirmOpen}
+      open={menuOpen || contextOpen || confirmOpen}
+      onContextMenu={onOpenContextMenu}
       onDragOver={acceptDroppedFiles}
       onDrop={importDroppedFiles}
     >
@@ -671,45 +989,49 @@ function ProjectRailItem({
         className="project-rail-main"
         aria-label={`${project.label} ${project.meta}`}
         aria-current={active ? "true" : undefined}
-        onClick={onOpen}
+        aria-expanded={hasCanvases ? expanded : undefined}
+        aria-controls={hasCanvases ? canvasListId : undefined}
+        onClick={onActivate}
       >
-        <Folder size={15} />
+        <span className="project-rail-folder-icon" data-collapsible={hasCanvases || undefined} data-expanded={expanded || undefined} aria-hidden="true">
+          {hasCanvases ? <ChevronRight size={13} className="project-rail-chevron" /> : null}
+          <Folder size={15} className="project-rail-folder" />
+        </span>
         <span>{project.label}</span>
       </SidebarMenuButton>
-      <DropdownMenu modal={false} open={menuOpen} onOpenChange={onMenuChange}><DropdownMenuTrigger asChild><SidebarMenuAction
-        ref={actionButtonRef}
-        className="project-rail-action"
-        aria-label={`Project actions for ${project.label}`}
-        title="Project actions"
-      >
-        <MoreHorizontal size={15} />
-      </SidebarMenuAction></DropdownMenuTrigger>
-        <DropdownMenuContent align="end" aria-label={`Project actions for ${project.label}`} onCloseAutoFocus={event => { if (confirmOpen) event.preventDefault() }}><DropdownMenuGroup>
-          <DropdownMenuItem onSelect={onCreateCanvas}>
-            <Plus size={14} />
-            <span>New canvas</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem destructive onSelect={onRequestDelete}>
-            <FolderMinus size={14} />
-            <span>Remove from sidebar</span>
-          </DropdownMenuItem>
-        </DropdownMenuGroup></DropdownMenuContent>
+      <DropdownMenu modal={false} open={menuOpen} onOpenChange={onMenuChange}>
+        <DropdownMenuTrigger asChild>
+          <SidebarMenuAction
+            ref={registerActionTrigger}
+            className="project-rail-action"
+            aria-label={`Project actions for ${project.label}`}
+            title="Project actions"
+            onClick={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <MoreHorizontal size={15} />
+          </SidebarMenuAction>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          aria-label={`Project actions for ${project.label}`}
+          onCloseAutoFocus={event => { if (confirmOpen) event.preventDefault() }}
+        >
+          <DropdownMenuGroup>
+            <DropdownMenuItem onSelect={onCreateCanvas}>
+              <Plus size={14} aria-hidden="true" />
+              <span>New canvas</span>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem destructive onSelect={onRequestDelete}>
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Delete project</span>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
       </DropdownMenu>
-      {confirmOpen ? (
-        <Dialog open onOpenChange={open => { if (!open) onCancelDelete() }}>
-          <DialogContent role="alertdialog" returnFocusTo={actionButtonRef.current}>
-          <DialogTitle>Remove “{project.label}” from the sidebar?</DialogTitle>
-          <DialogDescription className="m-0 text-muted-foreground">
-            Removes this project, its canvases, and imported log registrations from the current sidebar.
-          </DialogDescription>
-          <small>Original source files and saved .rxncanvas files on disk are not deleted.</small>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" onClick={onCancelDelete}>Cancel</Button>
-            <Button variant="destructive" onClick={onConfirmDelete}>Remove from sidebar</Button>
-          </div>
-          </DialogContent>
-        </Dialog>
-      ) : null}
     </SidebarMenuItem>
   )
 }

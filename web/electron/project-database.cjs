@@ -17,14 +17,17 @@ const inflate = promisify(zlib.inflate)
 const deflate = promisify(zlib.deflate)
 const hashBytes = bytes => crypto.createHash("sha256").update(bytes).digest("hex")
 const schemaSignature = db => JSON.stringify(db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name").all())
-const currentUserVersion = 3
+const currentUserVersion = 4
 const reference = connect(":memory:")
 reference.exec(schema)
 const expectedSchema = schemaSignature(reference)
 const annotationsTableSql = /CREATE TABLE annotations \([\s\S]*?\) STRICT;/.exec(schema)[0]
+const projectTableSql = /CREATE TABLE project \([\s\S]*?\) STRICT;/.exec(schema)[0]
+const nodesTableSql = /CREATE TABLE nodes \([\s\S]*?\) STRICT, WITHOUT ROWID;/.exec(schema)[0]
 // v1 had no surface column on annotations; v2 comparison preview also had path_comparisons.
 const legacyV1SchemaHash = "b3c7acdc791f58f44c211e06fd3963d187086650bfd11a38b30e4059dc67d553"
 const comparisonPreviewSchemaHash = "8046bb522c3e0a2a7af0a78935a01d527b52f120de298ba340c96768b5e45896"
+const singleReferenceSchemaHash = "432ff1bf51fa751519713d72d026046b0c4c5493de2b7bad6d5e8a808959655b"
 const tableInfo = Object.fromEntries([...graphTables, ...sourceTables].map(table => [table, reference.prepare(`PRAGMA table_info(${table})`).all()]))
 reference.close()
 
@@ -47,6 +50,7 @@ function validateDatabase(db, { empty = false } = {}) {
   const supportedSchema = (version === currentUserVersion && signature === expectedSchema)
     || (version === 1 && hashBytes(signature) === legacyV1SchemaHash)
     || (version === 2 && hashBytes(signature) === comparisonPreviewSchemaHash)
+    || (version === 3 && hashBytes(signature) === singleReferenceSchemaHash)
   if (db.prepare("PRAGMA application_id").get().application_id !== applicationId || !supportedSchema) {
     throw documentError("invalid_project", "This is not a supported RxnCanvas SQLite project.")
   }
@@ -140,11 +144,10 @@ class ProjectDatabase {
     if (existing) validateSnapshot(this.filePath)
     this.db = existing ? connect(this.filePath) : createDatabase(this.filePath)
     const version = existing ? this.db.prepare("PRAGMA user_version").get().user_version : currentUserVersion
-    if (existing && (version === 1 || version === 2)) {
+    if (existing && version < currentUserVersion) {
       try {
-        this.db.exec(`
-          BEGIN IMMEDIATE;
-          PRAGMA defer_foreign_keys = ON;
+        this.db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;")
+        if (version < 3) this.db.exec(`
           ${version === 2 ? "DROP TABLE path_comparisons;" : ""}
           CREATE TEMP TABLE annotations_backup AS
             SELECT canvas_id, id, position, type, x, y, width, height, text, image_file, image_media_type, image_label
@@ -158,9 +161,26 @@ class ProjectDatabase {
             canvas_id, 'canvas', id, position, type, x, y, width, height, text, image_file, image_media_type, image_label
           FROM temp.annotations_backup;
           DROP TABLE temp.annotations_backup;
-          PRAGMA user_version = ${currentUserVersion};
-          COMMIT;
         `)
+        const nodeColumns = tableInfo.nodes.map(column => column.name)
+        const nodeValues = nodeColumns.map(column => column === "energy_reference"
+          ? "CASE WHEN id = (SELECT baseline_node_id FROM project_backup) THEN 1 ELSE NULL END"
+          : column)
+        this.db.exec(`
+          CREATE TEMP TABLE project_backup AS SELECT * FROM project;
+          CREATE TEMP TABLE nodes_backup AS SELECT * FROM nodes;
+          DROP TABLE project;
+          DROP TABLE nodes;
+          ${projectTableSql}
+          ${nodesTableSql}
+          INSERT INTO project SELECT id, label, energy_source, active_canvas_id FROM project_backup;
+          INSERT INTO nodes (${nodeColumns.join(",")}) SELECT ${nodeValues.join(",")} FROM nodes_backup;
+          DROP TABLE project_backup;
+          DROP TABLE nodes_backup;
+          PRAGMA user_version = ${currentUserVersion};
+        `)
+        validateDatabase(this.db)
+        this.db.exec("COMMIT; PRAGMA foreign_keys = ON;")
       } catch (error) {
         if (this.db.isTransaction) this.db.exec("ROLLBACK")
         this.db.close()

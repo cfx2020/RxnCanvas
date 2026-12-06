@@ -187,7 +187,7 @@ export function autoLayoutFlowNodes(nodes: FlowNode[], options: EnergyDisplayOpt
   const relativeById = new Map(rows.map((row) => [row.nodeId, row.relative]))
   const visibleById = new Map(rows.map((row) => [row.nodeId, row.showInRelativeTable]))
   const sourceIndexById = new Map(nodes.map((node, index) => [node.id, index]))
-  const baselineId = options.baselineNodeId ?? rows.find((row) => row.relativeRole === "baseline")?.nodeId ?? null
+  const baselineId = rows.find((row) => row.relativeRole === "baseline")?.nodeId ?? null
   const depthById = graphDepthsFromBaseline(nodes, edges, baselineId)
   const sorted = [...nodes].sort((left, right) => compareLayoutNodes({
     left,

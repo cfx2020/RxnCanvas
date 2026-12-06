@@ -72,7 +72,7 @@ export function assignPositions(previous, orderedIds) {
 export function graphRows(project, previous) {
   const rows = Object.fromEntries(GRAPH_TABLES.map(table => [table, []]))
   const sortKeys = (table, scope, ids) => assignPositions(new Map((previous?.[table] ?? []).filter(scope).map(row => [row.id, row.position])), ids)
-  rows.project.push({ id: 1, label: project.project.label, energy_source: project.energySettings?.energySource ?? "solution", baseline_node_id: nul(project.energySettings?.baselineNodeId), active_canvas_id: project.activeCanvasId })
+  rows.project.push({ id: 1, label: project.project.label, energy_source: project.energySettings?.energySource ?? "solution", active_canvas_id: project.activeCanvasId })
   const canvasKeys = sortKeys("canvases", () => true, project.canvases.map(canvas => canvas.id))
   project.canvases.forEach((canvas) => {
     const here = (row) => row.canvas_id === canvas.id
@@ -86,7 +86,7 @@ export function graphRows(project, previous) {
     canvas.nodes.forEach((node) => {
       const position = nodeKeys.get(node.id)
       invariant(!seen.has(node.id), `duplicate node id on one canvas: ${node.id}`); seen.add(node.id)
-      rows.nodes.push({ canvas_id: canvas.id, id: node.id, position, label: node.label, formula: node.formula, kind: node.kind, path_role: nul(node.pathRole), coefficient: nul(node.coefficient), method: node.method, solvent: node.solvent,
+      rows.nodes.push({ canvas_id: canvas.id, id: node.id, position, label: node.label, formula: node.formula, kind: node.kind, path_role: nul(node.pathRole), coefficient: nul(node.coefficient), energy_reference: node.energyReference || project.energySettings?.baselineNodeId === node.id ? 1 : null, method: node.method, solvent: node.solvent,
         energy_gas: nul(node.energyGas), energy_solution: nul(node.energySolution), energy_unit: node.energyUnit, source_status: nul(node.sourceStatus), source_id: nul(node.sourceFileId), source_candidate_id: nul(node.sourceCandidateId),
         source_object_index: nul(node.sourceObjectIndex), parser_id: nul(node.parserId), parser_version: nul(node.parserVersion), role_hint: nul(node.roleHint), charge: nul(node.charge), spin_multiplicity: nul(node.spinMultiplicity),
         x: node.position.x, y: node.position.y, width: nul(node.size?.width), height: nul(node.size?.height), ...energyColumns(node.energyTable, "node.energyTable") })
@@ -205,7 +205,7 @@ export function decodeOverview(overview, projectId, details = {}) {
   const canvases = overview.canvases.map(canvas => ({ id: canvas.id, label: canvas.label, viewport: { x: canvas.viewport_x, y: canvas.viewport_y, zoom: canvas.viewport_zoom },
     selectedNodeIds: JSON.parse(canvas.selected_node_ids), selectedEdgeIds: JSON.parse(canvas.selected_edge_ids), selectedBarrierIds: JSON.parse(canvas.selected_barrier_ids),
     nodes: (nodeRows.get(canvas.id) ?? []).map(row => { const structure = manual.get(`${row.canvas_id}\0${row.id}`), list = corrections.get(`${row.canvas_id}\0${row.id}`)
-      return { id: row.id, label: row.label, formula: row.formula, kind: row.kind, pathRole: row.path_role, coefficient: row.coefficient, method: row.method, solvent: row.solvent, energyGas: row.energy_gas, energySolution: row.energy_solution,
+      return { id: row.id, label: row.label, formula: row.formula, kind: row.kind, pathRole: row.path_role, coefficient: row.coefficient, energyReference: row.energy_reference === 1 || undefined, method: row.method, solvent: row.solvent, energyGas: row.energy_gas, energySolution: row.energy_solution,
         energyUnit: row.energy_unit, sourceStatus: row.source_status, sourceFileId: row.source_id, sourceCandidateId: row.source_candidate_id, sourceObjectIndex: row.source_object_index, parserId: row.parser_id,
         parserVersion: row.parser_version, roleHint: row.role_hint, charge: row.charge, spinMultiplicity: row.spin_multiplicity, energyTable: energyTable(row),
         corrections: list?.map(c => ({ id: c.id, kind: c.kind, value: c.value, unit: c.unit, note: c.note })), manualStructureKet: structure?.ket, manualStructureMolfile: structure?.molfile, manualStructureCdxml: structure?.cdxml,
@@ -214,5 +214,5 @@ export function decodeOverview(overview, projectId, details = {}) {
     barriers: (barrierRows.get(canvas.id) ?? []).map(row => ({ id: row.id, sourceId: row.source_node_id, targetId: row.target_node_id, label: row.label })),
     annotations: (annotationRows.get(`${canvas.id}\0canvas`) ?? []).map(decodeAnnotation),
     comparisonAnnotations: (annotationRows.get(`${canvas.id}\0comparison`) ?? []).map(decodeAnnotation) }))
-  return { schemaVersion: 2, packageKind: "rxncanvas-project", importLedger: { schemaVersion: 1, entries: [] }, savedAt: "", project: { id: projectId, meta: "open", label: overview.project.label }, activeCanvasId: overview.project.active_canvas_id, energySettings: { baselineNodeId: overview.project.baseline_node_id, energySource: overview.project.energy_source }, files, canvases }
+  return { schemaVersion: 2, packageKind: "rxncanvas-project", importLedger: { schemaVersion: 1, entries: [] }, savedAt: "", project: { id: projectId, meta: "open", label: overview.project.label }, activeCanvasId: overview.project.active_canvas_id, energySettings: { energySource: overview.project.energy_source }, files, canvases }
 }

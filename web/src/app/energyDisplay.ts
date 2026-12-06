@@ -1,5 +1,5 @@
 import type { EdgeStepRole, FlowEdge, FlowNode, NodeKind, ProjectEnergySettings } from "../domain/projectPackages"
-import { sideSpeciesParticipantNodeIds } from "../domain/reactionGraphRoles"
+import { isPathEdge, reactionPathComponents, setPathEnergyReference, sideSpeciesParticipantNodeIds } from "../domain/reactionGraphRoles"
 import type { ParsedEnergyTableData, ParsedEnergyUnit } from "../domain/sourceParseTypes"
 
 export type EnergyDisplayOptions = ProjectEnergySettings & {
@@ -28,6 +28,7 @@ export type EnergyTableRow = {
   energyTable: ParsedEnergyTableData | null
   relativeEnergyTable: ParsedEnergyTableData | null
   relative: number | null
+  baselineNodeId: string | null
   relativeRole: RelativeEnergyRole
   showInRelativeTable: boolean
   expressionTerms: EnergyExpressionTerm[]
@@ -74,7 +75,6 @@ export const energyTableColumnSpecs: readonly EnergyTableColumnSpec[] = [
 ] as const
 
 export const defaultProjectEnergySettings: ProjectEnergySettings = {
-  baselineNodeId: null,
   energySource: "solution",
 }
 
@@ -110,7 +110,7 @@ type PathParticipantContext = {
 }
 
 export type RelativeEnergyZeroSelectionTransition = {
-  energySettings: ProjectEnergySettings
+  nodes: FlowNode[]
   selection: {
     nodeIds: string[]
     edgeIds: string[]
@@ -131,11 +131,12 @@ export type EnergyTableNodeSelectionTransition = {
 }
 
 export function relativeEnergyZeroSelectionTransition(
-  current: ProjectEnergySettings,
+  nodes: FlowNode[],
+  edges: FlowEdge[],
   nodeId: string,
 ): RelativeEnergyZeroSelectionTransition {
   return {
-    energySettings: current.baselineNodeId === nodeId ? current : { ...current, baselineNodeId: nodeId },
+    nodes: setPathEnergyReference(nodes, edges, nodeId),
     selection: {
       nodeIds: [nodeId],
       edgeIds: [],
@@ -163,9 +164,37 @@ export function energyTableRows(
   options: EnergyDisplayOptions,
   edges: FlowEdge[] = [],
 ): EnergyTableRow[] {
-  const model = deriveEnergyGraphModel(nodes, edges, options.baselineNodeId)
+  const components = reactionPathComponents(nodes, edges)
+  const groups = components.filter(group => group.length > 1 || group.some(node => node.energyReference))
+  const fallbackRows = energyRowsForPath(nodes, options, edges)
+  if (groups.length === 0) return fallbackRows
+
+  const rowsById = new Map(fallbackRows.map(row => [row.nodeId, row]))
+  for (const group of groups) {
+    const pathNodeIds = new Set(group.map(node => node.id))
+    const ids = new Set(pathNodeIds)
+    const paths = edges.filter(edge => isPathEdge(edge) && pathNodeIds.has(edge.sourceId) && pathNodeIds.has(edge.targetId))
+    const pathIds = new Set(paths.map(edge => edge.id))
+    const participants = edges.filter(edge => !isPathEdge(edge) && edge.pathEdgeId && pathIds.has(edge.pathEdgeId))
+    for (const edge of participants) {
+      ids.add(edge.sourceId)
+      ids.add(edge.targetId)
+    }
+    const groupRows = energyRowsForPath(nodes.filter(node => ids.has(node.id)), options, [...paths, ...participants])
+    for (const row of groupRows) {
+      if (pathNodeIds.has(row.nodeId)) rowsById.set(row.nodeId, row)
+    }
+  }
+  return nodes.map(node => rowsById.get(node.id)!)
+}
+
+function energyRowsForPath(nodes: FlowNode[], options: EnergyDisplayOptions, edges: FlowEdge[]): EnergyTableRow[] {
+  const model = deriveEnergyGraphModel(nodes, edges)
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
-  const baselineNode = relativeEnergyZeroNode(nodes, options, edges)
+  const participants = sideSpeciesParticipantNodeIds(edges)
+  const baselineNode = nodes.find(node => node.energyReference && !participants.has(node.id))
+    ?? nodeById.get(model.defaultBaselineNodeId ?? "")
+    ?? nodes.find(node => nodeEnergyForRelative(node, options.energySource) !== null)
   const expressionTableByNodeId = new Map<string, ParsedEnergyTableData | null>()
   const expressionKcalByNodeId = new Map<string, number | null>()
 
@@ -181,7 +210,7 @@ export function energyTableRows(
     expressionKcalByNodeId.set(node.id, evaluateExpressionKcal(terms, nodeById, options))
   }
 
-  const useModelBaselineTerms = !options.baselineNodeId && model.baselineTerms !== null
+  const useModelBaselineTerms = !baselineNode?.energyReference && model.baselineTerms !== null
   const modelBaselineTerms = useModelBaselineTerms ? model.baselineTerms ?? [] : null
   const baselineTable = useModelBaselineTerms
     ? evaluateExpressionEnergyTable(modelBaselineTerms ?? [], nodeById)
@@ -192,7 +221,7 @@ export function energyTableRows(
   const baselineExpressionTerms = useModelBaselineTerms
     ? modelBaselineTerms ?? []
     : baselineNode ? model.termsByNodeId.get(baselineNode.id) ?? nodeSelfTerms(nodeById, baselineNode.id) : null
-  const standaloneBaselineTerms = baselineExpressionTerms?.length === 0 && baselineNode
+  const standaloneBaselineTerms = baselineNode
     ? nodeSelfTerms(nodeById, baselineNode.id)
     : null
   const standaloneBaselineTable = standaloneBaselineTerms
@@ -230,7 +259,8 @@ export function energyTableRows(
       energyTable: normalizedNodeEnergyTable(node),
       relativeEnergyTable,
       relative,
-      relativeRole: role,
+      baselineNodeId: baselineNode?.id ?? null,
+      relativeRole: node.id === baselineNode?.id ? "baseline" : role === "baseline" ? "path-point" : role,
       showInRelativeTable,
       expressionTerms,
       relativeExpressionTerms: !canCalculateRelative || !relativeBaselineExpressionTerms
@@ -478,34 +508,6 @@ export function normalizedNodeEnergyTable(node: FlowNode): ParsedEnergyTableData
   return Object.values(table).some((value) => typeof value === "number" && Number.isFinite(value)) ? table : null
 }
 
-export function relativeEnergyZeroNode(
-  nodes: FlowNode[],
-  options: EnergyDisplayOptions,
-  edges: FlowEdge[] = [],
-): FlowNode | undefined {
-  if (options.baselineNodeId) {
-    const explicit = nodes.find((node) => node.id === options.baselineNodeId)
-    if (explicit) return explicit
-  }
-  const graphBaselineId = deriveEnergyGraphModel(nodes, edges).defaultBaselineNodeId
-  if (graphBaselineId) {
-    const graphBaseline = nodes.find((node) => node.id === graphBaselineId)
-    if (graphBaseline) return graphBaseline
-  }
-  return nodes.find((node) => nodeEnergyForRelative(node, options.energySource) !== null)
-}
-
-export function relativeEnergyKcal(
-  node: FlowNode,
-  baselineNode: FlowNode | undefined,
-  baseline: number | null,
-  options: EnergyDisplayOptions,
-): number | null {
-  if (!baselineNode || typeof baseline !== "number") return null
-  const value = nodeEnergyForRelativeKcal(node, options)
-  return typeof value === "number" ? value - baseline : null
-}
-
 export function nodeEnergyForRelative(node: FlowNode, source: EnergyDisplayOptions["energySource"]): number | null {
   const table = normalizedNodeEnergyTable(node)
   if (source === "solution") {
@@ -586,9 +588,7 @@ export function nodeFooterText(node: FlowNode): string {
 function deriveEnergyGraphModel(
   nodes: FlowNode[],
   edges: FlowEdge[],
-  selectedBaselineNodeId: string | null = null,
 ): EnergyGraphModel {
-  const defaultModel = defaultEnergyGraphModel(nodes)
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
   const nodeOrder = new Map(nodes.map((node, index) => [node.id, index]))
   const participantIds = sideSpeciesParticipantNodeIds(edges)
@@ -616,16 +616,11 @@ function deriveEnergyGraphModel(
   for (const list of successors.values()) list.sort((a, b) => (nodeOrder.get(a) ?? 0) - (nodeOrder.get(b) ?? 0))
 
   const hasPathConnectivity = pathEdges.length > 0
-  const selectedPathComponentIds = selectedBaselineNodeId && pathNodes.some((node) => node.id === selectedBaselineNodeId)
-    ? connectedPathNodeIds(selectedBaselineNodeId, successors, predecessors)
-    : null
-  const modelPathNodes = selectedPathComponentIds
-    ? pathNodes.filter((node) => selectedPathComponentIds.has(node.id))
-    : pathNodes
-  const mainPath = hasPathConnectivity && modelPathNodes.length > 0 ? longestDirectedPath(modelPathNodes, successors, predecessors) : []
+  const mainPath = hasPathConnectivity && pathNodes.length > 0 ? longestDirectedPath(pathNodes, successors, predecessors) : []
   const baselineId = mainPath[0]
-    ?? modelPathNodes.find((node) => nodeEnergyForRelative(node, defaultEnergyDisplayOptions.energySource) !== null)?.id
-    ?? defaultModel.defaultBaselineNodeId
+    ?? pathNodes.find((node) => nodeEnergyForRelative(node, defaultEnergyDisplayOptions.energySource) !== null)?.id
+    ?? nodes.find((node) => nodeEnergyForRelative(node, defaultEnergyDisplayOptions.energySource) !== null)?.id
+    ?? null
   const additionsByEdgeId = new Map<string, string[]>()
   const releasesByEdgeId = new Map<string, string[]>()
   const addedParticipantIds = new Set<string>()
@@ -645,7 +640,7 @@ function deriveEnergyGraphModel(
     if (baselineId && !participantIds.has(baselineId)) roleByNodeId.set(baselineId, "baseline")
     return {
       defaultBaselineNodeId: baselineId,
-      baselineTerms: defaultModel.baselineTerms,
+      baselineTerms: null,
       termsByNodeId,
       roleByNodeId,
       relativeTableVisibilityByNodeId,
@@ -704,7 +699,7 @@ function deriveEnergyGraphModel(
 
   for (const node of pathNodes) {
     const context = contextByNodeId.get(node.id)
-    if (!context) continue
+    if (!context && !successors.get(node.id)?.length && !predecessors.get(node.id)?.length) continue
     if (node.id === baselineId) {
       roleByNodeId.set(node.id, "baseline")
       termsByNodeId.set(node.id, [])
@@ -712,7 +707,7 @@ function deriveEnergyGraphModel(
       continue
     }
     roleByNodeId.set(node.id, "path-point")
-    termsByNodeId.set(node.id, expressionTermsForPathContext(nodeById, node.id, context, baselineSubtractIds))
+    termsByNodeId.set(node.id, expressionTermsForPathContext(nodeById, node.id, context ?? { additions: [], releases: [] }, baselineSubtractIds))
     relativeTableVisibilityByNodeId.set(node.id, true)
   }
 
@@ -842,16 +837,6 @@ function participantEnergyScore(node: FlowNode | undefined): number {
     + (typeof nodeEnergyForRelativeKcal(node, { ...defaultEnergyDisplayOptions, energySource: "gas" }) === "number" ? 1 : 0)
 }
 
-function defaultEnergyGraphModel(nodes: FlowNode[]): EnergyGraphModel {
-  return {
-    defaultBaselineNodeId: nodes.find((node) => nodeEnergyForRelative(node, defaultEnergyDisplayOptions.energySource) !== null)?.id ?? null,
-    baselineTerms: null,
-    termsByNodeId: new Map(nodes.map((node) => [node.id, [{ nodeId: node.id, label: node.label, coefficient: nodeCoefficient(node) }]])),
-    roleByNodeId: new Map(nodes.map((node) => [node.id, "standalone" as const])),
-    relativeTableVisibilityByNodeId: new Map(nodes.map((node) => [node.id, true])),
-  }
-}
-
 function longestDirectedPath(
   nodes: FlowNode[],
   successors: Map<string, string[]>,
@@ -883,24 +868,6 @@ function longestDirectedPath(
     if (betterPath(candidate, best)) best = candidate
   }
   return best
-}
-
-function connectedPathNodeIds(
-  startId: string,
-  successors: Map<string, string[]>,
-  predecessors: Map<string, string[]>,
-): Set<string> {
-  const connected = new Set<string>([startId])
-  const queue = [startId]
-  for (let index = 0; index < queue.length; index += 1) {
-    const nodeId = queue[index]
-    for (const adjacentId of [...(successors.get(nodeId) ?? []), ...(predecessors.get(nodeId) ?? [])]) {
-      if (connected.has(adjacentId)) continue
-      connected.add(adjacentId)
-      queue.push(adjacentId)
-    }
-  }
-  return connected
 }
 
 function uniqueNodeIds(nodeIds: string[], nodeOrder: Map<string, number>): string[] {

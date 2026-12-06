@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, GitCompareArrows } from 'lucide-react'
+import { Check, ChevronDown, GitCompareArrows, PencilLine, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger, PositionedMenu, PositionedMenuItem } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger, MenuShortcut, PositionedMenu, PositionedMenuItem, PositionedMenuSeparator } from '@/components/ui/dropdown-menu'
 import { SectionLabel } from '@/components/ui/section-label'
 import { ToolbarDivider } from '@/components/ui/toolbar'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -212,7 +212,7 @@ export default function PathComparison({
     [annotations, draftTextAnnotation],
   )
 
-  const model = useMemo(() => buildComparisonModel(nodes, edges, energy.baselineNodeId), [nodes, edges, energy.baselineNodeId])
+  const model = useMemo(() => buildComparisonModel(nodes, edges), [nodes, edges])
   const sources = useMemo(() => new Map(files.map(file => [file.id, file])), [files])
   const route = model.routes.find(item => item.key === view.routeKey) ?? model.routes[0]
   const pickedCard = useRef<string | null>(null)
@@ -563,18 +563,32 @@ export default function PathComparison({
     {sidebarPortal}
     <div className="comparison-panel">
       {content}
-      {contextMenu ? (
-        <PositionedMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          onClose={() => setContextMenu(null)}
-          label="Comparison annotation context menu"
-        >
-          <PositionedMenuItem destructive onSelect={() => deleteAnnotation(contextMenu.annotationId)}>
-            Delete
-          </PositionedMenuItem>
-        </PositionedMenu>
-      ) : null}
+      {contextMenu ? (() => {
+        const targetAnnotation = visibleAnnotations.find(item => item.id === contextMenu.annotationId) ?? null
+        return (
+          <PositionedMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            onClose={() => setContextMenu(null)}
+            label="Comparison annotation context menu"
+          >
+            {targetAnnotation?.type === 'text' ? (
+              <>
+                <PositionedMenuItem onSelect={() => { setContextMenu(null); setEditingAnnotationId(targetAnnotation.id) }}>
+                  <PencilLine size={14} aria-hidden="true" />
+                  <span>Edit text</span>
+                </PositionedMenuItem>
+                <PositionedMenuSeparator />
+              </>
+            ) : null}
+            <PositionedMenuItem destructive aria-keyshortcuts="Delete Backspace" onSelect={() => deleteAnnotation(contextMenu.annotationId)}>
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Delete</span>
+              <MenuShortcut className="text-destructive/75">{typeof window !== 'undefined' && (window.rxncanvasDesktop?.platform ? window.rxncanvasDesktop.platform === 'darwin' : /Mac|iPhone|iPad|iPod/.test(window.navigator.platform)) ? '⌫' : 'Del'}</MenuShortcut>
+            </PositionedMenuItem>
+          </PositionedMenu>
+        )
+      })() : null}
     </div>
   </TooltipProvider>
 }

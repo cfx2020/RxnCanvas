@@ -100,6 +100,7 @@ export type CanvasContextSelection = {
 }
 
 export type CanvasContextMenuTarget =
+  | { kind: "canvas" }
   | { kind: "selection"; selection: CanvasContextSelection }
   | { kind: "annotation"; annotationId: string }
   | { kind: "node"; nodeId: string; selection: CanvasContextSelection }
@@ -164,7 +165,7 @@ export const CanvasSurface = memo(function CanvasSurface({
   energyDisplayOptions,
   abbreviateGroups = true,
   energyRows,
-  relativeZeroNodeId,
+  relativeZeroNodeIds,
   onCanvasPointerDown,
   onCanvasKeyDown,
   onPointerMove,
@@ -216,7 +217,7 @@ export const CanvasSurface = memo(function CanvasSurface({
   energyDisplayOptions: EnergyDisplayOptions
   abbreviateGroups?: boolean
   energyRows: EnergyTableRow[]
-  relativeZeroNodeId: string | null
+  relativeZeroNodeIds: ReadonlySet<string>
   onCanvasPointerDown: (event: PointerEvent<HTMLDivElement>) => void
   onCanvasKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
   onPointerMove: (event: PointerEvent<HTMLDivElement>) => void
@@ -332,30 +333,29 @@ export const CanvasSurface = memo(function CanvasSurface({
     barrierIds: selectedBarrierIds,
   })
 
-  const openSelectionContextMenu = (event: Pick<MouseEvent<HTMLElement>, "clientX" | "clientY" | "preventDefault" | "stopPropagation">) => {
-    const selection = currentSelection()
-    if (selection.nodeIds.length + selection.edgeIds.length + selection.barrierIds.length === 0) return
+  const openSurfaceContextMenu = (event: Pick<MouseEvent<HTMLElement>, "clientX" | "clientY" | "preventDefault" | "stopPropagation">) => {
     event.preventDefault()
     event.stopPropagation()
+    const selection = currentSelection()
+    const hasSelection = selection.nodeIds.length + selection.edgeIds.length + selection.barrierIds.length > 0
     stableOnOpenContextMenu({
       x: event.clientX,
       y: event.clientY,
-      target: { kind: "selection", selection },
+      target: hasSelection ? { kind: "selection", selection } : { kind: "canvas" },
     })
   }
 
   const handleSurfaceKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault()
       const selection = currentSelection()
-      if (selection.nodeIds.length + selection.edgeIds.length + selection.barrierIds.length > 0) {
-        event.preventDefault()
-        const rect = event.currentTarget.getBoundingClientRect()
-        stableOnOpenContextMenu({
-          x: rect.left + 42,
-          y: rect.top + 42,
-          target: { kind: "selection", selection },
-        })
-      }
+      const hasSelection = selection.nodeIds.length + selection.edgeIds.length + selection.barrierIds.length > 0
+      const rect = event.currentTarget.getBoundingClientRect()
+      stableOnOpenContextMenu({
+        x: rect.left + 42,
+        y: rect.top + 42,
+        target: hasSelection ? { kind: "selection", selection } : { kind: "canvas" },
+      })
       return
     }
     onCanvasKeyDown(event)
@@ -402,7 +402,7 @@ export const CanvasSurface = memo(function CanvasSurface({
       onPointerLeave={() => stableOnHoverEdge(null)}
       onPointerUp={onPointerEnd}
       onPointerCancel={onPointerEnd}
-      onContextMenu={openSelectionContextMenu}
+      onContextMenu={openSurfaceContextMenu}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
@@ -506,7 +506,7 @@ export const CanvasSurface = memo(function CanvasSurface({
             energySource={energyDisplayOptions.energySource}
             outputUnit={energyDisplayOptions.outputUnit}
             decimalPlaces={energyDisplayOptions.decimalPlaces}
-            energyBaseline={node.id === relativeZeroNodeId}
+            energyBaseline={relativeZeroNodeIds.has(node.id)}
             onPointerDown={stableOnNodePointerDown}
             onResizePointerDown={stableOnNodeResizePointerDown}
             onPointerUp={stableOnNodePointerUp}
@@ -701,6 +701,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       event.preventDefault()
+      event.stopPropagation()
       const rect = event.currentTarget.getBoundingClientRect()
       onOpenContextMenu({
         clientX: rect.left + rect.width / 2,

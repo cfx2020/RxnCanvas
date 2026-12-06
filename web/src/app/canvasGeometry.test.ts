@@ -99,10 +99,9 @@ describe("canvasGeometry", () => {
     const laidOut = autoLayoutFlowNodes([
       flowNode("high", 10),
       flowNode("unknown", null),
-      flowNode("low", 0),
+      { ...flowNode("low", 0), energyReference: true },
     ], {
       ...defaultEnergyDisplayOptions,
-      baselineNodeId: "low",
     })
 
     expect(laidOut.map((node) => node.id)).toEqual(["low", "high", "unknown"])
@@ -119,7 +118,7 @@ describe("canvasGeometry", () => {
 
   it("auto-layout keeps off-path participants above the main reaction path without overlap", () => {
     const laidOut = autoLayoutFlowNodes([
-      flowNode("reactant", 0),
+      { ...flowNode("reactant", 0), energyReference: true },
       flowNode("ts", 12),
       flowNode("product", 3),
       { ...flowNode("added-1", null), pathRole: "participant" },
@@ -127,7 +126,6 @@ describe("canvasGeometry", () => {
       { ...flowNode("released", null), pathRole: "participant" },
     ], {
       ...defaultEnergyDisplayOptions,
-      baselineNodeId: "reactant",
     }, [
       { id: "e-reactant-ts", sourceId: "reactant", targetId: "ts", label: "" },
       { id: "e-ts-product", sourceId: "ts", targetId: "product", label: "" },
@@ -147,12 +145,11 @@ describe("canvasGeometry", () => {
 
   it("auto-layout aligns transition barriers to the same energy ruler scale", () => {
     const laidOut = autoLayoutFlowNodes([
-      flowNode("reactant", 0),
+      { ...flowNode("reactant", 0), energyReference: true },
       flowNode("ts", 12, { x: 0, y: 0 }, "transition"),
       flowNode("product", 3),
     ], {
       ...defaultEnergyDisplayOptions,
-      baselineNodeId: "reactant",
     }, [
       { id: "e-reactant-ts", sourceId: "reactant", targetId: "ts", label: "" },
       { id: "e-ts-product", sourceId: "ts", targetId: "product", label: "" },

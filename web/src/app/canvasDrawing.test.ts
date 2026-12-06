@@ -63,8 +63,8 @@ describe("canvasDrawing", () => {
       id: "barrier-a",
       arrowPath: "M 425 282 L 425 427",
       guidePath: "M 210 427 L 425 427",
-      label: "ΔG‡ 7.00",
-      defaultLabel: "ΔG‡ 7.00",
+      label: "7.00",
+      defaultLabel: "7.00",
       labelPoint: { x: 425, y: 354.5 },
       sourceLabel: "source",
       targetLabel: "target",
@@ -81,7 +81,7 @@ describe("canvasDrawing", () => {
       arrowPath: "M 425 322 L 425 427",
       guidePath: "M 210 427 L 425 427",
       label: "custom",
-      defaultLabel: "ΔG‡ 4.00",
+      defaultLabel: "4.00",
       labelPoint: { x: 425, y: 374.5 },
     })
   })
@@ -100,7 +100,7 @@ describe("canvasDrawing", () => {
     )).toMatchObject({
       arrowPath: "M 425 282 L 425 427",
       guidePath: "M 210 427 L 425 427",
-      label: "ΔG‡ 6.04",
+      label: "6.04",
       sourceLabel: "tsf",
       targetLabel: "ts",
     })
@@ -113,7 +113,7 @@ describe("canvasDrawing", () => {
     )).toMatchObject({
       arrowPath: "M 425 282 L 425 427",
       guidePath: "M 210 427 L 425 427",
-      label: "ΔG‡ 6.04",
+      label: "6.04",
       sourceLabel: "tsf",
       targetLabel: "ts",
     })
@@ -144,28 +144,28 @@ describe("canvasDrawing", () => {
       target,
       defaultEnergyDisplayOptions,
       new Map([["source", 0], ["target", 12.34]]),
-    )).toBe("ΔG‡ 12.34")
+    )).toBe("12.34")
 
     expect(defaultBarrierLabel(
       { ...target, kind: "transition" },
       source,
       defaultEnergyDisplayOptions,
       new Map([["source", 0], ["target", 12.34]]),
-    )).toBe("ΔG‡ 12.34")
+    )).toBe("12.34")
 
     expect(defaultBarrierLabel(
       source,
       target,
       defaultEnergyDisplayOptions,
       new Map([["source", null], ["target", 12.34]]),
-    )).toBe("ΔG‡ pending")
+    )).toBe("pending")
 
     expect(defaultBarrierLabel(
       source,
       target,
       defaultEnergyDisplayOptions,
       new Map([["target", 12.34]]),
-    )).toBe("ΔG‡ pending")
+    )).toBe("pending")
   })
 
   it("formats barrier labels from selected energy display and falls back", () => {
@@ -173,19 +173,19 @@ describe("canvasDrawing", () => {
       flowNode("source", { x: 0, y: 0 }, 0, 0),
       flowNode("target", { x: 0, y: 0 }, 2, 6),
       defaultEnergyDisplayOptions,
-    )).toBe("ΔG‡ 6.00")
+    )).toBe("6.00")
 
     expect(defaultBarrierLabel(
       { ...flowNode("source", { x: 0, y: 0 }, 0, 0), energyGas: null },
       { ...flowNode("target", { x: 0, y: 0 }, 2, 6), energyGas: null },
       defaultEnergyDisplayOptions,
-    )).toBe("ΔG‡ 6.00")
+    )).toBe("6.00")
 
     expect(defaultBarrierLabel(
       { ...flowNode("source", { x: 0, y: 0 }), energyGas: null, energySolution: null },
       { ...flowNode("target", { x: 0, y: 0 }), energyGas: null, energySolution: null },
       defaultEnergyDisplayOptions,
-    )).toBe("ΔG‡ pending")
+    )).toBe("pending")
   })
 
   it("normalizes drawing support values", () => {

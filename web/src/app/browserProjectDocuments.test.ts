@@ -39,7 +39,7 @@ function input(id: string): ProjectPackageSerializationInput {
   const project = buildProjectPackage({ id, label: "Ni", meta: "open" }, [], [{
     id: "canvas", label: "Path", nodes: [], edges: [], barriers: [],
     viewport: { x: 0, y: 0, zoom: 1 }, selectedNodeIds: [], selectedEdgeIds: [], selectedBarrierIds: [],
-  }], { activeCanvasId: "canvas", energySettings: { baselineNodeId: null, energySource: "gas" } })
+  }], { activeCanvasId: "canvas", energySettings: { energySource: "gas" } })
   ids.add(id)
   return { ...project, canvases: project.canvases!, activeCanvasId: project.activeCanvasId! }
 }

@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { AppWindow, Check, FilePlus2, Folder, FolderMinus, FolderOpen, FolderPlus, Hand, Keyboard, ListFilter, MoreHorizontal, MousePointer2, Plus, Save, Search, Settings2, Table2, Trash2, Type, Undo2, UploadCloud } from "lucide-react"
+import { AppWindow, Check, FilePlus2, Folder, FolderOpen, FolderPlus, Hand, Keyboard, ListFilter, MoreHorizontal, MousePointer2, Plus, Save, Search, Settings2, Table2, Trash2, Type, Undo2, UploadCloud } from "lucide-react"
 import { CanvasTabBar } from "@/app/CanvasTabBar"
 import { ChemicalFormula } from "@/app/ChemicalFormula"
 import { clamp, maxCanvasZoom, minCanvasZoom } from "@/app/canvasGeometry"
@@ -15,7 +15,8 @@ import { UnsavedChangesDialog } from "@/app/UnsavedChangesDialog"
 import { defaultEnergyDisplayOptions, energyTableRows, formatRelativeEnergy, type EnergyDisplayOptions } from "@/app/energyDisplay"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { ConfirmDialog } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty"
 import { Checkbox, Input, NativeSelect } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
@@ -351,7 +352,8 @@ export function NavigationExamples() {
             <div className="catalog-rail-list">{projects.map(item => <div key={item.id} className="catalog-rail-group">
               <RailItem label={item.label} icon={<Folder size={15} />} active={item.id === activeId} actionLabel={`Project actions for ${item.label}`} onSelect={() => setActiveId(item.id)}>
                 <DropdownMenuItem onSelect={() => createCanvas(item.id)}><Plus size={14} />New canvas</DropdownMenuItem>
-                <DropdownMenuItem destructive disabled={projects.length === 1} onSelect={() => { const rest = projects.filter(p => p.id !== item.id); setProjects(rest); if (item.id === activeId) setActiveId(rest[0].id) }}><FolderMinus size={14} />Remove from sidebar</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem destructive disabled={projects.length === 1} onSelect={() => { const rest = projects.filter(p => p.id !== item.id); setProjects(rest); if (item.id === activeId) setActiveId(rest[0].id) }}><Trash2 size={14} />Delete project</DropdownMenuItem>
               </RailItem>
               {item.id === activeId && item.canvases.length > 1 && <SidebarMenuSub aria-label={`${item.label} canvases`}>{item.canvases.map(canvas =>
                 <RailItem key={canvas.id} compact label={canvas.label} active={canvas.id === item.activeCanvas} actionLabel={`Canvas actions for ${canvas.label}`} onSelect={() => updateProject({ activeCanvas: canvas.id })}>
@@ -390,19 +392,22 @@ export function NavigationExamples() {
 }
 
 export function OverlayExamples() {
-  const [modal, setModal] = useState<"save" | "commands" | null>(null)
+  const [modal, setModal] = useState<"save" | "delete" | "commands" | null>(null)
   const [details, setDetails] = useState(false)
   const [status, setStatus] = useState("")
-  const [menuAction, setMenuAction] = useState<"save" | "commands" | null>(null)
+  const [menuAction, setMenuAction] = useState<"save" | "delete" | "commands" | null>(null)
   return <>
-    <Specimen title="Dropdown menu and popover" use="ProjectRail.tsx workspace, project and file menus; SettingsPanel.tsx and the file search popover">
+    <Specimen title="Dropdown menu and popover" use="ProjectRail.tsx workspace, project, canvas and file menus; CanvasContextMenu.tsx; SettingsPanel.tsx">
       <div className="catalog-row">
         <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline"><FolderOpen size={16} />Project actions</Button></DropdownMenuTrigger>
           <DropdownMenuContent onCloseAutoFocus={() => { if (menuAction) { setModal(menuAction); setMenuAction(null) } }}><DropdownMenuGroup>
             <DropdownMenuItem onSelect={() => setMenuAction("save")}><Save size={15} />Save changes…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setMenuAction("commands")}><Keyboard size={15} />Command palette</DropdownMenuItem>
             <DropdownMenuItem disabled><Check size={15} />Already saved</DropdownMenuItem>
-            <DropdownMenuItem destructive onSelect={() => setStatus("Remove from sidebar asks for confirmation in the workbench")}><FolderMinus size={15} />Remove from sidebar</DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem destructive onSelect={() => setMenuAction("delete")}><Trash2 size={15} />Delete project</DropdownMenuItem>
           </DropdownMenuGroup></DropdownMenuContent>
         </DropdownMenu>
         <Popover open={details} onOpenChange={setDetails}><PopoverTrigger asChild><Button variant="outline"><ListFilter size={16} />Calculation details</Button></PopoverTrigger>
@@ -415,11 +420,20 @@ export function OverlayExamples() {
         {(["top", "right", "bottom", "left"] as const).map(side => <ToolButton key={side} side={side} label={`Tooltip ${side}`}><Plus size={16} /></ToolButton>)}
       </div>
     </Specimen>
-    <Specimen title="Dialog and command palette" use="UnsavedChangesDialog.tsx, the ProjectRail.tsx remove confirmation and CommandPalette.tsx">
+    <Specimen title="Dialog and command palette" use="UnsavedChangesDialog.tsx, ConfirmDialog in ProjectRail.tsx and CanvasTabBar.tsx, and CommandPalette.tsx">
       <div className="catalog-row"><Button onClick={() => setModal("save")}><Save size={16} />Save changes…</Button>
+        <Button variant="destructive" onClick={() => setModal("delete")}><Trash2 size={16} />Delete project…</Button>
         <Button variant="outline" onClick={() => setModal("commands")}><Keyboard size={16} />Command palette</Button></div>
     </Specimen>
     {modal === "save" && <UnsavedChangesDialog label="Diels–Alder study" onChoose={choice => { setModal(null); setStatus({ save: "Example saved", cancel: "Save cancelled", discard: "Changes discarded" }[choice]) }} />}
+    {modal === "delete" && <ConfirmDialog
+      title="Delete project “Diels–Alder study”?"
+      description="Deletes this project, its canvases, and imported source registrations from the current workspace."
+      note="Original calculation files and saved .rxncanvas documents on disk are not deleted."
+      confirmLabel="Delete project"
+      onCancel={() => { setModal(null); setStatus("Delete cancelled") }}
+      onConfirm={() => { setModal(null); setStatus("Project deleted from workspace") }}
+    />}
     {modal === "commands" && <CommandPalette onClose={() => setModal(null)} commands={[
       { id: "save", group: "Project", label: "Save changes…", run: () => setModal("save") },
       { id: "table", group: "View", label: "Open energy table", shortcut: "T", run: () => { location.hash = "overview" } },

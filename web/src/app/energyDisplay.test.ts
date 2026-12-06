@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { FlowEdge, FlowNode } from "../domain/projectPackages"
+import { reconcileEdgeDerivedPathRoles, setPathEnergyReference } from "../domain/reactionGraphRoles"
 import {
   defaultEnergyDisplayOptions,
-  defaultProjectEnergySettings,
   energyTableNodeSelectionTransition,
   energyTableRows,
   energyToKcal,
@@ -12,7 +12,6 @@ import {
   kcalPerHartree,
   nodeCoefficient,
   nodeFooterText,
-  relativeEnergyZeroNode,
   relativeEnergyZeroSelectionTransition,
 } from "./energyDisplay"
 
@@ -31,6 +30,36 @@ const baseNode: FlowNode = {
 }
 
 describe("energyDisplay", () => {
+  it("keeps independent references with a shared additive and replaces only the selected path reference", () => {
+    const edges = [
+      edge("a", "b"), edge("c", "d"),
+      edge("reagent", "b", "addition", "a-b"),
+      edge("reagent", "d", "addition", "c-d"),
+    ]
+    let nodes = [kcalNode("a", "A", 100), kcalNode("b", "B", 120),
+      kcalNode("c", "C", 1000), kcalNode("d", "D", 1030), kcalNode("reagent", "R", 5)]
+    nodes = setPathEnergyReference(setPathEnergyReference(nodes, edges, "b"), edges, "c")
+    const rows = energyTableRows(nodes, defaultEnergyDisplayOptions, edges)
+    expect(rows.slice(0, 4).map(row => [row.relative, row.baselineNodeId])).toEqual([
+      [-15, "b"], [0, "b"], [0, "c"], [25, "c"],
+    ])
+    expect(rowById(rows, "reagent").relative).toBeNull()
+
+    nodes = setPathEnergyReference(nodes, edges, "a")
+    expect(nodes.filter(node => node.energyReference).map(node => node.id)).toEqual(["a", "c"])
+    expect(energyTableRows(nodes, defaultEnergyDisplayOptions, edges).slice(0, 4).map(row => row.relative)).toEqual([0, 15, 0, 25])
+    expect(setPathEnergyReference(nodes, edges, "reagent")).toBe(nodes)
+
+    const joined = [...edges, edge("b", "c", "branch")]
+    const reconciled = reconcileEdgeDerivedPathRoles(nodes, joined)
+    expect(reconciled.filter(node => node.energyReference).map(node => node.id)).toEqual(["a"])
+    expect(new Set(energyTableRows(reconciled, defaultEnergyDisplayOptions, joined).slice(0, 4).map(row => row.baselineNodeId))).toEqual(new Set(["a"]))
+    const replaced = setPathEnergyReference(reconciled, joined, "d")
+    expect(replaced.filter(node => node.energyReference).map(node => node.id)).toEqual(["d"])
+    const split = energyTableRows(reconcileEdgeDerivedPathRoles(replaced, edges), defaultEnergyDisplayOptions, edges)
+    expect(split.slice(0, 4).map(row => [row.relative, row.baselineNodeId])).toEqual([[0, "a"], [15, "a"], [-25, "d"], [0, "d"]])
+  })
+
   it("derives relative energy rows from the selected source and baseline", () => {
     const rows = energyTableRows([
       baseNode,
@@ -41,11 +70,10 @@ describe("energyDisplay", () => {
       ["node-a", 0],
       ["node-b", 3],
     ])
-    expect(relativeEnergyZeroNode([baseNode], defaultEnergyDisplayOptions)?.id).toBe("node-a")
 
-    expect(relativeEnergyZeroSelectionTransition(defaultProjectEnergySettings, "node-b")).toEqual({
-      energySettings: { ...defaultProjectEnergySettings, baselineNodeId: "node-b" },
-      selection: { nodeIds: ["node-b"], edgeIds: [], barrierIds: [] },
+    expect(relativeEnergyZeroSelectionTransition([baseNode], [], "node-a")).toEqual({
+      nodes: [{ ...baseNode, energyReference: true }],
+      selection: { nodeIds: ["node-a"], edgeIds: [], barrierIds: [] },
       keyboardEdgeSourceId: null,
       inspectorMode: "inspector",
     })
@@ -54,6 +82,25 @@ describe("energyDisplay", () => {
       inspectorMode: "inspector",
       viewMode: "canvas",
     })
+  })
+
+  it.each([false, true])("shifts converging paths equally when changing reference (with additive: %s)", (withAdditive) => {
+    const nodes = [kcalNode("a", "A", 100), kcalNode("b", "B", 120), kcalNode("c", "C", 110)]
+    const edges = [edge("a", "b"), edge("c", "b")]
+    if (withAdditive) {
+      nodes.push(kcalNode("reagent", "R", 5))
+      edges.push(edge("reagent", "b", "addition", "a-b"))
+    }
+    const correction = withAdditive ? 5 : 0
+    const initial = energyTableRows(nodes, defaultEnergyDisplayOptions, edges)
+    expect(initial.slice(0, 3).map(row => row.relative)).toEqual([0, 20 - correction, 10])
+
+    const shifted = energyTableRows(setPathEnergyReference(nodes, edges, "c"), defaultEnergyDisplayOptions, edges)
+    expect(shifted.slice(0, 3).map(row => row.relative)).toEqual([-10, 10 - correction, 0])
+    expect(new Set(shifted.map(row => row.baselineNodeId))).toEqual(new Set(["c"]))
+
+    const productZero = energyTableRows(setPathEnergyReference(nodes, edges, "b"), defaultEnergyDisplayOptions, edges)
+    expect(productZero.slice(0, 3).map(row => row.relative)).toEqual([-20 + correction, 0, -10 + correction])
   })
 
   it("converts hartree and formats visible energy labels", () => {
@@ -96,7 +143,6 @@ describe("energyDisplay", () => {
     ]
 
     const gasRows = energyTableRows(nodes, { ...defaultEnergyDisplayOptions, energySource: "gas" }, explicitEdges)
-    expect(relativeEnergyZeroNode(nodes, defaultEnergyDisplayOptions, explicitEdges)?.id).toBe("base")
     expect(gasRows.find((row) => row.nodeId === "base")?.showInRelativeTable).toBe(true)
     expect(gasRows.find((row) => row.nodeId === "base")?.relative).toBeCloseTo(0)
     expect(gasRows.find((row) => row.nodeId === "one")?.relativeRole).toBe("addition-term")
@@ -114,9 +160,8 @@ describe("energyDisplay", () => {
     expect(gasRows.find((row) => row.nodeId === "ts")?.relative).toBeCloseTo(92.2552, 3)
     expect(gasRows.find((row) => row.nodeId === "tsr")?.relative).toBeCloseTo(75.0526, 3)
 
-    const shiftedRows = energyTableRows(nodes, {
+    const shiftedRows = energyTableRows(nodes.map(node => ({ ...node, energyReference: node.id === "ts" || undefined })), {
       ...defaultEnergyDisplayOptions,
-      baselineNodeId: "ts",
       energySource: "gas",
     }, explicitEdges)
     expect(shiftedRows.find((row) => row.nodeId === "ts")?.relative).toBeCloseTo(0)
@@ -139,7 +184,7 @@ describe("energyDisplay", () => {
       edge("ts", "tsr"),
       edge("one", "tsf"),
     ])
-    expect(unmarkedRows.find((row) => row.nodeId === "one")?.relativeRole).toBe("standalone")
+    expect(unmarkedRows.find((row) => row.nodeId === "one")?.relativeRole).toBe("path-point")
     expect(unmarkedRows.find((row) => row.nodeId === "cl")?.relativeRole).toBe("path-point")
     expect(expressionSignature(rowById(unmarkedRows, "four-b"))).toEqual(["1:4b+", "-1:4b-1"])
     expect(expressionSignature(rowById(unmarkedRows, "tsf"))).toEqual(["1:i1N2fix14-tsf", "-1:4b-1"])
@@ -232,7 +277,7 @@ describe("energyDisplay", () => {
     expect(rowById(rows, "end").relative).toBeCloseTo(55)
   })
 
-  it("keeps branched expressions rooted at the selected zero while disconnected path fragments use standalone values", () => {
+  it("keeps each independent path rooted locally while preserving branch participant terms", () => {
     const nodes: FlowNode[] = [
       kcalNode("base", "shared baseline", 1000),
       kcalNode("upper-ts", "singlet TS", 1030),
@@ -257,13 +302,14 @@ describe("energyDisplay", () => {
       edge("upper-tail", "upper-end"),
       edge("lower-product", "lower-tail"),
     ]
-    const options = { ...defaultEnergyDisplayOptions, baselineNodeId: "base" }
+    nodes[0].energyReference = true
+    const options = defaultEnergyDisplayOptions
 
     const disconnectedRows = energyTableRows(nodes, options, edges)
     expect(rowById(disconnectedRows, "upper-ts").relative).toBeCloseTo(60)
     expect(rowById(disconnectedRows, "lower-ts").relative).toBeCloseTo(55)
-    expect(rowById(disconnectedRows, "upper-product").relative).toBeCloseTo(100)
-    expect(rowById(disconnectedRows, "lower-product").relative).toBeCloseTo(90)
+    expect(rowById(disconnectedRows, "upper-product").relative).toBeCloseTo(0)
+    expect(rowById(disconnectedRows, "lower-product").relative).toBeCloseTo(0)
     expect(rowById(disconnectedRows, "upper-product").showInRelativeTable).toBe(true)
     expect(rowById(disconnectedRows, "lower-product").showInRelativeTable).toBe(true)
 
@@ -274,7 +320,7 @@ describe("energyDisplay", () => {
     expect(rowById(connectedRows, "upper-ts").relative).toBeCloseTo(60)
     expect(rowById(connectedRows, "lower-ts").relative).toBeCloseTo(55)
     expect(rowById(connectedRows, "upper-product").relative).toBeCloseTo(130)
-    expect(rowById(connectedRows, "lower-product").relative).toBeCloseTo(90)
+    expect(rowById(connectedRows, "lower-product").relative).toBeCloseTo(0)
   })
 
   it("keeps standalone nodes relative when a path edge introduces a zero expression", () => {
@@ -291,9 +337,9 @@ describe("energyDisplay", () => {
     expect(rowById(rows, "standalone").relative).toBeCloseTo(125.5019, 3)
     expect((rowById(rows, "standalone").relativeEnergyTable?.gsolHartree ?? 0)).toBeCloseTo(0.2, 8)
 
+    nodes[0].energyReference = true
     const explicitlyRootedRows = energyTableRows(nodes, {
       ...defaultEnergyDisplayOptions,
-      baselineNodeId: "base",
     }, [edge("base", "connected")])
     expect(rowById(explicitlyRootedRows, "standalone").relative).toBeCloseTo(125.5019, 3)
   })

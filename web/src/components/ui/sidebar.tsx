@@ -17,7 +17,7 @@ export function SidebarGroupLabel({ children, actions, className }: { children: 
 // One navigable row: the item owns hover, current and open-menu states so the trailing action shares them.
 export function SidebarMenuItem({ active, open, className, ...props }: ComponentProps<"div"> & { active?: boolean; open?: boolean }) {
   return <div data-slot="sidebar-menu-item" data-active={active || undefined} data-open={open || undefined}
-    className={cn("group/menu-item relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center rounded-(--rxn-radius-sm) text-foreground not-data-active:hover:bg-muted not-data-active:focus-within:bg-muted not-data-active:data-open:bg-muted data-active:bg-accent data-active:text-accent-foreground [&_[data-slot=sidebar-menu-button]_svg]:text-muted-foreground data-active:[&_[data-slot=sidebar-menu-button]_svg]:text-current", className)} {...props} />
+    className={cn("group/menu-item relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center rounded-(--rxn-radius-sm) text-foreground transition-[background-color,color] duration-140 ease-out motion-reduce:transition-none not-data-active:hover:bg-muted not-data-active:focus-within:bg-muted not-data-active:data-open:bg-muted data-active:bg-accent data-active:text-accent-foreground [&_[data-slot=sidebar-menu-button]_svg]:text-muted-foreground data-active:[&_[data-slot=sidebar-menu-button]_svg]:text-current", className)} {...props} />
 }
 
 export function SidebarMenuButton({ className, ...props }: ComponentProps<typeof Button>) {
@@ -26,7 +26,7 @@ export function SidebarMenuButton({ className, ...props }: ComponentProps<typeof
 
 // Revealed on row hover, keyboard focus or while its menu is open; always shown for coarse pointers.
 export function SidebarMenuAction({ className, ...props }: ComponentProps<typeof Button>) {
-  return <Button variant="ghost" data-slot="sidebar-menu-action" className={cn("mr-0.5 size-7 rounded-control p-0 opacity-0 focus-visible:opacity-100 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 group-data-open/menu-item:opacity-100 pointer-coarse:opacity-100", className)} {...props} />
+  return <Button variant="ghost" data-slot="sidebar-menu-action" className={cn("mr-0.5 size-7 rounded-control p-0 opacity-0 transition-[opacity,background-color,color] duration-140 ease-out motion-reduce:transition-none focus-visible:opacity-100 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 group-data-open/menu-item:opacity-100 pointer-coarse:opacity-100", className)} {...props} />
 }
 
 export function SidebarMenuSub({ className, ...props }: ComponentProps<"div">) {
