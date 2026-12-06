@@ -9,9 +9,9 @@ date: 2026-11-25
 
 # 单项目 SQLite 存储设计（提案）
 
-> **2026-11-26 实施更新：用户已授权实施，SQLite 已接入产品。** 当前现状以 [架构文档](../../.codestable/architecture/ARCHITECTURE.md)、[实施验证](sqlite-storage-verification.md) 和代码为准。本文保留基线 `6656ecb` 时的数据模型讨论与实验，不作为现状或新增待办清单；下文“当前代码”均指当时核对的版本。
+> **2026-11-26 实施更新，用户已授权实施，SQLite 已接入产品。** 当前现状以[项目规格](../../codestable/spec/index.md)、[实施验证](sqlite-storage-verification.md)和代码为准。本文保留基线 `6656ecb` 时的数据模型讨论与实验，供历史查证，下文“当前代码”均指当时核对的版本。
 
-> **项目必须通过 OneDrive 同步。** 已实施的保存与会话契约见 [OneDrive 方案](../../.codestable/roadmap/single-project-sqlite/drafts/onedrive-design.md)。本文第 6、9、10 节的原地写用户文档及相应测试是旧候选实验；“暂不支持同步盘”和接受 Windows 长期占用用户文档的建议不适用。跨设备同步完成与 Windows 验收仍未完成，不能用本机保存通过代替。
+> **项目必须通过 OneDrive 同步。** 已实施的保存与会话契约见[引擎与项目持久化](../../codestable/spec/core-platform.md)。本文第 6、9、10 节的原地写用户文档及相应测试是旧候选实验。跨设备同步完成与 Windows 验收仍待独立进行。
 
 ## 1. 结论
 
@@ -859,7 +859,7 @@ Python 引擎保持"无状态解析器"的定位：不打开项目库，不写�
 
 ## 12. 实施
 
-用户批准后，按 AGENTS.md 的规则先在 `.codestable/roadmap/` 立项，再逐条推进。下面是建议的拆法。
+以下为当时提出的阶段拆分，现有实现与验证结果见本文开头的项目规格及实施验证链接。
 
 ### 12.1 阶段
 
@@ -1005,7 +1005,7 @@ Python 引擎保持"无状态解析器"的定位：不打开项目库，不写�
 
 ### 15.1 已有测量（未重跑）
 
-来源：`/Users/linsay/Documents/chemistry/RxnCanvas-sqlite-benchmark-20261124/results-fixed-source.json`，汇总 `/tmp/opencode/rxncanvas-sqlite-report-20261124.json`，说明见 `.codestable/compound/2026-11-24-explore-single-project-sqlite.md`。三次独立进程的中位数，未清系统文件缓存，机器当时负载较高。
+来源为 `/Users/linsay/Documents/chemistry/RxnCanvas-sqlite-benchmark-20261124/results-fixed-source.json`，汇总保存在 `/tmp/opencode/rxncanvas-sqlite-report-20261124.json`。本机旧流程历史材料 `.codestable/compound/2026-11-24-explore-single-project-sqlite.md` 留有调查说明，该材料未纳入版本控制。三次独立进程的中位数，未清系统文件缓存，机器当时负载较高。
 
 | 存储操作 | 154 来源：ZIP → SQLite 原型 | 308 来源：ZIP → SQLite 原型 |
 |---|---|---|

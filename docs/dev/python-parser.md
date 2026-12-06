@@ -1,7 +1,7 @@
 # Python Parser Development
 
 Web and Electron use the same Python engine. Gaussian and ORCA standard fields
-come from cclib; Python also handles XYZ, ASE extxyz, MAPLE, and application
+come from cclib; Python also handles XYZ, ASE extxyz, and application
 metadata. There is no TypeScript source parser or preview-text fallback.
 
 ## Start The Workbench
@@ -50,12 +50,11 @@ continue using their bundled engine and do not require a user-installed Python.
 - Browser imports upload the original File bytes to the same-origin loopback
   endpoint. The endpoint does not accept filesystem paths, cross-origin
   requests, or files larger than 512 MiB.
-- Temporary browser uploads are deleted after parsing. Browser projects retain
-  structured results, including all available vibration displacements, and do
-  not acquire a desktop `sources/` directory.
-- Electron retains project-owned source files and calls the same engine over
-  IPC. Its stored paths, checksums, source refresh, and lazy vibration loading
-  are unchanged.
+- Temporary browser uploads are deleted after parsing. Both browser and desktop
+  projects retain structured results and original source bytes in the SQLite
+  document session. Coordinates and vibration details load on demand.
+- Electron calls the same engine over IPC. External viewers receive a checked,
+  read-only copy of the stored source bytes.
 - A missing full source, unavailable engine, or failed cclib parse is an explicit
   failure. Preview text is never substituted for a complete file.
 

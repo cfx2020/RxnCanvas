@@ -4,11 +4,22 @@ All notable user-visible changes are recorded here.
 
 ## [Unreleased]
 
-- Updated vulnerable npm dependencies, including Electron and Vitest; release CI now audits the full dependency tree and runs Electron regression tests.
+## [0.2.1] - 2026-12-06
 
+- Allow each disconnected reaction path to use its own energy zero while keeping a single zero within each connected path.
+- Add project-list expand/collapse transitions, shared context menus and confirmation before removing projects or canvases.
+- Show numeric barrier labels and use narrower default sidebars to leave more room for the canvas.
+- Remove the unsupported trajectory-output parser and its dedicated UI, fixtures and documentation paths. Generic XYZ/extxyz import remains available.
+- Move current specifications, reusable notes and YAML tools into the CodeStable Lite `codestable/` structure.
+
+## [0.2.0] - 2026-12-06
+
+- Save projects as single-file SQLite documents containing source files, images and structured graph data, with new documents defaulting to `Documents/rxncanvas`.
+- Redesign the workbench, sidebars, canvas tabs, energy table, settings and welcome screen around shared controls.
+- Share the floating toolbar between Canvas and Path Comparison, with workspace maximization and independent annotation editing histories.
+- Updated vulnerable npm dependencies, including Electron and Vitest; release CI now audits the full dependency tree and runs Electron regression tests.
 - Shared full-file Python parsing for browser development and Electron.
 - Repeatable parser, bundle and browser performance budgets.
-- Workbench visual tokens and Inspector alignment updates.
 - Corrected canvas wheel pan direction.
 
 ## [0.1.0-beta.12] - 2026-09-19
@@ -25,7 +36,7 @@ This records the development baseline, not a stable release.
 
 - Local workspace folders with project/source/export manifests and checksums.
 - Multi-canvas reaction graph editing, annotations and project archive import/export.
-- Gaussian, ORCA, XYZ/extxyz and MAPLE-style import paths.
+- Gaussian, ORCA and XYZ/extxyz import paths.
 - 2D editing, 3D structure inspection, primary vibration playback and PNG/CDXML/XLSX exports.
 - Reproducible bundled Python/cclib engine dependency lock.
 

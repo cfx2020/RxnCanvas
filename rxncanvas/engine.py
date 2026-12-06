@@ -51,7 +51,6 @@ ORCA_ROUTE_PATTERN = re.compile(r"^\s*!\s+(.+)$", re.MULTILINE)
 ORCA_CHARGE_PATTERN = re.compile(r"Total Charge\s+Charge\s+(?:\.+\s*)?([-+]?\d+)", re.IGNORECASE)
 ORCA_MULTIPLICITY_PATTERN = re.compile(r"Multiplicity\s+Mult\s+(?:\.+\s*)?(\d+)", re.IGNORECASE)
 ORCA_XYZ_DIRECTIVE_PATTERN = re.compile(r"^\s*\*\s*xyz(?:file)?\s+([-+]?\d+)\s+(\d+)\b", re.IGNORECASE | re.MULTILINE)
-MAPLE_POINT_PATTERN = re.compile(r"IRC point\s+\d+\s+energy\s+(-?\d+(?:\.\d+)?)", re.IGNORECASE)
 COMMENT_ENERGY_PATTERN = re.compile(
     r"\b(?:energy|E)\s*=\s*([-+]?\d+(?:\.\d+)?(?:[EeDd][-+]?\d+)?)(?:\s*(Hartree|Ha|eV))?",
     re.IGNORECASE,
@@ -74,17 +73,6 @@ GAUSSIAN_REDUCED_MASS_PATTERN = re.compile(rf"Red\.\s*masses\s+--\s+((?:{NUMBER_
 GAUSSIAN_FORCE_CONSTANT_PATTERN = re.compile(rf"Frc\s*consts?\s+--\s+((?:{NUMBER_PATTERN}\s*)+)", re.IGNORECASE)
 GAUSSIAN_IR_INTENSITY_PATTERN = re.compile(rf"IR\s+Inten\s+--\s+((?:{NUMBER_PATTERN}\s*)+)", re.IGNORECASE)
 GAUSSIAN_RAMAN_ACTIVITY_PATTERN = re.compile(rf"Raman\s+Activ\s+--\s+((?:{NUMBER_PATTERN}\s*)+)", re.IGNORECASE)
-MAPLE_BANNER_MARKERS = ("M   A   P   L   E", "MAchine-learning Potential for Landscape Exploration")
-MAPLE_OUTPUT_ENERGY_PATTERN = re.compile(r"Energy:\s*(-?\d+(?:\.\d+)?(?:[Ee][-+]?\d+)?)\s*(Hartree)?", re.IGNORECASE)
-MAPLE_TASK_PATTERN = re.compile(r"^\s*Task:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
-MAPLE_MODEL_PATTERN = re.compile(r"^\s*model\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
-MAPLE_COORDINATE_PATTERN = re.compile(
-    r"^\s*\d+\s+([A-Z][a-z]?)\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s*$"
-)
-MAPLE_XYZ_COMMENT_PATTERN = re.compile(
-    r"^\s*(?:(?:Iter|Iteration)\s+\d+\s+)?(?:Image|Frame)\s+\d+\s+Energy\s*=|^\s*Iteration\s+\d+\s+Energy\s*=",
-    re.IGNORECASE,
-)
 PROJECT_PACKAGE_KIND = "rxncanvas-project"
 PROJECT_DIRECTORY_EXTENSION = ".rxncanvas"
 PROJECT_METADATA_DIRECTORY = ".rxncanvas"
@@ -390,7 +378,7 @@ def parse_source_file(name: str, source_path: str | None) -> SourceParseResult:
         return unreadable_source_result(name, "full_file_read_failed", f"Could not read the complete source file. {exc}")
     text_context = _parse_source_text_context(name, full_text, parse_scope="full-file", confidence="high")
     text_result = text_context.result
-    if text_result.sourceKind in {"MAPLE", "XYZ", "extxyz"}:
+    if text_result.sourceKind in {"XYZ", "extxyz"}:
         return text_result
     if text_result.sourceKind not in {"Gaussian", "ORCA"} and not name.lower().endswith((".log", ".out", ".orca")):
         return text_result
@@ -2265,23 +2253,6 @@ def _parse_source_text_context(
         )
         return _SourceTextParseContext(result, gaussian_snapshot, None)
 
-    maple = parse_maple_preview(name, preview)
-    if maple is not None:
-        result = source_result_from_candidates(
-            label=label,
-            source_kind="MAPLE",
-            kind=guessed_kind,
-            solvent="unassigned",
-            parser_id=parser_id_for_scope("maple-output-text", parse_scope),
-            parser_version=PARSER_VERSION,
-            candidates=maple[0],
-            warnings=maple[1],
-            parse_scope=parse_scope,
-            confidence=confidence,
-            computation=computation,
-        )
-        return _SourceTextParseContext(result, gaussian_snapshot, None)
-
     xyz = parse_xyz_preview(name, preview)
     if xyz:
         result = source_result_from_candidates(
@@ -2523,69 +2494,11 @@ def extxyz_energy_from_metadata(metadata: dict[str, str], target: str) -> tuple[
     ]
 
 
-def parse_maple_preview(name: str, preview: str) -> tuple[tuple[ParseCandidate, ...], tuple[ParseWarning, ...]] | None:
-    if looks_like_maple_xyz(preview):
-        parsed = parse_xyz_preview(name, preview, source_method="MAPLE trajectory", default_energy_unit="hartree")
-        return parsed
-
-    if any(marker in preview[:8000] for marker in MAPLE_BANNER_MARKERS):
-        atoms = last_maple_coordinate_block(preview)
-        if not atoms:
-            return None
-        energy = last_maple_output_energy(preview)
-        task = first_group(MAPLE_TASK_PATTERN, preview)
-        model = first_group(MAPLE_MODEL_PATTERN, preview)
-        method = " ".join(part for part in (task, model) if part) or "MAPLE output"
-        label = f"MAPLE {task}".strip() if task else basename_without_extension(name)
-        warnings: tuple[ParseWarning, ...] = ()
-        if energy is None:
-            warnings = (ParseWarning("missing_section", "MAPLE output does not contain an electronic energy.", name),)
-        return (
-            (
-                parse_candidate(
-                    object_index=0,
-                    label=label,
-                    formula=formula_from_atoms(atoms),
-                    method=method,
-                    energy_gas=energy,
-                    energy_solution=None,
-                    energy_unit="hartree" if energy is not None else "kcal/mol",
-                    coordinate_preview=coordinate_preview_from_atoms(atoms),
-                    role_hint=role_hint_from_name(name),
-                    warnings=warnings,
-                ),
-            ),
-            warnings,
-        )
-
-    energy = parse_maple(preview)
-    if energy is None:
-        return None
-    return (
-        (
-            parse_candidate(
-                object_index=0,
-                label=basename_without_extension(name),
-                formula=infer_formula_from_text(preview) or "pending",
-                method="MAPLE IRC",
-                energy_gas=energy,
-                energy_solution=None,
-                energy_unit="hartree",
-                coordinate_preview=None,
-                role_hint=role_hint_from_name(name),
-            ),
-        ),
-        (),
-    )
-
-
 def parse_xyz_preview(
     name: str,
     preview: str,
-    source_method: str = "XYZ geometry",
-    default_energy_unit: str | None = None,
 ) -> tuple[tuple[ParseCandidate, ...], tuple[ParseWarning, ...]] | None:
-    frames = parse_xyz_frames(preview, name, default_energy_unit=default_energy_unit)
+    frames = parse_xyz_frames(preview, name)
     if not frames:
         return None
     candidates: list[ParseCandidate] = []
@@ -2603,7 +2516,7 @@ def parse_xyz_preview(
                 object_index=index,
                 label=xyz_frame_label(name, comment, index, len(frames)),
                 formula=formula_from_atoms(atoms),
-                method=source_method,
+                method="XYZ geometry",
                 energy_gas=energy_gas,
                 energy_solution=None,
                 energy_unit="hartree" if energy_gas is not None else "kcal/mol",
@@ -3030,36 +2943,9 @@ def orca_method_from_text(preview: str | OrcaTextSnapshot) -> str | None:
     return as_orca_text_snapshot(preview).method
 
 
-def parse_maple(preview: str) -> float | None:
-    matches = list(MAPLE_POINT_PATTERN.finditer(preview))
-    if not matches:
-        return None
-    return float(matches[-1].group(1))
-
-
-def parse_xyz(preview: str) -> tuple[str, float | None] | None:
-    lines = [line.strip() for line in preview.splitlines()]
-    if not lines:
-        return None
-    try:
-      atom_count = int(lines[0])
-    except ValueError:
-        return None
-    if atom_count <= 0 or len(lines) < atom_count + 2:
-        return None
-    atoms = []
-    for line in lines[2:2 + atom_count]:
-        symbol = line.split()[0] if line.split() else ""
-        if not re.fullmatch(r"[A-Z][a-z]?", symbol):
-            return None
-        atoms.append(symbol)
-    return formula_from_atoms(atoms), number_from_match(COMMENT_ENERGY_PATTERN.search(lines[1] if len(lines) > 1 else ""))
-
-
 def parse_xyz_frames(
     preview: str,
     target: str = "XYZ frame",
-    default_energy_unit: str | None = None,
 ) -> list[tuple[list[CoordinateAtom], str, float | None, tuple[ParseWarning, ...]]]:
     lines = [line.rstrip() for line in preview.splitlines()]
     frames: list[tuple[list[CoordinateAtom], str, float | None, tuple[ParseWarning, ...]]] = []
@@ -3091,7 +2977,7 @@ def parse_xyz_frames(
                 return []
             atoms.append(CoordinateAtom(parts[0], x, y, z))
         comment = lines[comment_index].strip()
-        energy_gas, energy_warnings = xyz_energy_from_comment(comment, target, default_energy_unit=default_energy_unit)
+        energy_gas, energy_warnings = xyz_energy_from_comment(comment, target)
         frames.append((atoms, comment, energy_gas, energy_warnings))
         index = comment_index + 1 + atom_count
     return frames
@@ -3100,7 +2986,6 @@ def parse_xyz_frames(
 def xyz_energy_from_comment(
     comment: str,
     target: str,
-    default_energy_unit: str | None = None,
 ) -> tuple[float | None, tuple[ParseWarning, ...]]:
     match = COMMENT_ENERGY_PATTERN.search(comment)
     if match is None:
@@ -3108,7 +2993,7 @@ def xyz_energy_from_comment(
     value = parse_number(match.group(1))
     if value is None:
         return None, (ParseWarning("ambiguous_value", "XYZ energy comment is not numeric.", target),)
-    unit = (match.group(2) or default_energy_unit or "").lower()
+    unit = (match.group(2) or "").lower()
     if unit in {"hartree", "ha"}:
         return value, ()
     if unit == "ev":
@@ -3140,34 +3025,6 @@ def looks_like_xyz_input(name: str, preview: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-def looks_like_maple_xyz(preview: str) -> bool:
-    lines = [line.strip() for line in preview.splitlines() if line.strip()]
-    return len(lines) >= 2 and lines[0].isdigit() and MAPLE_XYZ_COMMENT_PATTERN.search(lines[1]) is not None
-
-
-def last_maple_coordinate_block(preview: str) -> list[CoordinateAtom]:
-    blocks: list[list[CoordinateAtom]] = []
-    current: list[CoordinateAtom] = []
-    for line in preview.splitlines():
-        match = MAPLE_COORDINATE_PATTERN.match(line)
-        if match is None:
-            if current:
-                blocks.append(current)
-                current = []
-            continue
-        current.append(CoordinateAtom(match.group(1), float(match.group(2)), float(match.group(3)), float(match.group(4))))
-    if current:
-        blocks.append(current)
-    return blocks[-1] if blocks else []
-
-
-def last_maple_output_energy(preview: str) -> float | None:
-    matches = list(MAPLE_OUTPUT_ENERGY_PATTERN.finditer(preview))
-    if not matches:
-        return None
-    return float(matches[-1].group(1))
 
 
 def gaussian_atoms_from_text(preview: str | GaussianTextSnapshot) -> list[CoordinateAtom]:
@@ -3327,11 +3184,6 @@ def infer_solvent(preview: str) -> str:
     return "unassigned"
 
 
-def infer_formula_from_text(preview: str) -> str | None:
-    match = FORMULA_PATTERN.search(preview)
-    return match.group(1) if match else None
-
-
 def atom_element(atom: str | CoordinateAtom) -> str:
     return atom if isinstance(atom, str) else atom.element
 
@@ -3352,10 +3204,6 @@ def symbol_from_atomic_number(number: int) -> str:
 def safe_identifier(value: str) -> str:
     stem = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
     return stem or "source"
-
-
-def number_from_match(match: re.Match[str] | None) -> float | None:
-    return parse_number(match.group(1)) if match else None
 
 
 def parse_number(value: str) -> float | None:

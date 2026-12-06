@@ -358,7 +358,6 @@ function sourceFileStructureName(file: SourceFile, key: string): string {
 function isRawLogSourceFile(file: SourceFile): boolean {
   return file.kind === "Gaussian"
     || file.kind === "ORCA"
-    || file.kind === "MAPLE"
     || /\.(log|out)$/i.test(baseName(file.name))
 }
 

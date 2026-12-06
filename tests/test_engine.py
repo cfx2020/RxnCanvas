@@ -1432,28 +1432,29 @@ class EngineSmokeTest(unittest.TestCase):
         )
 
     def test_engine_import_preview_returns_multiframe_candidates(self) -> None:
-        maple_xyz = parse_source_preview(
+        xyz = parse_source_preview(
             "path.xyz",
             "\n".join([
                 "2",
-                "Image 1 Energy=-10.0",
+                "energy=-10.0 hartree",
                 "H 0.0 0.0 0.0",
                 "H 0.0 0.0 0.7",
                 "2",
-                "Image 2 Energy=-11.0",
+                "energy=-11.0 hartree",
                 "H 0.0 0.0 0.0",
                 "H 0.0 0.0 0.8",
             ]),
         )
 
-        self.assertTrue(maple_xyz.parsed)
-        self.assertEqual(maple_xyz.sourceKind, "MAPLE")
-        self.assertEqual(maple_xyz.objectCount, 2)
-        self.assertEqual(maple_xyz.energyGas, -11.0)
-        self.assertEqual([candidate.label for candidate in maple_xyz.candidates], ["Image 1", "Image 2"])
-        self.assertEqual(maple_xyz.candidates[0].roleHint, "path-point")
-        self.assertEqual(maple_xyz.candidates[1].roleHint, "final")
-        warning_codes = {warning.code for warning in maple_xyz.warnings}
+        self.assertTrue(xyz.parsed)
+        self.assertEqual(xyz.sourceKind, "XYZ")
+        self.assertEqual(xyz.parserId, "xyz-text-preview")
+        self.assertEqual(xyz.objectCount, 2)
+        self.assertEqual(xyz.energyGas, -11.0)
+        self.assertEqual([candidate.label for candidate in xyz.candidates], ["path frame 1", "path frame 2"])
+        self.assertEqual(xyz.candidates[0].roleHint, "path-point")
+        self.assertEqual(xyz.candidates[1].roleHint, "final")
+        warning_codes = {warning.code for warning in xyz.warnings}
         self.assertIn("candidate_selection_available", warning_codes)
         self.assertNotIn("unit_assumed", warning_codes)
 
@@ -1506,11 +1507,11 @@ class EngineSmokeTest(unittest.TestCase):
             "name": "path.xyz",
             "preview": "\n".join([
                 "2",
-                "Image 1 Energy=-10.0",
+                "energy=-10.0 hartree",
                 "H 0.0 0.0 0.0",
                 "H 0.0 0.0 0.7",
                 "2",
-                "Image 2 Energy=-11.0",
+                "energy=-11.0 hartree",
                 "H 0.0 0.0 0.0",
                 "H 0.0 0.0 0.8",
             ]),
@@ -1539,11 +1540,11 @@ class EngineSmokeTest(unittest.TestCase):
         self.assertTrue(selected["ok"])
         self.assertEqual(len(selected["data"]["registeredObjects"]), 1)
         selected_object = selected["data"]["registeredObjects"][0]
-        self.assertEqual(selected_object["id"], "object-file-path-candidate-2-image-2")
-        self.assertEqual(selected_object["label"], "Image 2")
+        self.assertEqual(selected_object["id"], "object-file-path-candidate-2-path-frame-2")
+        self.assertEqual(selected_object["label"], "path frame 2")
         self.assertEqual(selected_object["kind"], "product")
         self.assertEqual(selected_object["sourceObjectIndex"], 1)
-        self.assertEqual(selected_object["parserId"], "maple-output-text-full-file")
+        self.assertEqual(selected_object["parserId"], "xyz-text-full-file")
         self.assertEqual(selected["data"]["files"][0]["registeredObjectIds"], [selected_object["id"]])
 
         negative_index = handle_request({

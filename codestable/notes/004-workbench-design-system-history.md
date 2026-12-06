@@ -1,14 +1,15 @@
 ---
-doc_type: roadmap
+doc_type: note
 slug: workbench-design-system
-status: completed
+status: historical
 created: 2026-12-01
 last_reviewed: 2026-12-01
 tags: [workbench, design-system, react]
-related_architecture: [web-workbench]
 ---
 
-# 工作台设计系统
+# 工作台设计系统实施记录
+
+本文记录 2026-12-01 已完成的实施与当次验收。当前工作台能力见[工作台规格](../spec/web-workbench.md)。
 
 欢迎页与侧栏各自实现新建项目，动作名称、顺序和键盘焦点不一致。2026-11-30 的视觉审查也记录了次要文字对比度、局部字重、保存提示配色及工作台背景装饰的问题。
 
@@ -23,6 +24,6 @@ related_architecture: [web-workbench]
 
 - [x] `foundation` 已将工作台主题接入 Tailwind。欢迎页和侧栏共用新建表单，保存提示使用共享对话框。
 - [x] `workbench` 已迁移侧栏、工具栏、设置、表格、Inspector、命令与弹窗，并清理被替代的局部样式。
-- [x] `verification` 已提供[复用规范](../../../docs/dev/design-system.md)及 `/design-system.html` 交互样例。用真实项目副本在浅深主题、1440px、1181px、1180px 和 390px 窗口验证工作台，并导出 PNG、XLSX 和 CDXML。
+- [x] `verification` 已提供[复用规范](../../docs/dev/design-system.md)及 `/design-system.html` 交互样例。用真实项目副本在浅深主题、1440px、1181px、1180px 和 390px 窗口验证工作台，并导出 PNG、XLSX 和 CDXML。
 
 2026-12-01，Web 与 Electron 回归、生产构建及体积预算均通过。macOS arm64 包在隔离配置目录首次启动并恢复两份项目，两次均加载内置 Python 引擎。

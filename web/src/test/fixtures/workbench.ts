@@ -26,13 +26,13 @@ export const initialFiles: SourceFile[] = [
     parse: demoSourceParse("orca", "ORCA", "ORCA single point", -231.884002, null),
   },
   {
-    id: "maple-path",
-    name: "maple-path.out",
-    kind: "MAPLE",
+    id: "xyz-path",
+    name: "path.xyz",
+    kind: "XYZ",
     size: 241_900,
     status: "parsed",
-    preview: "IRC point 01 energy -231.900117\nIRC point 02 energy -231.895011\nIRC point 03 energy -231.913448",
-    parse: demoSourceParse("maple-path", "MAPLE", "MAPLE path", -231.913448, null),
+    preview: "2\nEnergy=-231.913448 Hartree\nH 0 0 0\nH 0 0 1",
+    parse: demoSourceParse("xyz-path", "XYZ", "XYZ geometry", -231.913448, null),
   },
 ]
 
@@ -127,7 +127,7 @@ export const initialNodes: FlowNode[] = [
     energySolution: -12.41,
     energyUnit: "kcal/mol",
     sourceStatus: "demo",
-    sourceFileId: "maple-path",
+    sourceFileId: "xyz-path",
     position: { x: 520, y: -60 },
   },
   {
@@ -141,7 +141,7 @@ export const initialNodes: FlowNode[] = [
     energySolution: -9.23,
     energyUnit: "kcal/mol",
     sourceStatus: "demo",
-    sourceFileId: "maple-path",
+    sourceFileId: "xyz-path",
     position: { x: 520, y: 300 },
   },
 ]

@@ -1,30 +1,16 @@
 #!/usr/bin/env python3
 """
-validate-yaml.py — Validate YAML frontmatter syntax in markdown files.
+Validate Markdown frontmatter or YAML syntax, with optional required fields.
 
-Scans markdown files for YAML frontmatter (--- ... ---) and checks:
-  1. Frontmatter block is properly delimited (opening and closing ---)
-  2. YAML syntax is valid (parseable without errors)
-  3. (Optional) Required fields are present (--require flag)
+Examples from the project root:
+  python codestable/tools/validate-yaml.py --dir codestable/spec
+  python codestable/tools/validate-yaml.py --file codestable/spec/index.md
+  python codestable/tools/validate-yaml.py --dir codestable/spec --require status
+  python codestable/tools/validate-yaml.py --dir codestable --json
+  python codestable/tools/validate-yaml.py --file docs/api/manifest.yaml --yaml-only
 
-Designed for AI agent use: structured output, exit code reflects pass/fail,
-no required external dependencies (falls back to builtin parser if PyYAML unavailable).
-
-Usage examples:
-  # Validate all .md files under .codestable/features
-  python .codestable/tools/validate-yaml.py --dir .codestable/features
-
-  # Validate a single file
-  python .codestable/tools/validate-yaml.py --file .codestable/features/2026-04-11-auth/auth-design.md
-
-  # Check that required fields exist in frontmatter
-  python .codestable/tools/validate-yaml.py --dir .codestable/features --require doc_type --require status
-
-  # JSON output for programmatic consumption
-  python .codestable/tools/validate-yaml.py --dir docs/api --json
-
-  # Validate the libdoc manifest
-  python .codestable/tools/validate-yaml.py --file docs/api/manifest.yaml --yaml-only
+The tool checks syntax and requested fields without imposing a document
+lifecycle or CodeStable entity schema. PyYAML is optional.
 """
 
 import argparse

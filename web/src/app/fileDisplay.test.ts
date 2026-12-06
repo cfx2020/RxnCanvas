@@ -322,7 +322,7 @@ describe("fileDisplay", () => {
 
   it("normalizes source grouping keys from stored checksums, paths, and solution suffixes", () => {
     expect(sourceFileDisplayGroupKey(sourceFile("a", "/tmp/abc123def456-endo_solution.OUT", "ORCA"))).toBe("endo")
-    expect(sourceFileDisplayGroupKey(sourceFile("b", "scan-smd.xyz", "MAPLE"))).toBe("scan")
+    expect(sourceFileDisplayGroupKey(sourceFile("b", "scan-smd.xyz", "XYZ"))).toBe("b")
     expect(sourceFileDisplayGroupKey(sourceFile("c", "coordinates.xyz", "XYZ"))).toBe("c")
   })
 

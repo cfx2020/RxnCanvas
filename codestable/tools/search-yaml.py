@@ -1,33 +1,16 @@
 #!/usr/bin/env python3
 """
-search-yaml.py — Generic YAML-frontmatter search tool for markdown document directories.
+Search Markdown frontmatter and text in project specifications and notes.
 
-Works on any directory of .md files that use YAML frontmatter (--- ... ---).
-Designed for AI agent use: fast, structured output, no required external dependencies.
+Examples from the project root:
+  python codestable/tools/search-yaml.py --dir codestable/spec --filter status=current
+  python codestable/tools/search-yaml.py --dir codestable/notes --filter doc_type=note
+  python codestable/tools/search-yaml.py --dir codestable/notes --query "focus" --json
+  python codestable/tools/search-yaml.py --dir codestable/spec --sort-by last_reviewed --order desc
 
-Filter syntax (--filter flag, repeatable, AND logic):
-  key=value     Exact match on a scalar field (case-insensitive)
-  key~=value    Substring match on a string field, or element-in for list fields
-
-Usage examples:
-  # Search .codestable/compound (learning / trick / decision / explore docs share this dir)
-  python .codestable/tools/search-yaml.py --dir .codestable/compound --filter doc_type=learning --filter track=pitfall
-  python .codestable/tools/search-yaml.py --dir .codestable/compound --filter doc_type=trick --filter tags~=prisma
-  python .codestable/tools/search-yaml.py --dir .codestable/compound --filter doc_type=decision --filter status=active --full
-
-  # Full-text search in body + frontmatter values
-  python .codestable/tools/search-yaml.py --dir .codestable/compound --query "shadow database"
-
-  # JSON output for AI agent consumption
-  python .codestable/tools/search-yaml.py --dir .codestable/compound --filter doc_type=learning --filter track=knowledge --json
-
-  # Sort by a frontmatter date field (works on any ISO-8601 date string, YAML date, or sortable value)
-  python .codestable/tools/search-yaml.py --dir .codestable/library-docs --sort-by last_reviewed --order asc   # oldest first (stalest)
-  python .codestable/tools/search-yaml.py --dir .codestable/compound --sort-by date --order desc              # newest first
-
-  # Works on any yaml-frontmatter markdown directory
-  python .codestable/tools/search-yaml.py --dir docs/decisions --filter status=accepted
-  python .codestable/tools/search-yaml.py --dir content/posts --filter tags~=python --query "asyncio"
+Repeat --filter to combine conditions. key=value matches a field exactly,
+key~=value matches a substring or an item in a list. Missing sort fields
+are placed last. PyYAML is optional.
 """
 
 import argparse
@@ -232,7 +215,7 @@ def print_json(results: list[dict], full: bool) -> None:
         if not full and len(body) > 400:
             body = body[:400] + "…"
         output.append({"file": doc["file"], "meta": doc["meta"], "body": body})
-    print(json.dumps(output, ensure_ascii=False, indent=2))
+    print(json.dumps(output, ensure_ascii=False, indent=2, default=str))
 
 
 # ---------------------------------------------------------------------------

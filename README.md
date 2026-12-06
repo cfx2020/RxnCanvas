@@ -55,7 +55,7 @@ macOS Beta 尚未经过 Apple 公证，首次启动可能被系统拦截。请�
 
 ### 1. 创建项目
 
-在左侧 **Projects** 的 `+` 菜单中选择 **New blank project**，创建用于保存本次研究的项目文件夹。已有项目可通过 **Use existing folder** 打开。
+在欢迎页选择 **New project**，或在左侧 **Projects** 的 `+` 菜单中新建项目。新项目先作为未保存文档打开，已有 `.rxncanvas` 文件可通过 **Open project** 继续编辑。
 
 ### 2. 导入并检查结果
 
@@ -92,7 +92,6 @@ macOS Beta 尚未经过 Apple 公证，首次启动可能被系统拦截。请�
 | Gaussian `.log` / `.out` | 实验性支持结构、能量、热化学校正及部分频率/振动信息 |
 | ORCA `.out` | 实验性支持结构、能量及部分溶剂和计算信息 |
 | XYZ / ASE extxyz | 支持基础单帧、多帧坐标及可识别的能量信息 |
-| MAPLE 风格文本输出 | 实验性支持可识别的多帧结构、路径点与能量 |
 
 不同程序版本和任务组合的解析覆盖程度不同；“实验性”不代表所有输出都能正确识别。用于研究结论或报告前，请核对原始输出中的最终结构、方法、单位与热化学校正。CSV 和普通文本可预览，但不保证能生成化学节点。
 
@@ -100,12 +99,12 @@ macOS Beta 尚未经过 Apple 公证，首次启动可能被系统拦截。请�
 
 ## 保存、备份与分享
 
-桌面端会将编辑内容**自动保存到你选择的项目文件夹**，导入的原始计算文件副本保存在其中的 `sources/`，导出结果保存在 `exports/`。
+项目保存为单个 **`.rxncanvas` SQLite 文档**，内含全部画布、解析结果、原始计算文件和图片。桌面端默认保存位置为系统文稿目录下的 `rxncanvas/`，也可选择其他位置。
 
-- **继续编辑**：从最近项目或 **Use existing folder** 重新打开项目。
-- **备份或换机**：备份整个项目文件夹，或导出 `.rxncanvas.zip` 项目包。
-- **分享项目**：发送 `.rxncanvas.zip`；打开项目包时，应用会在压缩包旁创建新的工作区并恢复内容。
-- **整理侧栏**：**Remove from sidebar** 只移除列表中的引用，不删除磁盘上的项目文件夹。
+- **保存编辑**：使用 `Cmd/Ctrl+S`；首次保存选择文件位置，Settings 中可开启后续自动保存。
+- **继续编辑**：从最近项目或 **Open project** 重新打开文档。
+- **备份、换机或分享**：复制已保存的 `.rxncanvas` 文件。旧 ZIP 项目可使用[独立转换工具](docs/dev/sqlite-storage-verification.md)生成新文档。
+- **整理侧栏**：**Delete project** 经确认后从当前工作台移除项目，磁盘上已保存的文档仍保留。
 
 项目包可包含原始计算文件，分享前请确认其中的数据适合提供给接收者。
 
@@ -117,4 +116,4 @@ RxnCanvas 当前保留所有权利，未授予开源许可；所包含的第三�
 
 ## 开发资料
 
-如需从源码运行、调试或打包，请参阅[开发与验证指南](docs/dev/desktop-rebuild-verification.md)、[Python 解析环境](docs/dev/python-parser.md)和[架构说明](.codestable/architecture/ARCHITECTURE.md)。
+如需从源码运行、调试或打包，请参阅[开发与验证指南](docs/dev/desktop-rebuild-verification.md)、[Python 解析环境](docs/dev/python-parser.md)和[当前项目规格](codestable/spec/index.md)。

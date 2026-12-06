@@ -1743,7 +1743,7 @@ function solvationPairStatusForNode(
   const presence = solvationPairPresenceByGroup.get(sourceFileDisplayGroupKey(file)) ?? { hasGas: false, hasSolution: false }
   if (sourceFileLooksLikeParsedSolutionLog(file)) return presence.hasGas ? "paired" : "missing-gas"
   if (sourceFileLooksLikeSolutionLog(file)) return "unknown"
-  if (file.kind !== "Gaussian" && file.kind !== "ORCA" && file.kind !== "MAPLE") return "unknown"
+  if (file.kind !== "Gaussian" && file.kind !== "ORCA") return "unknown"
   return presence.hasSolution ? "paired" : "missing-solution"
 }
 

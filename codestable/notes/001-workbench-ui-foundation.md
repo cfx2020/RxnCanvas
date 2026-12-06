@@ -1,5 +1,5 @@
 ---
-doc_type: decision
+doc_type: note
 category: tech-stack
 date: 2026-12-01
 slug: workbench-ui-foundation

@@ -85,7 +85,7 @@ export function ProjectWelcome({ onCreate, onOpen }: {
           </div>
         )}
 
-        <p className="project-welcome-formats">Gaussian · ORCA · MAPLE · .rxncanvas</p>
+        <p className="project-welcome-formats">Gaussian · ORCA · XYZ · .rxncanvas</p>
       </div>
     </section>
   )

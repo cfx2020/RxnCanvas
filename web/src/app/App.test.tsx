@@ -2744,10 +2744,10 @@ describe("App", () => {
     const initialNodeCount = document.querySelectorAll(".reaction-node").length
     const gaussianButton = screen.getByRole("button", { name: fileButtonName("gaussian.log", "Gaussian") })
     const orcaButton = screen.getByRole("button", { name: fileButtonName("orca.out", "ORCA") })
-    const mapleButton = screen.getByRole("button", { name: fileButtonName("maple-path.out", "MAPLE") })
+    const xyzButton = screen.getByRole("button", { name: fileButtonName("path.xyz", "XYZ") })
     const gaussianRow = gaussianButton.closest(".project-file-card") as HTMLElement
     const orcaRow = orcaButton.closest(".project-file-card") as HTMLElement
-    const mapleRow = mapleButton.closest(".project-file-card") as HTMLElement
+    const xyzRow = xyzButton.closest(".project-file-card") as HTMLElement
 
     fireEvent.click(gaussianButton)
     fireEvent.click(orcaButton, { metaKey: true })
@@ -2766,10 +2766,10 @@ describe("App", () => {
     })
 
     fireEvent.click(gaussianButton)
-    fireEvent.click(mapleButton, { shiftKey: true })
+    fireEvent.click(xyzButton, { shiftKey: true })
     expect(gaussianRow).toHaveAttribute("data-active", "true")
     expect(orcaRow).toHaveAttribute("data-active", "true")
-    expect(mapleRow).toHaveAttribute("data-active", "true")
+    expect(xyzRow).toHaveAttribute("data-active", "true")
     expect(screen.queryByRole("button", { name: "More actions for orca.out" })).not.toBeInTheDocument()
 
     fireEvent.contextMenu(screen.getByRole("button", { name: "Node Maleic Anhydride" }), { clientX: 420, clientY: 520 })
@@ -2903,17 +2903,43 @@ describe("App", () => {
   })
 
   it("contains and queues multi-candidate review before registering nodes", async () => {
-    const parse = parsedOrcaSource("path")
+    const parse = parsedOrcaSource("h2-path")
+    const coordinatePreview: SourceParseResult["coordinatePreview"] = {
+      atomCount: 2,
+      has3d: true,
+      elements: ["H"],
+      atoms: [
+        { element: "H", x: 0, y: 0, z: 0 },
+        { element: "H", x: 0, y: 0, z: 1 },
+      ],
+      previewKind: "text",
+    }
     vi.mocked(parseBrowserSourceFile).mockResolvedValueOnce({
       ...parse,
-      sourceKind: "MAPLE",
-      parserId: "maple-output-text-full-file",
+      sourceKind: "XYZ",
+      parserId: "xyz-text-full-file",
+      formula: "H2",
+      method: "XYZ geometry",
+      solvent: "unassigned",
+      energyGas: -3,
+      energySolution: null,
+      energyTable: null,
+      terminationStatus: "unknown",
+      terminationLabel: "unknown",
+      coordinatePreview,
       objectCount: 2,
       candidates: ["Frame 1", "Frame 2"].map((label, index) => ({
         ...parse.candidates[0],
         candidateId: `candidate-${index + 1}`,
         objectIndex: index,
         label,
+        formula: "H2",
+        method: "XYZ geometry",
+        energyGas: index === 0 ? -2 : -3,
+        energySolution: null,
+        energyTable: null,
+        coordinatePreview,
+        roleHint: index === 0 ? "path-point" : "final",
       })),
     })
     await renderWorkbench()
@@ -2921,21 +2947,21 @@ describe("App", () => {
     const input = screen.getByLabelText("Import calculation files")
     const xyz = [
       "2",
-      "Frame 1 Energy=-2.00",
+      "Frame 1 Energy=-2.00 Hartree",
       "H 0 0 0",
       "H 0 0 1",
       "2",
-      "Frame 2 Energy=-3.00",
+      "Frame 2 Energy=-3.00 Hartree",
       "H 0 0 0",
       "H 0 0 1",
     ].join("\n")
-    const file = new File([xyz], "path.xyz", { type: "chemical/x-xyz" })
+    const file = new File([xyz], "h2-path.xyz", { type: "chemical/x-xyz" })
     await act(async () => {
       fireEvent.change(input, { target: { files: [file] } })
       await Promise.resolve()
     })
 
-    const sourceButton = await screen.findByRole("button", { name: fileButtonName("path.xyz", "MAPLE") })
+    const sourceButton = await screen.findByRole("button", { name: fileButtonName("h2-path.xyz", "XYZ") })
     expect(sourceButton).toBeInTheDocument()
     expect(screen.queryByRole("dialog", { name: "Import candidates" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Node Frame 1" })).not.toBeInTheDocument()

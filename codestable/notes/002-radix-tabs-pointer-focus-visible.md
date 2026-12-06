@@ -1,5 +1,5 @@
 ---
-doc_type: learning
+doc_type: note
 track: pitfall
 date: 2026-12-01
 slug: radix-tabs-pointer-focus-visible

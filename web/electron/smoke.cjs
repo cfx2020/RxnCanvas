@@ -139,7 +139,7 @@ async function verifyLocalEngineParserCoverage() {
     ["orca-water.out", "ORCA", -76.34567890, 3],
     ["h2.xyz", "XYZ", -0.05512398326348249, 2],
     ["ase-h2.xyz", "extxyz", -0.05512398326348249, 2],
-    ["path.xyz", "MAPLE", -11, 2],
+    ["path.xyz", "XYZ", -11, 2],
   ]
   for (const [name, sourceKind, energy, atomCount] of fixtures) {
     const result = await runEngineRequest({
@@ -159,7 +159,7 @@ async function verifyLocalEngineParserCoverage() {
       assert.equal(parse.candidates[0].spinMultiplicity, 1)
       assert.equal(parse.coordinatePreview.atoms[0].element, "O")
     }
-    if (sourceKind === "MAPLE") assert.deepEqual(parse.candidates.map((candidate) => candidate.label), ["Image 1", "Image 2"])
+    if (name === "path.xyz") assert.deepEqual(parse.candidates.map((candidate) => candidate.label), ["path frame 1", "path frame 2"])
     if (sourceKind === "extxyz") assert.ok(parse.warnings.some((warning) => warning.code === "unit_assumed"))
   }
   const invalidSource = await runEngineRequest({

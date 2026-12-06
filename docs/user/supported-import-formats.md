@@ -4,8 +4,8 @@ slug: supported-import-formats
 component: source-import
 status: current
 summary: 共享 Python 解析器的格式支持、可信边界和文件大小限制
-tags: [import, gaussian, orca, xyz, extxyz, maple, parser]
-last_reviewed: 2026-10-02
+tags: [import, gaussian, orca, xyz, extxyz, parser]
+last_reviewed: 2026-12-06
 ---
 
 # Supported Import Formats
@@ -22,7 +22,6 @@ last_reviewed: 2026-10-02
 | ORCA `.out` | 实验性 | Cartesian 结构、single-point/total energy、部分溶剂与元数据 | 振动和复杂多任务输出覆盖有限 |
 | XYZ | 支持基础格式 | 单帧/多帧坐标、comment 中的显式或约定能量 | 无单位 comment energy 会按 Hartree 处理并显示 warning |
 | ASE extxyz | 支持基础格式 | 多帧坐标、energy、charge/spin 等常见 metadata | 非标准自定义字段可能被忽略 |
-| MAPLE-style output | 实验性 | 多帧 XYZ/路径点和可识别能量 | `.sum`、AutoNEB tree、MD thermo、IRC path 不作为稳定承诺 |
 | CSV / arbitrary text | 非结构化预览 | 文件可暂存并显示 preview | 不保证能够登记化学节点 |
 
 “实验性”表示解析器有自动测试和合成样例，但尚未对所有真实程序版本、任务组合和异常终止形状建立保证。
@@ -41,7 +40,7 @@ last_reviewed: 2026-10-02
 - 浏览器上传完整文件，服务端以流写入临时文件，解析完成后删除；缺失原文件或解析失败不会回退到头尾样本。
 - 浏览器 `.rxncanvas` 文件上限为 512 MiB。
 - 单张画布图片上限为 10MB。
-- 桌面 `.rxncanvas` 文件上限为 2 GiB；解压后总量上限为 4 GiB，单条目上限为 1 GiB。浏览器解压后总量同样上限为 512 MiB。
+- 桌面 `.rxncanvas` SQLite 文档上限为 2 GiB。
 
 ## 常见问题
 

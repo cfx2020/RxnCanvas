@@ -160,5 +160,5 @@ RAF 和 DOM 更新时间不能替代实际呈现延迟；自动 wheel 输入也�
 
 ## 文档校验
 
-Markdown frontmatter：`python3 .codestable/tools/validate-yaml.py --file <document.md>`。
+Markdown frontmatter：`python3 codestable/tools/validate-yaml.py --file <document.md>`。
 纯 YAML 文件：同一命令加 `--yaml-only`；不要把这个参数用于 Markdown。
