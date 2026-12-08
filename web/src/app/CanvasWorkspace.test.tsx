@@ -376,11 +376,14 @@ describe("CanvasWorkspace", () => {
       energyTable: { egasHartree: -100, gsolHartree: -99.5 },
       position: { x: 120, y: 160 },
     }
+    const xyzNode = { ...node, id: "xyz-node", label: "XYZ node", sourceFileId: "xyz-file" }
+    const unsourcedNode = { ...node, id: "unsourced-node", label: "Unsourced node", sourceFileId: undefined }
+    const nodes = [node, xyzNode, unsourcedNode]
 
     render(
       <CanvasSurface
         canvasRef={{ current: null }}
-        nodes={[node]}
+        nodes={nodes}
         files={[{
           id: "i1p6-gas",
           name: "i1p6.log",
@@ -388,10 +391,17 @@ describe("CanvasWorkspace", () => {
           size: 100,
           status: "parsed",
           preview: "",
+        }, {
+          id: "xyz-file",
+          name: "scan.xyz",
+          kind: "XYZ",
+          size: 100,
+          status: "parsed",
+          preview: "",
         }]}
         edges={[]}
         barriers={[]}
-        nodeMap={new Map([[node.id, node]])}
+        nodeMap={new Map(nodes.map((item) => [item.id, item]))}
         selectedNodeIds={[]}
         selectedEdgeIds={[]}
         selectedBarrierIds={[]}
@@ -432,6 +442,8 @@ describe("CanvasWorkspace", () => {
     )
 
     expect(screen.getByRole("button", { name: "Node i1p6" }).querySelector(".status-light-missing")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Node XYZ node" }).querySelector(".status-light-missing")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Node Unsourced node" }).querySelector(".status-light-missing")).not.toBeInTheDocument()
   })
 
   it("keeps the missing-gas light when a sol node has no parsed gas file", () => {

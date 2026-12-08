@@ -5,6 +5,7 @@ import type { ParseCandidate, SourceParseResult } from "../domain/sourceParseTyp
 import {
   CandidateReviewSheet,
   InspectorPanel,
+  NodeInspector,
   StructurePreviewDialog,
   sourceFileForNode,
   sourceFilesForNode,
@@ -122,6 +123,38 @@ describe("InspectorPanels", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it("distinguishes gas and solution free energies without treating a generic energy as Gsol", () => {
+    const node: FlowNode = {
+      ...baseNode,
+      label: "INT2-S",
+      energyGas: -8118.956459,
+      energySolution: -8120.818282,
+      energyTable: {
+        egasHartree: -8118.956459,
+        ggasHartree: -8116.568542,
+        ggas1mHartree: -8116.565523,
+        esolHartree: -8123.209218,
+        gsolHartree: -8120.818282,
+      },
+    }
+    const props = {
+      row: null,
+      file: sourceFile(),
+      energyDisplayOptions: { ...defaultEnergyDisplayOptions },
+      onReviewCandidates: vi.fn(),
+      onOpenSourceFile: vi.fn(),
+    }
+    const view = render(<NodeInspector {...props} node={node} />)
+    const gasValue = screen.getByTitle("Ggas · Gas-phase Gibbs free energy")
+    const solutionValue = screen.getByTitle("Gsol · Solution-phase Gibbs free energy")
+    expect(gasValue.closest("div")).toHaveTextContent("Free energy (gas)-8116.568542 Eh")
+    expect(solutionValue.closest("div")).toHaveTextContent("Free energy (sol)-8120.818282 Eh")
+
+    view.rerender(<NodeInspector {...props} node={{ ...node, energyTable: { ggasHartree: -8116.568542 } }} />)
+    expect(gasValue).toHaveTextContent("-8116.568542 Eh")
+    expect(solutionValue).toHaveTextContent("pending")
   })
 
   it("preloads 3Dmol immediately from structure tab hover and keyboard focus", () => {

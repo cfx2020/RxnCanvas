@@ -331,8 +331,9 @@ export function NodeInspector({
           ["Method", overview?.method ?? node.method], ["Basis", overview?.basisSet ?? "unavailable"],
           ["Basis functions", overview?.basisFunctions ?? "unavailable"], ["Charge", overview?.charge ?? chargeLabel(node)],
           ["Multiplicity", overview?.multiplicity ?? multiplicityLabel(node)], ["Solvent", node.solvent],
-          ["Energy", overview?.energy ?? formatEnergy(node.energyGas, node.energyUnit)],
-          ["Free energy", overview?.freeEnergy ?? formatEnergy(node.energySolution, node.energyUnit)],
+          ["Energy (gas)", <span title="Egas · Gas-phase electronic energy">{overview?.energy}</span>],
+          ["Free energy (gas)", <span title="Ggas · Gas-phase Gibbs free energy">{overview?.gasFreeEnergy}</span>],
+          ["Free energy (sol)", <span title="Gsol · Solution-phase Gibbs free energy">{overview?.solutionFreeEnergy}</span>],
           ["Job CPU", overview?.jobCpuTime ?? "unavailable"], ["Elapsed", overview?.elapsedTime ?? "unavailable"],
           [energyDisplayOptions.energySource === "solution" ? "ΔG rel" : "ΔE rel", row ? formatRelativeEnergy(row.relative, energyDisplayOptions.outputUnit, energyDisplayOptions.decimalPlaces) : "pending"],
         ]} />
@@ -711,7 +712,8 @@ type NodeComputationOverview = {
   charge: string
   multiplicity: string
   energy: string
-  freeEnergy: string
+  gasFreeEnergy: string
+  solutionFreeEnergy: string
   jobCpuTime: string | null
   elapsedTime: string | null
   terminationLabel: string
@@ -722,19 +724,17 @@ function nodeComputationOverview(node: FlowNode, file: SourceFile | null): NodeC
   const methodBasis = splitMethodBasis(node.method)
   const terminationStatus = file?.parse?.terminationStatus ?? "unknown"
   const energyHartree = node.energyTable?.egasHartree
-    ?? (node.energyUnit === "hartree" ? node.energyGas : null)
-  const freeEnergyHartree = node.energyTable?.gsolHartree
-    ?? node.energyTable?.ggasHartree
-    ?? (node.energyUnit === "hartree" ? node.energySolution : null)
-
   return {
     method: methodBasis.method,
     basisSet: methodBasis.basisSet,
     basisFunctions: basisFunctionCountLabel(node),
     charge: chargeLabel(node),
     multiplicity: multiplicityLabel(node),
-    energy: formatHartreeOrEnergy(energyHartree, node.energyGas, node.energyUnit),
-    freeEnergy: formatHartreeOrEnergy(freeEnergyHartree, node.energySolution, node.energyUnit),
+    energy: typeof energyHartree === "number" && Number.isFinite(energyHartree)
+      ? formatEnergy(energyHartree, "hartree")
+      : formatEnergy(node.energyGas, node.energyUnit),
+    gasFreeEnergy: formatEnergy(node.energyTable?.ggasHartree ?? null, "hartree"),
+    solutionFreeEnergy: formatEnergy(node.energyTable?.gsolHartree ?? null, "hartree"),
     jobCpuTime: file?.parse?.jobCpuTime ?? null,
     elapsedTime: file?.parse?.elapsedTime ?? null,
     terminationLabel: file?.parse?.terminationLabel ?? terminationStatus,
@@ -782,15 +782,6 @@ function multiplicityLabel(node: FlowNode): string {
 function basisFunctionCountLabel(node: FlowNode): string | null {
   const value = node.energyTable?.solBasisFunctions ?? node.energyTable?.gasBasisFunctions
   return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : null
-}
-
-function formatHartreeOrEnergy(
-  hartreeValue: number | null | undefined,
-  fallbackValue: number | null,
-  fallbackUnit: FlowNode["energyUnit"],
-): string {
-  if (typeof hartreeValue === "number" && Number.isFinite(hartreeValue)) return `${hartreeValue.toFixed(6)} Eh`
-  return formatEnergy(fallbackValue, fallbackUnit)
 }
 
 function NodeSourceBrief({

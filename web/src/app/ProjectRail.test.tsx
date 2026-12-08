@@ -180,6 +180,35 @@ describe("ProjectRail", () => {
     ])
   })
 
+  it.each([
+    { phase: "gas", unavailable: "unparsed" },
+    { phase: "gas", unavailable: "outdated" },
+    { phase: "solvation", unavailable: "unparsed" },
+    { phase: "solvation", unavailable: "outdated" },
+  ] as const)("flags an $unavailable paired $phase log instead of marking it ready", ({ phase, unavailable }) => {
+    const gas = sourceFile("gas", "TS1.log", parsedSource("TS1"))
+    const solution = sourceFile("solution", "TS1-sol.log", parsedSource("TS1-sol"))
+    const counterpart = phase === "gas" ? gas : solution
+    if (unavailable === "unparsed") {
+      counterpart.status = "staged"
+      counterpart.parse = undefined
+    } else {
+      counterpart.checksum = "current-content"
+      counterpart.parseChecksum = "previous-content"
+    }
+    renderRail([gas, solution])
+
+    const issue = `Paired ${phase} log is not parsed or is out of date`
+    const fileRow = screen.getByRole("button", { name: `TS1 Gaussian, ${issue}` })
+    expect(fileRow).toHaveAttribute("title", issue)
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter files" }), { button: 0, ctrlKey: false })
+    const menu = screen.getByRole("menu", { name: "Filter files" })
+    expect(within(menu).getByRole("menuitemradio", { name: "Ready 0" })).toBeInTheDocument()
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Missing pair 1" }))
+    expect(fileButtons()).toEqual(["TS1 Gaussian"])
+  })
+
   it("keeps the import action available inside the source browser header", () => {
     const onImportFiles = vi.fn()
     render(

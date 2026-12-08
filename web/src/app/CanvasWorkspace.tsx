@@ -57,9 +57,10 @@ import {
   projectFileDragMimeType,
   projectFileIdsFromDataTransfer,
   sourceFileDisplayGroupKey,
-  sourceFileHasUsableParsedData,
-  sourceFileLooksLikeParsedSolutionLog,
+  sourceFileGroupsForDisplay,
+  sourceFilePairIssueLabel,
   sourceFileLooksLikeSolutionLog,
+  type SourceFileGroup,
 } from "./fileDisplay"
 import { Molecule2DDepiction } from "./Molecule2DDepiction"
 import { preload3Dmol } from "./Molecule3DmolViewer.loader"
@@ -266,20 +267,10 @@ export const CanvasSurface = memo(function CanvasSurface({
   const connectedInputNodeIds = useMemo(() => new Set(edges.map((edge) => edge.targetId)), [edges])
   const connectedOutputNodeIds = useMemo(() => new Set(edges.map((edge) => edge.sourceId)), [edges])
   const fileById = useMemo(() => new Map(files.map((file) => [file.id, file])), [files])
-  const solvationPairPresenceByGroup = useMemo(() => {
-    const groups = new Map<string, SolvationPairPresence>()
-    files.forEach((file) => {
-      const key = sourceFileDisplayGroupKey(file)
-      const presence = groups.get(key) ?? { hasGas: false, hasSolution: false }
-      if (sourceFileLooksLikeParsedSolutionLog(file)) {
-        presence.hasSolution = true
-      } else if (!sourceFileLooksLikeSolutionLog(file) && sourceFileHasUsableParsedData(file)) {
-        presence.hasGas = true
-      }
-      groups.set(key, presence)
-    })
-    return groups
-  }, [files])
+  const sourceGroupsByKey = useMemo(
+    () => new Map(sourceFileGroupsForDisplay(files).map((group) => [sourceFileDisplayGroupKey(group.primaryFile), group])),
+    [files],
+  )
 
   const connectionSnapTargetId = connectionDraft?.snapTargetId ?? null
   const barrierSnapTargetId = barrierDraft?.snapTargetId ?? null
@@ -502,7 +493,7 @@ export const CanvasSurface = memo(function CanvasSurface({
             outputConnected={connectedOutputNodeIds.has(node.id)}
             relativeEnergy={energyRowByNodeId.get(node.id)?.relative ?? null}
             relativeRole={energyRowByNodeId.get(node.id)?.relativeRole ?? "standalone"}
-            solvationStatus={solvationPairStatusForNode(node, fileById, solvationPairPresenceByGroup)}
+            solvationPairIssue={solvationPairIssueForNode(node, fileById, sourceGroupsByKey)}
             energySource={energyDisplayOptions.energySource}
             outputUnit={energyDisplayOptions.outputUnit}
             decimalPlaces={energyDisplayOptions.decimalPlaces}
@@ -615,7 +606,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   outputConnected,
   relativeEnergy,
   relativeRole,
-  solvationStatus,
+  solvationPairIssue,
   energySource,
   outputUnit,
   decimalPlaces,
@@ -646,7 +637,7 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   outputConnected: boolean
   relativeEnergy: number | null
   relativeRole: EnergyTableRow["relativeRole"]
-  solvationStatus: NodeSolvationStatus
+  solvationPairIssue: string | undefined
   energySource: EnergyDisplayOptions["energySource"]
   outputUnit: EnergyDisplayOptions["outputUnit"]
   decimalPlaces?: number
@@ -670,8 +661,6 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
   const [renameEditing, setRenameEditing] = useState(false)
   const [renameDraft, setRenameDraft] = useState(node.label)
   const sourceStatusLabel = nodeFooterText(node)
-  const solvationStatusLabel = solvationPairStatusLabel(solvationStatus)
-  const nodeStatusLight = solvationStatus === "missing-solution" || solvationStatus === "missing-gas" ? "missing" : (node.sourceStatus ?? solvationStatus)
   const relativeEnergySymbol = energySource === "solution" ? "ΔG" : "ΔE"
   const cardSize = flowNodeSize(node)
   const relativeEnergyLabel = formatNodeCardRelativeEnergy(relativeEnergy, outputUnit, decimalPlaces)
@@ -796,11 +785,11 @@ const ReactionNodeCard = memo(function ReactionNodeCard({
         previewSize={previewSize}
         onOpenStructure={onOpenStructure}
       />
-      {nodeStatusLight === "missing" ? (
+      {solvationPairIssue ? (
         <span
-          className="status-light status-light-node status-light-missing node-status-light-corner"
-          title={`${sourceStatusLabel}. ${solvationStatusLabel}`}
-          aria-label={`${sourceStatusLabel}. ${solvationStatusLabel}`}
+          className="status-light status-light-missing node-status-light-corner"
+          title={`${sourceStatusLabel}. ${solvationPairIssue}`}
+          aria-label={`${sourceStatusLabel}. ${solvationPairIssue}`}
         />
       ) : null}
       {coefficientValue !== 1 ? <span className="node-stoichiometry-label">{formatCoefficientValue(coefficientValue)}x</span> : null}
@@ -961,7 +950,7 @@ type ReactionNodeCardComparableProps = {
   outputConnected: boolean
   relativeEnergy: number | null
   relativeRole: EnergyTableRow["relativeRole"]
-  solvationStatus: NodeSolvationStatus
+  solvationPairIssue: string | undefined
   energySource: EnergyDisplayOptions["energySource"]
   outputUnit: EnergyDisplayOptions["outputUnit"]
   energyBaseline: boolean
@@ -984,7 +973,7 @@ function areReactionNodeCardPropsEqual(
     && previous.outputConnected === next.outputConnected
     && Object.is(previous.relativeEnergy, next.relativeEnergy)
     && previous.relativeRole === next.relativeRole
-    && previous.solvationStatus === next.solvationStatus
+    && previous.solvationPairIssue === next.solvationPairIssue
     && previous.energySource === next.energySource
     && previous.outputUnit === next.outputUnit
     && previous.decimalPlaces === next.decimalPlaces
@@ -1713,13 +1702,6 @@ export function MiniMap({
   )
 }
 
-type NodeSolvationStatus = "paired" | "missing-solution" | "missing-gas" | "unknown"
-
-type SolvationPairPresence = {
-  hasGas: boolean
-  hasSolution: boolean
-}
-
 function edgeStepRoleVisibleLabel(role: FlowEdge["stepRole"]): string {
   if (role === "addition") return "Addition"
   if (role === "release") return "Release"
@@ -1732,26 +1714,17 @@ function formatChargeMultiplicityBadge(node: FlowNode): string {
   return `${charge},${multiplicity}`
 }
 
-function solvationPairStatusForNode(
+function solvationPairIssueForNode(
   node: FlowNode,
   fileById: Map<string, SourceFile>,
-  solvationPairPresenceByGroup: Map<string, SolvationPairPresence>,
-): NodeSolvationStatus {
-  if (!node.sourceFileId) return "unknown"
+  sourceGroupsByKey: Map<string, SourceFileGroup>,
+): string | undefined {
+  if (!node.sourceFileId) return undefined
   const file = fileById.get(node.sourceFileId)
-  if (!file) return "unknown"
-  const presence = solvationPairPresenceByGroup.get(sourceFileDisplayGroupKey(file)) ?? { hasGas: false, hasSolution: false }
-  if (sourceFileLooksLikeParsedSolutionLog(file)) return presence.hasGas ? "paired" : "missing-gas"
-  if (sourceFileLooksLikeSolutionLog(file)) return "unknown"
-  if (file.kind !== "Gaussian" && file.kind !== "ORCA") return "unknown"
-  return presence.hasSolution ? "paired" : "missing-solution"
-}
-
-function solvationPairStatusLabel(status: NodeSolvationStatus): string {
-  if (status === "paired") return "Solvation log paired"
-  if (status === "missing-gas") return "No paired gas log"
-  if (status === "missing-solution") return "No paired solvation log"
-  return "Solvation pairing not available"
+  if (!file || file.kind === "XYZ") return undefined
+  if (!sourceFileLooksLikeSolutionLog(file) && file.kind !== "Gaussian" && file.kind !== "ORCA") return undefined
+  const group = sourceGroupsByKey.get(sourceFileDisplayGroupKey(file))
+  return group ? sourceFilePairIssueLabel(group) : undefined
 }
 
 function safeSetPointerCapture(element: Element, pointerId: number): void {

@@ -429,16 +429,6 @@ select,
   gap: 7px;
 }
 
-.status-light-node {
-  width: 9px;
-  height: 9px;
-  justify-self: center;
-}
-
-.node-status-icons {
-  display: none;
-}
-
 .node-zero-control {
   min-width: 0;
 }
@@ -519,16 +509,6 @@ select,
   opacity: 1;
   pointer-events: auto;
   transform: translateY(-50%) scale(1);
-}
-
-.status-light-node:not(.status-light-missing) {
-  opacity: 0;
-  box-shadow: none;
-}
-
-.status-light-node.status-light-missing {
-  background: #ef4444;
-  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.14), 0 0 18px rgba(239, 68, 68, 0.36);
 }
 
 .node-zero-indicator {
@@ -627,16 +607,6 @@ select,
 
 .node-footer {
   margin-top: 7px;
-}
-
-.status-light-node:not(.status-light-missing) {
-  width: 0;
-  visibility: hidden;
-}
-
-.status-light-node.status-light-missing {
-  width: 9px;
-  visibility: visible;
 }
 
 .reaction-node .node-connector {
@@ -860,17 +830,6 @@ select,
   gap: 7px;
   min-height: 34px;
   margin-top: 7px;
-}
-
-.status-light-node {
-  width: 9px;
-  height: 9px;
-  justify-self: center;
-  visibility: hidden;
-}
-
-.status-light-node.status-light-missing {
-  visibility: visible;
 }
 
 .node-zero-indicator {
@@ -1192,19 +1151,6 @@ select,
   color: #d95a4f;
 }
 
-.node-energy-strip.node-card-meta-row .status-light-node {
-  width: 0;
-  height: 0;
-  margin: 0;
-  visibility: hidden;
-}
-
-.node-energy-strip.node-card-meta-row .status-light-node.status-light-missing {
-  width: 8px;
-  height: 8px;
-  visibility: visible;
-}
-
 .node-energy-strip.node-card-meta-row .node-coefficient-control {
   min-width: 38px;
   min-height: 30px;
@@ -1424,14 +1370,6 @@ select,
 .node-energy-strip.node-card-meta-row {
   grid-template-columns: minmax(86px, 1fr) auto auto;
   gap: 6px;
-}
-
-.node-energy-strip.node-card-meta-row .status-light-node,
-.node-energy-strip.node-card-meta-row .status-light-node.status-light-missing {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  visibility: hidden !important;
 }
 
 .node-card-energy-value {
@@ -1660,13 +1598,6 @@ select,
   color: #c65349 !important;
 }
 
-.node-energy-strip.node-card-meta-row .status-light-node {
-  width: 0 !important;
-  height: 0 !important;
-  margin: 0 !important;
-  visibility: hidden !important;
-}
-
 .node-structure-preview-shell,
 .node-structure-preview-empty {
   min-height: 98px !important;
@@ -1726,11 +1657,6 @@ select,
   grid-template-columns: minmax(0, 1fr) auto !important;
   gap: 6px !important;
   align-items: center !important;
-}
-
-.node-energy-strip.node-card-meta-row .status-light-node,
-.node-energy-strip.node-card-meta-row .status-light-node.status-light-missing {
-  display: none !important;
 }
 
 .node-card-energy-value {
@@ -2793,28 +2719,6 @@ input:focus-visible,
   font-size: var(--rxn-font-ui) !important;
 }
 
-.reaction-node .node-status-light-corner.status-light-missing,
-.app-shell.theme-light .reaction-node .node-status-light-corner.status-light-missing,
-.app-shell.theme-dark .reaction-node .node-status-light-corner.status-light-missing {
-  position: absolute !important;
-  z-index: 7 !important;
-  top: auto !important;
-  right: 13px !important;
-  bottom: 12px !important;
-  width: 7px !important;
-  min-width: 7px !important;
-  height: 7px !important;
-  min-height: 7px !important;
-  display: block !important;
-  border: 1px solid rgba(255, 255, 255, 0.9) !important;
-  border-radius: 50% !important;
-  background: #e88c35 !important;
-  box-shadow: 0 0 0 2px rgba(232, 140, 53, 0.13) !important;
-  color: transparent !important;
-}
-
-.reaction-node .node-status-light-corner.status-light-missing::after { content: none !important; }
-
 .reaction-node .node-structure-fullscreen {
   top: 9px !important;
   right: 9px !important;
@@ -3039,20 +2943,6 @@ input:focus-visible,
   gap: 6px !important;
 }
 
-.reaction-node .node-energy-strip.node-card-meta-row .status-light-node {
-  display: none !important;
-  visibility: hidden !important;
-  width: 0 !important;
-  height: 0 !important;
-  margin: 0 !important;
-  position: static !important;
-}
-
-.reaction-node .node-energy-strip.node-card-meta-row .status-light-node.status-light-missing {
-  display: none !important;
-  visibility: hidden !important;
-}
-
 .reaction-node .node-energy-strip.node-card-meta-row .node-card-energy-value {
   grid-column: 1 !important;
   grid-row: 1 !important;
@@ -3063,11 +2953,6 @@ input:focus-visible,
   grid-column: 2 !important;
   grid-row: 1 !important;
   justify-self: end !important;
-}
-
-.app-shell.theme-dark .reaction-node .node-energy-strip.node-card-meta-row .status-light-node.status-light-missing {
-  background: #f6a04e !important;
-  box-shadow: 0 0 0 4px rgba(246, 160, 78, 0.18), 0 0 18px rgba(246, 160, 78, 0.3) !important;
 }
 
 .reaction-node button:focus-visible,
@@ -3126,23 +3011,6 @@ input:focus-visible,
   font-size: var(--rxn-font-small) !important;
 }
 
-.reaction-node .node-status-light-corner.status-light-missing {
-  --rxncanvas-node-status-light-inset: 12px;
-  position: absolute !important;
-  top: var(--rxncanvas-node-status-light-inset) !important;
-  right: var(--rxncanvas-node-status-light-inset) !important;
-  z-index: 4 !important;
-  width: 8px !important;
-  min-width: 8px !important;
-  height: 8px !important;
-  min-height: 8px !important;
-  margin: 0 !important;
-  display: inline-block !important;
-  visibility: visible !important;
-  background: #ef8f35 !important;
-  box-shadow: 0 0 0 4px rgba(239, 143, 53, 0.16), 0 0 18px rgba(239, 143, 53, 0.28) !important;
-}
-
 .reaction-node .node-energy-strip.node-card-meta-row {
   width: 100% !important;
   max-width: 100% !important;
@@ -3183,11 +3051,6 @@ input:focus-visible,
   max-width: 42px !important;
   justify-self: end !important;
   overflow: hidden !important;
-}
-
-.app-shell.theme-dark .reaction-node .node-status-light-corner.status-light-missing {
-  background: #f6a04e !important;
-  box-shadow: 0 0 0 4px rgba(246, 160, 78, 0.18), 0 0 18px rgba(246, 160, 78, 0.3) !important;
 }
 
 /* Keep canvas controls inside the visible pane, including short desktop windows. */
@@ -3508,22 +3371,6 @@ input:focus-visible,
   font-weight: 650 !important;
 }
 
-.reaction-node .node-status-light-corner.status-light-missing {
-  top: 15px !important;
-  right: 14px !important;
-  width: 14px !important;
-  height: 14px !important;
-  display: grid !important;
-  place-items: center !important;
-  border-radius: 50% !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: #b96b22 !important;
-  font: 800 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.reaction-node .node-status-light-corner.status-light-missing::after { content: "!"; }
-
 .reaction-node .node-source-file-name {
   position: absolute !important;
   z-index: 6 !important;
@@ -3705,36 +3552,6 @@ input:focus-visible,
 
 .app-shell.theme-dark .reaction-node .node-structure-fullscreen {
   background: rgba(29, 44, 48, 0.92) !important;
-}
-
-.app-shell.theme-dark .reaction-node .node-status-light-corner.status-light-missing,
-.app-shell.theme-light .reaction-node .node-status-light-corner.status-light-missing {
-  background: transparent !important;
-  box-shadow: none !important;
-}
-.app-shell .reaction-node .node-status-light-corner.status-light-missing,
-.app-shell.theme-light .reaction-node .node-status-light-corner.status-light-missing,
-.app-shell.theme-dark .reaction-node .node-status-light-corner.status-light-missing {
-  position: absolute !important;
-  z-index: 7 !important;
-  top: auto !important;
-  right: 13px !important;
-  bottom: 12px !important;
-  width: 7px !important;
-  min-width: 7px !important;
-  height: 7px !important;
-  min-height: 7px !important;
-  display: block !important;
-  visibility: visible !important;
-  border: 1px solid rgba(255, 255, 255, 0.92) !important;
-  border-radius: 50% !important;
-  background: #e88c35 !important;
-  box-shadow: 0 0 0 2px rgba(232, 140, 53, 0.13) !important;
-  color: transparent !important;
-}
-
-.app-shell .reaction-node .node-status-light-corner.status-light-missing::after {
-  content: none !important;
 }
 .app-shell .reaction-node {
   --node-ink: #20343a;
@@ -4114,9 +3931,10 @@ input:focus-visible,
   left: var(--node-overlay-inset) !important;
 }
 
-.app-shell .reaction-node .node-status-light-corner.status-light-missing,
-.app-shell.theme-light .reaction-node .node-status-light-corner.status-light-missing,
-.app-shell.theme-dark .reaction-node .node-status-light-corner.status-light-missing {
+.app-shell .reaction-node .node-status-light-corner.status-light-missing {
+  position: absolute;
+  display: block;
+  visibility: visible;
   top: 16px !important;
   right: var(--node-overlay-inset) !important;
   bottom: auto !important;

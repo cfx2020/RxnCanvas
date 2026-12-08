@@ -257,7 +257,7 @@ export function sourceFileGroupFromFiles(key: string, files: SourceFile[]): Sour
   const groupedStructure = hasSolutionLog && sortedFiles.length > 1
   const hasPendingParse = sortedFiles.some(sourceFileHasPendingDesktopParse)
   const hasParseError = sortedFiles.some((file) => sourceFileParseIssue(file) !== null)
-  const pairStatus = computeSourceFilePairStatus({ hasGasLog, hasSolutionLog, hasPendingParse, hasParseError })
+  const pairStatus = computeSourceFilePairStatus({ hasParsedGasLog, hasParsedSolutionLog, hasPendingParse, hasParseError })
   return {
     id: primaryFile.id,
     files: sortedFiles,
@@ -272,6 +272,14 @@ export function sourceFileGroupFromFiles(key: string, files: SourceFile[]): Sour
     hasParseError,
     pairStatus,
   }
+}
+
+export function sourceFilePairIssueLabel(group: SourceFileGroup): string | undefined {
+  if (!group.hasGasLog && group.hasSolutionLog) return "No paired gas log"
+  if (!group.hasSolutionLog) return "No paired solvation log"
+  if (!group.hasParsedGasLog) return "Paired gas log is not parsed or is out of date"
+  if (!group.hasParsedSolutionLog) return "Paired solvation log is not parsed or is out of date"
+  return undefined
 }
 
 export function sourceFileDisplayGroupKey(file: SourceFile): string {
@@ -314,20 +322,19 @@ export function sourceFileParseIssue(file: SourceFile): { file: SourceFile; mess
 }
 
 function computeSourceFilePairStatus({
-  hasGasLog,
-  hasSolutionLog,
+  hasParsedGasLog,
+  hasParsedSolutionLog,
   hasPendingParse,
   hasParseError,
 }: {
-  hasGasLog: boolean
-  hasSolutionLog: boolean
+  hasParsedGasLog: boolean
+  hasParsedSolutionLog: boolean
   hasPendingParse: boolean
   hasParseError: boolean
 }): SourceFilePairStatus {
   if (hasParseError) return "parse-error"
-  const bothPresent = hasGasLog && hasSolutionLog
-  if (bothPresent) return hasPendingParse ? "parsing" : "ready"
-  return hasPendingParse ? "parsing" : "missing-pair"
+  if (hasPendingParse) return "parsing"
+  return hasParsedGasLog && hasParsedSolutionLog ? "ready" : "missing-pair"
 }
 
 function isPendingParseWarning(code: string): boolean {

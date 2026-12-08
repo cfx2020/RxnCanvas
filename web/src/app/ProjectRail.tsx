@@ -15,6 +15,7 @@ import {
   projectFileDragPath,
   sourceFileHasPendingDesktopParse,
   sourceFileParseIssue,
+  sourceFilePairIssueLabel,
   sourceFileLooksLikeParsedSolutionLog,
   sourceFileGroupsForDisplay,
   type SourceFileGroup,
@@ -1144,9 +1145,7 @@ function ProjectFileRow({
   const parseIssue = group.files.map(sourceFileParseIssue).find((issue) => issue !== null) ?? null
   const parseIssueTitle = parseIssue ? `${parseIssue.file.name}: ${parseIssue.message}` : undefined
   const missingPairTitle = group.pairStatus === "missing-pair"
-    ? !group.hasGasLog && group.hasSolutionLog
-      ? "No paired gas log"
-      : "No paired solvation log"
+    ? sourceFilePairIssueLabel(group)
     : undefined
   const fileStatusTitle = [missingPairTitle, parseIssueTitle].filter(Boolean).join(" - ") || undefined
   const fileAriaLabel = `${group.displayName} ${group.displayKind}${fileStatusTitle ? `, ${fileStatusTitle}` : ""}`
@@ -1274,13 +1273,11 @@ function ProjectFileRow({
         {group.pairStatus === "parse-error" ? (
           <i
             className="project-file-phase-badges has-parse-error"
-            data-status-title={parseIssueTitle}
             aria-hidden="true"
           />
         ) : group.pairStatus === "missing-pair" ? (
           <i
-            className={`project-file-phase-badges${!group.hasGasLog && group.hasSolutionLog ? " has-missing-gas" : " has-missing-solution"}`}
-            data-status-title={missingPairTitle}
+            className="project-file-phase-badges"
             aria-hidden="true"
           />
         ) : null}

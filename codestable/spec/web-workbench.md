@@ -2,7 +2,7 @@
 doc_type: spec
 slug: web-workbench
 status: current
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-08
 tags: [react, canvas, project, energy, report]
 ---
 
@@ -58,6 +58,8 @@ tags: [react, canvas, project, energy, report]
 
 `candidateReview.ts` 管理多候选选择，`importNodes.ts` 生成节点；桌面可调用无状态登记命令，renderer 也可将已解析候选映射为节点。该映射不解析原始文本。gas/sol 分组与能量合并位于 `fileDisplay.ts`、`importWorkspace.ts`。
 
+来源列表与节点卡片共用 gas/sol 日志配对分组、可用解析结果与版本校验判定。缺少对应日志、尚未解析或解析版本过期时，配对提示使用相同的主题警告色圆点，悬停说明具体原因。来源列表优先显示解析中或解析错误，Node 中的终止状态徽标单独表示计算是否正常结束。
+
 sourceFileId/sourceCandidateId 保持节点来源；storedPath 指向数据库内的原文件条目。原始内容通过校验后物化成只读副本供外部查看，不在窗口聚焦或拖入画布时重新解析外部文件。结构/报告通过 `loadSourceDetails()` 补载坐标和振动；缺失或失败显式报错。
 
 ## 画布与能量
@@ -69,7 +71,9 @@ sourceFileId/sourceCandidateId 保持节点来源；storedPath 指向数据库�
 - `stepCompositionAuthoring.ts` 把连接锚点操作写为显式 `FlowEdge.stepRole`。`reactionGraphRoles.ts`、`energyDisplay.ts` 根据 path/addition/release/branch 和系数计算路径局部表达式，Inspector 显示计算项。
 - 普通路径连线形成的每个连通分量可独立设置一个零点。设置新零点只替换同一路径原有的节点标记，其他独立路径保留各自零点。加入与释放物种可以由路径共享，但不把独立路径合并成一个零点范围，participant 节点不能设为零点。
 - `energyDisplay.ts` 的能量源是 gas/solution；工具条显示 ΔEgas/ΔGsol。输出单位在 Settings 设置，默认 kcal/mol，可选 Hartree、kJ/mol；原始能量值及其单位保留。
+- Node 摘要分别显示气相电子能 Egas、气相自由能 Ggas 与溶液自由能 Gsol。Ggas/Gsol 仅使用对应的明确字段，单位为 Hartree，缺失时显示 pending。
 - `ReportPanels.tsx` 提供 Absolute/Relative 能量表；显示列统一来自 `energyTableColumnSpecs`，包含 Egas、Ggas、Ggas+1M、Esol、Gsol 及 basis count，缺失值按缺失处理。
+- 能量表的 Gsol 仅取明确的溶液自由能，只有气相结果时保持缺失。相对表中的基准零值也仅适用于该节点已有的能量列。
 - 画布能垒标注与路径对照结构卡的默认能垒徽标仅显示数值，单位由能量设置确定，自定义标注保留用户文本。
 
 节点、空白、选择、连线、能垒和标注的画布右键菜单复用工作台菜单控件。删除项目移除当前工作区的项目及来源登记，保存的 `.rxncanvas` 文档和原始计算文件保留。删除画布移除该画布及图谱布局，项目共享来源继续可用。

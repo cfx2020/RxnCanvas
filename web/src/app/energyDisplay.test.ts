@@ -13,6 +13,7 @@ import {
   nodeCoefficient,
   nodeFooterText,
   relativeEnergyZeroSelectionTransition,
+  tableNumberValue,
 } from "./energyDisplay"
 
 const baseNode: FlowNode = {
@@ -108,6 +109,44 @@ describe("energyDisplay", () => {
     expect(formatEnergy(-1.23456789, "hartree")).toBe("-1.234568 Eh")
     expect(formatEnergy(-1.234, "kcal/mol")).toBe("-1.23 kcal/mol")
     expect(formatRelativeEnergy(4.184, "kj/mol")).toBe("17.51 kJ/mol")
+  })
+
+  it("keeps unconfirmed solution Gibbs energy absent from tables while preserving relative energy selection", () => {
+    const gasOnly: FlowNode = {
+      ...baseNode,
+      energyUnit: "hartree",
+      energyGas: -100,
+      energySolution: -99.9,
+      energyTable: { egasHartree: -100, ggasHartree: -99.9 },
+    }
+    const [gasRow, pairedRow] = energyTableRows([
+      gasOnly,
+      { ...gasOnly, id: "paired", energySolution: -99.8, energyTable: { ...gasOnly.energyTable, gsolHartree: -99.8 } },
+    ], defaultEnergyDisplayOptions)
+
+    expect(tableNumberValue(gasRow, "ggasHartree", "absolute")).toBe(-99.9)
+    expect(tableNumberValue(gasRow, "gsolHartree", "absolute")).toBeNull()
+    expect(tableNumberValue(gasRow, "gsolHartree", "relative")).toBeNull()
+    expect(tableNumberValue(pairedRow, "gsolHartree", "absolute")).toBe(-99.8)
+    expect(tableNumberValue(pairedRow, "gsolHartree", "relative")).toBeNull()
+    expect(pairedRow.relative).toBeCloseTo(0.1 * kcalPerHartree)
+
+    const [untypedRow] = energyTableRows([{ ...gasOnly, energyTable: undefined }], defaultEnergyDisplayOptions)
+    expect(tableNumberValue(untypedRow, "gsolHartree", "absolute")).toBeNull()
+
+    const gasPath = energyTableRows([gasOnly, { ...gasOnly, id: "b" }], defaultEnergyDisplayOptions, [edge(gasOnly.id, "b")])
+    expect(gasPath.map((row) => tableNumberValue(row, "gsolHartree", "relative"))).toEqual([null, null])
+    expect(tableNumberValue(gasPath[0], "egasHartree", "relative")).toBe(0)
+    expect(tableNumberValue(gasPath[0], "ggasHartree", "relative")).toBe(0)
+    expect(gasPath[0].relative).toBe(0)
+
+    const paired = { ...gasOnly, energyTable: { ...gasOnly.energyTable, gsolHartree: -99.9 } }
+    const pairedPath = energyTableRows([
+      paired,
+      { ...paired, id: "b", energyTable: { ...paired.energyTable, gsolHartree: -99.8 } },
+    ], defaultEnergyDisplayOptions, [edge(paired.id, "b")])
+    expect(tableNumberValue(pairedPath[0], "gsolHartree", "relative")).toBe(0)
+    expect(tableNumberValue(pairedPath[1], "gsolHartree", "relative")).toBeCloseTo(0.1)
   })
 
   it("normalizes node coefficients and footer labels", () => {

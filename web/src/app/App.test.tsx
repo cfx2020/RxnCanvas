@@ -1478,9 +1478,8 @@ describe("App", () => {
     expect(screen.queryByRole("button", { name: "Node files-drop" })).not.toBeInTheDocument()
     expect(document.querySelectorAll(".reaction-node")).toHaveLength(initialNodeCount)
     const droppedRow = droppedButton.closest(".project-file-card") as HTMLElement
-    const missingBadges = droppedRow.querySelector(".project-file-phase-badges.has-missing-solution") as HTMLElement | null
+    const missingBadges = droppedRow.querySelector(".project-file-phase-badges") as HTMLElement | null
     expect(missingBadges).toBeInTheDocument()
-    expect(missingBadges).toHaveTextContent("")
   })
 
   it("does not inline file bytes for Electron file-list drops when native paths are unavailable", async () => {
@@ -1615,7 +1614,7 @@ describe("App", () => {
     const gasButton = await within(rail).findByRole("button", { name: fileButtonName("i1p6.log", "Gaussian") })
     expect(gasButton).toHaveAttribute("aria-label", expect.stringContaining("No paired solvation log"))
     const gasRow = gasButton.closest(".project-file-card") as HTMLElement
-    expect(gasRow.querySelector(".project-file-phase-badges.has-missing-solution")).toBeInTheDocument()
+    expect(gasRow.querySelector(".project-file-phase-badges")).toBeInTheDocument()
 
     const dragData = new TestDataTransfer()
     fireEvent.dragStart(gasRow, { dataTransfer: dragData })
@@ -1664,7 +1663,7 @@ describe("App", () => {
     const finalGasButton = await within(rail).findByRole("button", { name: fileButtonName("i1p6.log", "Gaussian") })
     expect(finalGasButton).toHaveAttribute("aria-label", expect.stringContaining("No paired solvation log"))
     const finalGasRow = finalGasButton.closest(".project-file-card") as HTMLElement
-    expect(finalGasRow.querySelector(".project-file-phase-badges.has-missing-solution")).toBeInTheDocument()
+    expect(finalGasRow.querySelector(".project-file-phase-badges")).toBeInTheDocument()
     expect(node.querySelector(":scope > .node-status-light-corner.status-light-missing")).toBeInTheDocument()
   })
 
@@ -2053,7 +2052,7 @@ describe("App", () => {
     const solutionButton = await within(rail).findByRole("button", { name: fileButtonName("i1p6-sol.log", "Gaussian") })
     expect(solutionButton).toHaveAttribute("aria-label", expect.stringContaining("No paired gas log"))
     const solutionRow = solutionButton.closest(".project-file-card") as HTMLElement
-    expect(solutionRow.querySelector(".project-file-phase-badges.has-missing-gas")).toBeInTheDocument()
+    expect(solutionRow.querySelector(".project-file-phase-badges")).toBeInTheDocument()
 
     await act(async () => {
       fireEvent.change(input, { target: { files: [gasLog] } })
@@ -2062,7 +2061,7 @@ describe("App", () => {
 
     const groupedButton = await within(rail).findByRole("button", { name: fileButtonName("i1p6", "Gaussian") })
     const groupedRow = groupedButton.closest(".project-file-card") as HTMLElement
-    expect(groupedRow.querySelector(".project-file-phase-badges.has-missing-gas")).not.toBeInTheDocument()
+    expect(groupedRow.querySelector(".project-file-phase-badges")).not.toBeInTheDocument()
   })
 
   it("keeps object registry correction out of the main UI while preserving structure preview", async () => {
@@ -2846,9 +2845,8 @@ describe("App", () => {
         .find((element) => element.getAttribute("data-flow-node-id")?.startsWith("imported-file-") && element.getAttribute("data-flow-node-id")?.includes("-drop-")) as HTMLElement | undefined
       expect(node).toBeDefined()
       expect(node?.style.transform).toContain(`translate(${expectedX}px, ${expectedY}px)`)
-      expect(node?.querySelector(".status-light-node.status-light-missing")).toBeInTheDocument()
       expect(node?.querySelector(":scope > .node-status-light-corner.status-light-missing")).toBeInTheDocument()
-      expect(node?.querySelector(".node-card-meta-row .status-light-node")).not.toBeInTheDocument()
+      expect(node?.querySelector(".node-card-meta-row .node-status-light-corner")).not.toBeInTheDocument()
       expect(node?.querySelector(".node-header-main .node-coefficient-control-header")).not.toBeInTheDocument()
       expect(node?.querySelector(".node-card-meta-row .node-coefficient-control-meta")).not.toBeInTheDocument()
       expect(node?.querySelector(".node-card-meta-row")?.textContent).toMatch(/ΔG/)

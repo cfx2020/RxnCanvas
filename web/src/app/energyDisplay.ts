@@ -206,7 +206,7 @@ function energyRowsForPath(nodes: FlowNode[], options: EnergyDisplayOptions, edg
       expressionKcalByNodeId.set(node.id, null)
       continue
     }
-    expressionTableByNodeId.set(node.id, evaluateExpressionEnergyTable(terms, nodeById))
+    expressionTableByNodeId.set(node.id, terms.length === 0 ? zeroEnergyTable(node) : evaluateExpressionEnergyTable(terms, nodeById))
     expressionKcalByNodeId.set(node.id, evaluateExpressionKcal(terms, nodeById, options))
   }
 
@@ -384,7 +384,7 @@ type NumericEnergyTableKey =
   | "solBasisFunctions"
 
 export function formatHartreeTableCell(
-  row: Pick<EnergyTableRow, "energyTable" | "relativeEnergyTable" | "energyUnit" | "gas" | "solution">,
+  row: Pick<EnergyTableRow, "energyTable" | "relativeEnergyTable" | "energyUnit" | "gas">,
   key: HartreeEnergyTableKey,
   mode: EnergyTableMode,
 ): string {
@@ -394,7 +394,7 @@ export function formatHartreeTableCell(
 }
 
 export function formatKcalFromHartreeCell(
-  row: Pick<EnergyTableRow, "energyTable" | "relativeEnergyTable" | "energyUnit" | "gas" | "solution">,
+  row: Pick<EnergyTableRow, "energyTable" | "relativeEnergyTable" | "energyUnit" | "gas">,
   key: HartreeEnergyTableKey,
   mode: EnergyTableMode,
 ): string {
@@ -404,7 +404,7 @@ export function formatKcalFromHartreeCell(
 }
 
 export function tableNumberValue(
-  row: Pick<EnergyTableRow, "energyTable" | "relativeEnergyTable" | "energyUnit" | "gas" | "solution">,
+  row: Pick<EnergyTableRow, "energyTable" | "relativeEnergyTable" | "energyUnit" | "gas">,
   key: NumericEnergyTableKey,
   mode: EnergyTableMode,
 ): number | null {
@@ -412,7 +412,6 @@ export function tableNumberValue(
   const value = table?.[key]
   if (typeof value === "number" && Number.isFinite(value)) return value
   if (mode === "absolute" && key === "egasHartree" && row.energyUnit === "hartree" && typeof row.gas === "number") return row.gas
-  if (mode === "absolute" && key === "gsolHartree" && row.energyUnit === "hartree" && typeof row.solution === "number") return row.solution
   return null
 }
 
@@ -501,9 +500,6 @@ export function normalizedNodeEnergyTable(node: FlowNode): ParsedEnergyTableData
   const table: ParsedEnergyTableData = { ...(node.energyTable ?? {}) }
   if (table.egasHartree == null && node.energyUnit === "hartree" && typeof node.energyGas === "number") {
     table.egasHartree = node.energyGas
-  }
-  if (table.gsolHartree == null && node.energyUnit === "hartree" && typeof node.energySolution === "number") {
-    table.gsolHartree = node.energySolution
   }
   return Object.values(table).some((value) => typeof value === "number" && Number.isFinite(value)) ? table : null
 }
@@ -984,8 +980,9 @@ function subtractEnergyTables(
   return Object.values(table).some((item) => typeof item === "number") ? table : null
 }
 
-function zeroEnergyTable(): ParsedEnergyTableData {
-  return Object.fromEntries(energyTableNumericKeys.map((key) => [key, 0])) as ParsedEnergyTableData
+function zeroEnergyTable(reference?: FlowNode): ParsedEnergyTableData {
+  const keys = reference ? energyTableNumericKeys.filter((key) => nodeEnergyTableValue(reference, key) !== null) : energyTableNumericKeys
+  return Object.fromEntries(keys.map((key) => [key, 0])) as ParsedEnergyTableData
 }
 
 function nodeEnergyTableValue(node: FlowNode, key: EnergyTableNumericKey): number | null {
