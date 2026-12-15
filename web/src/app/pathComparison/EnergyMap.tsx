@@ -7,7 +7,7 @@ import { barrierOf, convert, numberText, quantity, tickStep, unitLabel, type Edg
 import { EmptyState } from '@/components/ui/empty'
 import { ChartNoAxesCombined } from 'lucide-react'
 import { LevelChoices } from './LevelChoices'
-import { layoutLevelGroups, overlaps, type Box, type LevelGroup } from './levelLayout'
+import { layoutLevelGroups, overlaps, placeBarrierValue, type Box, type LevelGroup } from './levelLayout'
 type View = { k: number; tx: number; ty: number }
 
 const minK = 1, maxK = 6
@@ -182,32 +182,25 @@ export function EnergyMap({
   const inWindow = useMemo(() => new Set(windowIds), [windowIds])
   const routeSteps = useMemo(() => new Set(route.ids.slice(1).map((id, i) => `${route.ids[i]}>${id}`)), [route])
   const previewSteps = useMemo(() => new Set((previewRoute?.ids ?? []).slice(1).map((id, i) => `${previewRoute!.ids[i]}>${id}`)), [previewRoute])
+  const paths = useMemo(() => edges.map(edge => {
+    const a = model.byId.get(edge.from)!, b = model.byId.get(edge.to)!
+    const key = `${edge.from}>${edge.to}`
+    return {
+      edge, main: routeSteps.has(key), preview: previewSteps.has(key),
+      x1: X(a.x) + hw, y1: Y(convert(a[phase], unit)), x2: X(b.x) - hw, y2: Y(convert(b[phase], unit)),
+    }
+  }).sort((a, b) => Number(a.main) - Number(b.main)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [edges, model, phase, unit, view, size, routeSteps, previewSteps])
 
-  const brackets = windowIds.flatMap((id) => {
-    const state = model.byId.get(id)!
-    const barrier = state.ts ? barrierOf(state, route, model.byId, phase) : null
-    if (!barrier) return []
-    const ref = barrier.ref as State
-    const xr = X(ref.x) + hw, yr = Y(convert(ref[phase], unit)), yt = Y(convert(state[phase], unit))
-    const text = numberText(convert(barrier.value, unit), digits)
-    const width = text.length * charWidth.routeEnergy + 6, midY = (yr + yt) / 2
-    const clear = (x0: number, x1: number) => !states.some((other) => {
-      const x = X(other.x), y = Y(convert(other[phase], unit))
-      return other.id !== id && x + hw > x0 && x - hw < x1 && Math.abs(y - midY) < 22
-    })
-    const right = X(state.x) + hw + 10, left = X(state.x) - hw - 10
-    const onLeft = !clear(right + 7, right + 7 + width) && clear(left - 7 - width, left - 7) && left > xr
-    const xt = onLeft ? left : right, labelX = xt + (onLeft ? -7 : 7)
-    const labelBox = { x0: onLeft ? labelX - width : labelX - 2, x1: onLeft ? labelX + 2 : labelX + width, y0: midY - 10, y1: midY + 8 }
-    return [{ state, xr, yr, xt, yt, onLeft, text, labelX, labelY: midY + 4, labelBox }]
-  })
-
-  // Label placement: window, then the chosen route, then the preview, then the rest. Lower priorities yield.
-  const labels = useMemo(() => {
-    if (!size.width) return []
+  // Place the hovered state first, then the window, selected route and preview.
+  const { labels, brackets } = useMemo(() => {
+    const labels: { state: State; energy?: Box; name?: Box; barrier?: { box: Box; text: string } }[] = []
+    const brackets: { state: State; xr: number; yr: number; xt: number; yt: number; text: string; box: Box }[] = []
+    if (!size.width) return { labels, brackets }
     const rank = (s: State) => (s.id === hover ? 0 : inWindow.has(s.id) ? 1 : onRoute.has(s.id) ? 2 : inPreview.has(s.id) ? 3 : 4)
-    const placed: Box[] = [...brackets.map(b => b.labelBox), ...levelGroups.flatMap(g => g.marker && !g.hideMarker ? [g.marker] : [])]
-    const out: { state: State; energy?: Box; name?: Box; barrier?: { box: Box; text: string } }[] = []
+    const placed: Box[] = levelGroups.flatMap(g => g.marker && !g.hideMarker ? [g.marker] : [])
+    const levels = levelGroups.flatMap(group => group.levels.map(({ x, y }) => ({ x0: x - hw, x1: x + hw, y0: y - 19, y1: y + 19 })))
     function placeLevelLabel(x: number, width: number, y0: number, y1: number, active: boolean) {
       // A crowded active level can anchor either end of its label to the plateau.
       const centers = active ? [x, x - width / 2, x + width / 2] : [x]
@@ -219,29 +212,46 @@ export function EnergyMap({
       }
     }
     for (const s of [...states].sort((a, b) => rank(a) - rank(b) || Number(b.ts) - Number(a.ts))) {
-      const x = X(s.x), y = Y(convert(s[phase], unit))
-      if (x < inner.x0 - 40 || x > inner.x1 + 40 || y < inner.y0 - 30 || y > inner.y1 + 30) continue
-      const energyText = numberText(convert(s[phase], unit), digits)
+      const energy = convert(s[phase], unit)
+      const x = X(s.x), y = Y(energy)
+      const visible = x >= inner.x0 - 40 && x <= inner.x1 + 40 && y >= inner.y0 - 30 && y <= inner.y1 + 30
+      const showArrow = s.ts && inWindow.has(s.id)
+      if (!visible && !showArrow) continue
       const main = onRoute.has(s.id)
-      const ew = energyText.length * (main ? charWidth.routeEnergy : charWidth.energy) + 6, nw = s.name.length * (main ? charWidth.routeName : charWidth.name) + 6
-      const active = main || s.id === hover
-      const item: (typeof out)[number] = {
-        state: s,
-        energy: placeLevelLabel(x, ew, y - 19, y - 3, active),
-        name: placeLevelLabel(x, nw, y + 3, y + 19, active),
+      const item: (typeof labels)[number] = { state: s }
+      if (visible) {
+        const active = main || s.id === hover
+        const ew = numberText(energy, digits).length * (main ? charWidth.routeEnergy : charWidth.energy) + 6
+        const nw = s.name.length * (main ? charWidth.routeName : charWidth.name) + 6
+        item.energy = placeLevelLabel(x, ew, y - 19, y - 3, active)
+        item.name = placeLevelLabel(x, nw, y + 3, y + 19, active)
+        labels.push(item)
       }
-      const b = s.ts && onRoute.has(s.id) && !inWindow.has(s.id) ? barrierOf(s, route, model.byId, phase) : null
-      if (b && item.name) {
-        const text = `${q}‡ ${numberText(convert(b.value, unit), digits)}`
+      const barrier = main ? barrierOf(s, route, model.byId, phase) : null
+      if (!barrier) continue
+      const value = numberText(convert(barrier.value, unit), digits)
+      if (showArrow) {
+        const xr = X(barrier.ref.x) + hw, yr = Y(convert(barrier.ref[phase], unit))
+        const tip = item.name ? item.name.y1 + 2 : y + 3
+        // A short or descending gap cannot fit the arrowhead below the name.
+        const below = yr - tip >= 10
+        const center = item.name ? (item.name.x0 + item.name.x1) / 2 : x
+        const xt = below ? center : Math.max(x + hw, item.name?.x1 ?? x) + 10
+        const yt = below ? tip : y
+        const midY = (yr + yt + (below ? 8 : 0)) / 2
+        const box = placeBarrierValue(xt, midY, value.length * charWidth.routeEnergy + 4, clip, [...levels, ...placed], paths)
+        placed.push(box)
+        brackets.push({ state: s, xr, yr, xt, yt, text: value, box })
+      } else if (item.name) {
+        const text = `${q}‡ ${value}`
         const bw = text.length * charWidth.barrier + 10
         const box = { x0: x - bw / 2, x1: x + bw / 2, y0: y + 19, y1: y + 34 }
         if (!overlaps(box, placed)) { item.barrier = { box, text }; placed.push(box) }
       }
-      out.push(item)
     }
-    return out
+    return { labels, brackets }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [states, phase, unit, digits, view, size.width, size.height, route, previewRoute, windowIds, hover, levelGroups])
+  }, [states, phase, unit, digits, view, size, route, onRoute, inPreview, inWindow, hover, levelGroups, paths])
 
   const ticks = useMemo(() => {
     const lo = eMin - ePad, hi = eMax + ePad
@@ -364,11 +374,8 @@ export function EnergyMap({
             <g clipPath="url(#plot-clip)">
               {windowBand && <rect className="window-band" data-dc-id="window-band" x={windowBand.x} y={inner.y0 - 28} width={windowBand.w} height={inner.y1 - inner.y0 + 44} rx={14} />}
               <g className="edges">
-                {[...edges].sort((a, b) => Number(routeSteps.has(`${a.from}>${a.to}`)) - Number(routeSteps.has(`${b.from}>${b.to}`))).map((e) => {
-                  const a = model.byId.get(e.from)!, b = model.byId.get(e.to)!
-                  const key = `${e.from}>${e.to}`
-                  const cls = routeSteps.has(key) ? 'edge is-route' : previewSteps.has(key) ? 'edge is-preview' : 'edge'
-                  const x1 = X(a.x) + hw, y1 = Y(convert(a[phase], unit)), x2 = X(b.x) - hw, y2 = Y(convert(b[phase], unit))
+                {paths.map(({ edge: e, main, preview, x1, y1, x2, y2 }) => {
+                  const cls = main ? 'edge is-route' : preview ? 'edge is-preview' : 'edge'
                   return <g key={e.id} style={{ '--series': `var(--series-${e.group})` } as React.CSSProperties}>
                     <line className={cls} x1={x1} y1={y1} x2={x2} y2={y2} />
                     <line className="edge-hit" x1={x1} y1={y1} x2={x2} y2={y2}
@@ -378,11 +385,11 @@ export function EnergyMap({
                 })}
               </g>
               <g className="brackets" aria-hidden="true">
-                {brackets.map(({ state, xr, yr, xt, yt, onLeft, text, labelX, labelY }) => (
+                {brackets.map(({ state, xr, yr, xt, yt, text, box }) => (
                   <g key={state.id} className="barrier" data-dc-id={`barrier-${state.name}`}>
-                    <line className="barrier-guide" x1={xr} x2={xt + (onLeft ? 0 : 4)} y1={yr} y2={yr} />
-                    <line className="barrier-shaft" x1={xt} x2={xt} y1={yr - 1} y2={yt + 3} markerEnd="url(#barrier-head)" />
-                    <text className="barrier-value" x={labelX} y={labelY} textAnchor={onLeft ? 'end' : 'start'}>{text}</text>
+                    <line className="barrier-guide" x1={xr} x2={xt} y1={yr} y2={yr} />
+                    <line className="barrier-shaft" x1={xt} x2={xt} y1={yr} y2={yt} markerEnd="url(#barrier-head)" />
+                    <text className="barrier-value" x={(box.x0 + box.x1) / 2} y={box.y0 + 12} textAnchor="middle">{text}</text>
                   </g>
                 ))}
               </g>

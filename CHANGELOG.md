@@ -4,6 +4,12 @@ All notable user-visible changes are recorded here.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
+- Align barrier arrows with transition state names in Path Comparison and keep barrier values clear of sloping reaction paths.
+- Show consistent gas/solution file pairing indicators in the source list and on canvas nodes.
+- Distinguish gas and solution free energies in node summaries and energy tables. Missing solution values stay blank, including on reference nodes.
+
 ## [0.2.1] - 2026-12-06
 
 - Allow each disconnected reaction path to use its own energy zero while keeping a single zero within each connected path.
