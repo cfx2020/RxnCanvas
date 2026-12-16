@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import type { ReportExportArtifact, ReportExportOptions } from "../domain/reportExports"
+import { defaultEnergyDisplayOptions, energyTableRows } from "./energyDisplay"
+import type { ReportExportArtifact, ReportExportContext, ReportExportOptions } from "../domain/reportExports"
 import {
   createAndSaveReportArtifacts,
   reportExportStatus,
@@ -57,38 +58,23 @@ describe("reportExportWorkflow", () => {
       destination: `exports/${artifact.fileName}`,
     }))
 
+    const nodes: ReportExportContext["nodes"] = [{
+      id: "node-1",
+      label: "TS1",
+      formula: "C2H4",
+      kind: "transition",
+      method: "wB97X-D",
+      solvent: "Toluene",
+      energyGas: -10,
+      energySolution: -9.5,
+      energyUnit: "hartree",
+      position: { x: 10, y: 20 },
+    }]
     const result = await createAndSaveReportArtifacts(options, {
       projectLabel: "Diels-Alder Study",
-      nodes: [{
-        id: "node-1",
-        label: "TS1",
-        formula: "C2H4",
-        kind: "transition",
-        method: "wB97X-D",
-        solvent: "Toluene",
-        energyGas: -10,
-        energySolution: -9.5,
-        energyUnit: "hartree",
-        position: { x: 10, y: 20 },
-      }],
+      nodes,
       edges: [],
-      files: [{
-        id: "file-1",
-        name: "gaussian.log",
-        kind: "Gaussian",
-        size: 124,
-        status: "parsed",
-      }],
-      rows: [{
-        nodeId: "node-1",
-        label: "TS1",
-        kind: "transition",
-        formula: "C2H4",
-        gas: -10,
-        solution: -9.5,
-        energyUnit: "hartree",
-        relative: 0,
-      }],
+      rows: energyTableRows(nodes, defaultEnergyDisplayOptions, []),
     }, saveArtifact)
 
     expect(saveArtifact).toHaveBeenCalledTimes(2)

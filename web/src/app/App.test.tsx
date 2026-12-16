@@ -7,6 +7,12 @@ import { BrowserEngineError, parseBrowserSourceFile } from "./browserEngine"
 import type { SourceParseResult } from "../domain/sourceParseTypes"
 import type { DesktopImportSourceFilesPayload } from "./importRegistration"
 
+// jsdom has no Canvas 2D renderer. Exercise the real format dispatch and save bridge.
+vi.mock("../domain/reportPng", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../domain/reportPng")>(),
+  buildPngReport: async () => new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+}))
+
 vi.mock("./browserEngine", async (importOriginal) => ({
   ...await importOriginal<typeof import("./browserEngine")>(),
   parseBrowserSourceFile: vi.fn(),
@@ -4565,7 +4571,7 @@ describe("App", () => {
 
     await renderWorkbench()
 
-    openExportFromCommandPalette("PNG")
+    await openExportFromCommandPalette("PNG")
 
     await waitFor(() => expect(saveReportArtifact).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole("region", { name: "Export panel" })).not.toBeInTheDocument()

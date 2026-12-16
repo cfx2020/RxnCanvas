@@ -2,114 +2,75 @@ import {
   buildCdxmlReport,
   buildReportSvg,
   buildXlsxWorkbook,
-  createReportArtifact,
   defaultReportExportOptions,
   reportExportFormats,
   type ReportExportContext,
 } from "./reportExports"
 import { composeChemDrawEnergyDiagramCdxml, preflightChemDrawCdxml } from "./chemdrawCdxmlComposer"
+import { strFromU8, unzipSync } from "fflate"
+import { defaultEnergyDisplayOptions, energyTableRows, kcalPerHartree } from "../app/energyDisplay"
+
+const nodes: ReportExportContext["nodes"] = [
+  {
+    id: "node-a",
+    label: "Reactant <A>",
+    formula: "C4H6",
+    kind: "reactant",
+    method: "wB97X-D",
+    solvent: "Toluene",
+    energyGas: -100,
+    energySolution: -100.01,
+    energyUnit: "hartree",
+    charge: 0,
+    spinMultiplicity: 1,
+    energyTable: {
+      egasHartree: -100,
+      gasBasisFunctions: 120,
+      ggasHartree: -99.9,
+      ggas1mHartree: -99.899,
+      esolHartree: -100.02,
+      solBasisFunctions: 120,
+      gsolHartree: -100.01,
+    },
+    manualStructureCdxml: "<CDXML><page id=\"1\"><fragment id=\"2\"><n id=\"3\" p=\"0 0\" Element=\"6\"/></fragment></page></CDXML>",
+    position: { x: -180, y: 40 },
+  },
+  {
+    id: "node-ts",
+    label: "TS & B",
+    formula: "C8H8",
+    kind: "transition",
+    method: "wB97X-D",
+    solvent: "Toluene",
+    energyGas: -99.98,
+    energySolution: -99.97,
+    energyUnit: "hartree",
+    charge: 0,
+    spinMultiplicity: 1,
+    energyTable: {
+      egasHartree: -99.98,
+      gasBasisFunctions: 180,
+      ggasHartree: -99.961,
+      ggas1mHartree: -99.96,
+      standardStateCorrectionHartree: 0.001,
+      esolHartree: -99.99,
+      solBasisFunctions: 180,
+      gsolHartree: -99.97,
+    },
+    position: { x: 90, y: -30 },
+  },
+]
+const edges: ReportExportContext["edges"] = [
+  { id: "edge-a-ts", sourceId: "node-a", targetId: "node-ts", label: "step" },
+]
 
 const context: ReportExportContext = {
   projectLabel: "Diels-Alder Study",
   basename: "Main Route",
   title: "Reaction path report",
-  files: [
-    { id: "file-a", name: "gaussian.log", kind: "Gaussian", size: 4800, status: "parsed" },
-  ],
-  nodes: [
-    {
-      id: "node-a",
-      label: "Reactant <A>",
-      formula: "C4H6",
-      kind: "reactant",
-      method: "wB97X-D",
-      solvent: "Toluene",
-      energyGas: -100,
-      energySolution: -100.01,
-      energyUnit: "hartree",
-      manualStructureCdxml: "<CDXML><page id=\"1\"><fragment id=\"2\"><n id=\"3\" p=\"0 0\" Element=\"6\"/></fragment></page></CDXML>",
-      position: { x: -180, y: 40 },
-    },
-    {
-      id: "node-ts",
-      label: "TS & B",
-      formula: "C8H8",
-      kind: "transition",
-      method: "wB97X-D",
-      solvent: "Toluene",
-      energyGas: -99.98,
-      energySolution: -99.97,
-      energyUnit: "hartree",
-      position: { x: 90, y: -30 },
-    },
-  ],
-  edges: [
-    { id: "edge-a-ts", sourceId: "node-a", targetId: "node-ts", label: "step" },
-  ],
-  rows: [
-    {
-      nodeId: "node-a",
-      label: "Reactant <A>",
-      kind: "reactant",
-      formula: "C4H6",
-      charge: 0,
-      spinMultiplicity: 1,
-      gas: -100,
-      solution: -100.01,
-      energyUnit: "hartree",
-      energyTable: {
-        egasHartree: -100,
-        gasBasisFunctions: 120,
-        ggasHartree: -99.9,
-        ggas1mHartree: -99.899,
-        esolHartree: -100.02,
-        solBasisFunctions: 120,
-        gsolHartree: -100.01,
-      },
-      relativeEnergyTable: {
-        egasHartree: 0,
-        gasBasisFunctions: 0,
-        ggasHartree: 0,
-        ggas1mHartree: 0,
-        esolHartree: 0,
-        solBasisFunctions: 0,
-        gsolHartree: 0,
-      },
-      relative: 0,
-      showInRelativeTable: true,
-    },
-    {
-      nodeId: "node-ts",
-      label: "TS & B",
-      kind: "transition",
-      formula: "C8H8",
-      charge: 0,
-      spinMultiplicity: 1,
-      gas: -99.98,
-      solution: -99.97,
-      energyUnit: "hartree",
-      energyTable: {
-        egasHartree: -99.98,
-        gasBasisFunctions: 180,
-        ggasHartree: -99.95,
-        ggas1mHartree: -99.949,
-        esolHartree: -99.99,
-        solBasisFunctions: 180,
-        gsolHartree: -99.97,
-      },
-      relativeEnergyTable: {
-        egasHartree: 0.02,
-        gasBasisFunctions: 60,
-        ggasHartree: -0.05,
-        ggas1mHartree: -0.05,
-        esolHartree: 0.03,
-        solBasisFunctions: 60,
-        gsolHartree: 0.04,
-      },
-      relative: 25.1,
-      showInRelativeTable: true,
-    },
-  ],
+  nodes,
+  edges,
+  rows: energyTableRows(nodes, defaultEnergyDisplayOptions, edges),
 }
 
 describe("report exports", () => {
@@ -835,39 +796,89 @@ describe("report exports", () => {
     expect(() => preflightChemDrawCdxml(missingEndpoint)).toThrow(/missing end node 404/)
   })
 
-  it("builds a minimal valid XLSX zip package", () => {
-    const workbook = buildXlsxWorkbook(context)
-    const decoded = new TextDecoder().decode(workbook)
-
-    expect(Array.from(workbook.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04])
-    expect(decoded).toContain("xl/workbook.xml")
-    expect(decoded).toContain("Energy Table Relative")
-    expect(decoded).toContain("Energy Table Absolute")
-    expect(decoded).toContain("Import Files")
-    expect(decoded).toContain("Export Metadata")
-    expect(decoded).toContain("ΔEgas(Eh)")
-    expect(decoded).toContain("Charge / Mult.")
-    expect(decoded).toContain("Basisgas")
-    expect(decoded).toContain("ΔEgas")
-    expect(decoded).not.toContain("Formula")
-    expect(decoded).not.toContain("*627.5095")
-    expect(decoded).toContain("Reactant &lt;A&gt;")
-    expect(decoded).toContain("rxncanvas-renderer-xlsx-v1")
+  it("links the two energy sheets with numeric inputs, formula results and a single changeable conversion factor", () => {
+    const { workbook, relative, absolute } = readWorkbook(nodes, edges)
+    expect(Array.from(workbook.querySelectorAll("sheet"), sheet => sheet.getAttribute("name")))
+      .toEqual(["Energy Table Relative", "Energy Table Absolute"])
+    expect(absolute("A3", "t")).toBe("Reactant <A>")
+    expect(Number(absolute("B1"))).toBe(kcalPerHartree)
+    expect(relative("B1", "f")).toContain("'Energy Table Absolute'!$B$1")
+    expect(absolute("H4", "f")).toContain("F4+O4")
+    expect(absolute("N4", "f")).toContain("H4-C4+J4")
+    expect(absolute("N3", "f")).toBeUndefined()
+    expect(Number(absolute("N3"))).toBe(-100.01)
+    expect(relative("B4")).toBe("TS & B - Reactant <A>")
+    expect(relative("C4", "f")).toContain("'Energy Table Absolute'!C4-'Energy Table Absolute'!C3")
+    expect(relative("D4", "f")).toContain("C4*$B$1")
+    expect(relative("N4", "f")).toContain("'Energy Table Absolute'!N4-'Energy Table Absolute'!N3")
+    expect(relative("M4", "f")).toContain("N4*$B$1")
+    expect(Number(relative("M4"))).toBeCloseTo(0.04 * kcalPerHartree, 8)
   })
 
-  it("builds report SVG and PNG artifacts", async () => {
-    const svg = buildReportSvg(context)
-    const png = await createReportArtifact("png", context)
+  it("tracks repeated names, stoichiometry, additions, releases and a moved zero by absolute row", () => {
+    const path: ReportExportContext["nodes"] = [
+      { ...nodes[0], label: "Rh" }, nodes[1],
+      { ...nodes[0], id: "a", label: "B", pathRole: "participant", coefficient: 0.5 },
+      { ...nodes[0], id: "b", label: "Rh", pathRole: "participant" },
+    ]
+    const links: ReportExportContext["edges"] = [
+      ...edges,
+      { id: "in", sourceId: "a", targetId: "node-ts", label: "", stepRole: "addition", pathEdgeId: edges[0].id },
+      { id: "out", sourceId: "node-ts", targetId: "b", label: "", stepRole: "release", pathEdgeId: edges[0].id },
+    ]
+    const { relative } = readWorkbook(path, links)
+    expect(relative("B4")).toBe("TS & B + Rh [A6] - Rh [A3] - 0.5 B")
+    expect(relative("B4", "f")).toContain("ROW('Energy Table Absolute'!A6)")
+    expect(relative("C4", "f")).toContain("'Energy Table Absolute'!C5+'Energy Table Absolute'!C6-'Energy Table Absolute'!C3-0.5*'Energy Table Absolute'!C4")
+    expect(relative("A5")).toBeUndefined()
+    path[1] = { ...path[1], energyReference: true }
+    const moved = readWorkbook(path, links).relative
+    expect(moved("B4", "t")).toBe("Reference")
+    expect(Number(moved("C3"))).toBeCloseTo(-Number(relative("C4")), 9)
+    expect(moved("C4")).toBe("0")
+  })
 
-    expect(svg).toContain("<svg")
-    expect(svg).toContain("Reaction path report")
-    expect(svg).toContain("relative energy diagram")
-    expect(png.fileName).toBe("main-route.png")
-    expect(png.mimeType).toBe("image/png")
-    expect(png.data).toBeInstanceOf(Uint8Array)
-    expect(Array.from((png.data as Uint8Array).slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+  it("keeps missing energies blank until supplied, preserves zero and converts kcal/mol inputs", () => {
+    const { relative, absolute } = readWorkbook([
+      { ...nodes[0], energyTable: undefined, energyGas: 0 },
+      { ...nodes[1], energyTable: undefined, energyUnit: "kcal/mol", energyGas: kcalPerHartree },
+    ], edges)
+    expect(absolute("C3")).toBe("0")
+    expect(absolute("C4", "f")).toContain("D4/$B$1")
+    expect(relative("C4")).toBe("1")
+    expect(absolute("N4", "f")).toContain("COUNT(H4,C4,J4)=3")
+    expect(relative("N4")).toBe("")
+    expect(relative("M4", "f")).toContain("COUNT(N4,$B$1)=2")
+    expect(relative("M4")).toBe("")
+  })
+
+  it("spaces coincident product names on separate rows and uses the selected gas energy unit", () => {
+    const svg = buildReportSvg({
+      ...context,
+      nodes: [...nodes, { ...nodes[1], id: "other", label: "Long product name" }],
+      edges: [...edges, { ...edges[0], id: "branch", targetId: "other" }],
+      energyDisplayOptions: { energySource: "gas", outputUnit: "kj/mol", decimalPlaces: 2 },
+    }, (text, size) => text.length * size)
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+    expect(doc.documentElement.textContent).toContain("ΔEgas (kJ/mol)")
+    expect(doc.documentElement.textContent).toContain("Reactant <A>")
+    expect(doc.documentElement.textContent).toContain((0.02 * kcalPerHartree * 4.184).toFixed(2))
+    const names = Array.from(doc.querySelectorAll("text")).filter(text => ["TS & B", "Long product name"].includes(text.textContent!))
+    expect(names).toHaveLength(2)
+    expect(Math.abs(Number(names[0].getAttribute("y")) - Number(names[1].getAttribute("y")))).toBeGreaterThan(16)
   })
 })
+
+function readWorkbook(nodes: ReportExportContext["nodes"], edges: ReportExportContext["edges"]) {
+  const rows = energyTableRows(nodes, defaultEnergyDisplayOptions, edges)
+  const files = unzipSync(buildXlsxWorkbook({ ...context, nodes, edges, rows }))
+  const parse = (path: string) => new DOMParser().parseFromString(strFromU8(files[path]), "application/xml")
+  const sheet = (id: number) => {
+    const doc = parse(`xl/worksheets/sheet${id}.xml`)
+    return (address: string, tag = "v") => doc.querySelector(`c[r="${address}"] ${tag}`)?.textContent
+  }
+  return { workbook: parse("xl/workbook.xml"), relative: sheet(1), absolute: sheet(2) }
+}
 
 function parseCdxml(cdxml: string): XMLDocument {
   return new DOMParser().parseFromString(cdxml, "application/xml")

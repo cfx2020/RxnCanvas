@@ -574,6 +574,12 @@ export function formatCoefficientValue(value: number): string {
   return Number.isInteger(value) ? String(value) : Number(value.toFixed(6)).toString()
 }
 
+export function energyTermPrefix(coefficient: number, index: number): string {
+  const sign = coefficient < 0 ? "- " : index === 0 ? "" : "+ "
+  const magnitude = Math.abs(coefficient)
+  return Math.abs(magnitude - 1) < 1e-9 ? sign : `${sign}${formatCoefficientValue(magnitude)} `
+}
+
 export function nodeFooterText(node: FlowNode): string {
   if (node.sourceStatus === "parsed") return "Parsed source"
   if (node.sourceStatus === "staged" || (node.energyGas === null && node.energySolution === null)) return "Staged source"

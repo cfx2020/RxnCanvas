@@ -2888,8 +2888,9 @@ export function App() {
   const exportReportFormat = useCallback(async (format: ReportExportFormat) => {
     if (!activeProject || exportBusy) return
     setInspectorMode("inspector")
-    const exportSources = await loadSourceDetails(activeProjectId, files.filter(file => nodes.some(node => node.sourceFileId === file.id)), ["atoms", "modes", "displacements"])
-    const sourceById = new Map(exportSources.map(file => [file.id, file]))
+    const exportSources = format === "cdxml"
+      ? await loadSourceDetails(activeProjectId, files.filter(file => nodes.some(node => node.sourceFileId === file.id)), ["atoms", "modes", "displacements"])
+      : []
     const completed = await exportSelectedReportFormats({
       exportOptions: {
         ...defaultReportExportOptions,
@@ -2901,14 +2902,15 @@ export function App() {
       abbreviateGroups: desktopPreferences.abbreviateGroups,
       nodes,
       edges,
-      files: files.map(file => sourceById.get(file.id) ?? file),
+      files: exportSources,
       rows: energyRows,
+      energyDisplayOptions,
       desktopApi: window.rxncanvasDesktop,
       setExportBusy,
       setExportStatus,
     })
     if (!completed && !window.rxncanvasDesktop) setInspectorMode("export")
-  }, [activeCanvasLabel, activeProject, desktopPreferences.abbreviateGroups, edges, energyRows, exportBusy, files, nodes])
+  }, [activeCanvasLabel, activeProject, activeProjectId, desktopPreferences.abbreviateGroups, edges, energyDisplayOptions, energyRows, exportBusy, files, nodes])
 
   useEffect(() => window.rxncanvasDesktop?.onMenuExport?.(exportReportFormat), [exportReportFormat])
 
@@ -3490,6 +3492,20 @@ export function App() {
               toolbarRef={toolbarRef}
               style={toolbarStyle}
             />
+            {!window.rxncanvasDesktop && inspectorMode === "export" ? (
+              <ExportDock
+                busy={exportBusy}
+                status={exportStatus}
+                onExportFormat={exportReportFormat}
+                onClose={() => setInspectorMode("inspector")}
+              />
+            ) : null}
+            {window.rxncanvasDesktop && exportBusy ? (
+              <div className="export-result-notice" role="status">
+                <span>{exportStatus}</span>
+              </div>
+            ) : null}
+
             {comparing && comparison ? <Suspense fallback={<div role="status">Opening comparison…</div>}>
               <PathComparison key={canvasViewKey} nodes={nodes} edges={edges} files={files} rows={energyRows} energy={energyDisplayOptions}
                 abbreviateGroups={desktopPreferences.abbreviateGroups} showStructures={structuresOpen} rightTab={comparisonRightTab} presentation={comparison}
@@ -3507,20 +3523,6 @@ export function App() {
                 onOpenSourceFile={openSourceFileInSystemApp}
                 onEdit={(id, from) => { structureEditorReturnFocusRef.current = from; setStructureEditorNodeId(id) }} onReset={resetNodeManualStructure} />
             </Suspense> : <>
-            {!window.rxncanvasDesktop && inspectorMode === "export" ? (
-                <ExportDock
-                  busy={exportBusy}
-                  status={exportStatus}
-                  onExportFormat={exportReportFormat}
-                  onClose={() => setInspectorMode("inspector")}
-                />
-            ) : null}
-            {window.rxncanvasDesktop && exportBusy ? (
-              <div className="export-result-notice" role="status">
-                <span>{exportStatus}</span>
-              </div>
-            ) : null}
-
             <div className="workbench-view-track" data-view-mode="canvas">
               <div className="workbench-view-pane canvas-view-pane">
                 <CanvasSurface

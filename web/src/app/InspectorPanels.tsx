@@ -15,7 +15,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Atom, ChevronDown, CircleDot, ExternalLink, FilePlus2, FileText, GitCompareArrows, Maximize2, PanelRight, Pause, PencilLine, Play, RotateCcw, X } from "lucide-react"
 import type { FlowNode, SourceFile } from "../domain/projectPackages"
 import type { ParseCandidate, SourceParseResult, VibrationalMode } from "../domain/sourceParseTypes"
-import { type EnergyDisplayOptions, type EnergyExpressionTerm, type EnergyTableRow, formatEnergy, formatRelativeEnergy } from "./energyDisplay"
+import { type EnergyDisplayOptions, energyTermPrefix, type EnergyTableRow, formatEnergy, formatRelativeEnergy } from "./energyDisplay"
 import { Molecule3DmolViewer } from "./Molecule3DmolViewer"
 import { preload3Dmol } from "./Molecule3DmolViewer.loader"
 import { Molecule2DDepiction } from "./Molecule2DDepiction"
@@ -682,23 +682,7 @@ function nodeEnergyCalculationExpression(node: FlowNode, row: EnergyTableRow | n
   if (row.relativeRole === "release-term") return `${node.label} is a released term`
   if (row.relativeRole === "participant-term") return `${node.label} is a side species term`
   if (row.relativeExpressionTerms.length === 0) return "reference"
-  return energyExpressionTermsLabel(row.relativeExpressionTerms)
-}
-
-function energyExpressionTermsLabel(terms: EnergyExpressionTerm[]): string {
-  return terms.map((term, index) => {
-    const sign = term.coefficient < 0 ? "-" : "+"
-    const magnitude = Math.abs(term.coefficient)
-    const coefficient = Math.abs(magnitude - 1) < 1e-9 ? "" : `${formatExpressionCoefficient(magnitude)} `
-    const label = `${coefficient}${term.label}`
-    return index === 0
-      ? (sign === "-" ? `- ${label}` : label)
-      : `${sign} ${label}`
-  }).join(" ")
-}
-
-function formatExpressionCoefficient(value: number): string {
-  return Number.isInteger(value) ? String(value) : Number(value.toFixed(6)).toString()
+  return row.relativeExpressionTerms.map((term, index) => energyTermPrefix(term.coefficient, index) + term.label).join(" ")
 }
 
 function relativeEnergyRoleIsTerm(role: EnergyTableRow["relativeRole"]): boolean {

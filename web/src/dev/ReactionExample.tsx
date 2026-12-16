@@ -24,7 +24,7 @@ export function ReactionExample() {
   const [showTable, setShowTable] = useState(true)
   const { rows, model } = useMemo(() => {
     const rows = energyTableRows(exampleNodes, { ...defaultEnergyDisplayOptions, energySource: phase }, exampleEdges)
-    const model = buildEnergyDiagramModel({ projectLabel: "Diels–Alder study", basename: "diels-alder", title: "Endo pathway", nodes: exampleNodes, edges: exampleEdges, rows, files: [] })
+    const model = buildEnergyDiagramModel({ projectLabel: "Diels–Alder study", basename: "diels-alder", title: "Endo pathway", nodes: exampleNodes, edges: exampleEdges, rows })
     return { rows, model }
   }, [phase])
   const node = exampleNodes.find(node => node.id === selected)!

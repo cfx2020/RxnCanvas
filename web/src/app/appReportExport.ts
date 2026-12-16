@@ -1,7 +1,7 @@
 import type { ChemicalMimeType } from "ketcher-core"
 import type { FlowEdge, FlowNode, SourceFile } from "../domain/projectPackages"
-import type { ReportExportNode, ReportExportOptions } from "../domain/reportExports"
-import type { EnergyTableRow } from "./energyDisplay"
+import type { ReportExportOptions } from "../domain/reportExports"
+import type { EnergyDisplayOptions, EnergyTableRow } from "./energyDisplay"
 import type { ReactionBond } from "../domain/structurePerception"
 import { automaticStructure } from "./automaticStructure"
 import { chemicalMimeTypes, withIndigo } from "./indigoService"
@@ -20,6 +20,7 @@ export async function exportSelectedReportFormats({
   edges,
   files,
   rows,
+  energyDisplayOptions,
   desktopApi,
   setExportBusy,
   setExportStatus,
@@ -32,6 +33,7 @@ export async function exportSelectedReportFormats({
   edges: FlowEdge[]
   files: SourceFile[]
   rows: EnergyTableRow[]
+  energyDisplayOptions?: EnergyDisplayOptions
   desktopApi: RxnCanvasDesktopApi | undefined
   setExportBusy: (busy: boolean) => void
   setExportStatus: (status: string) => void
@@ -46,8 +48,8 @@ export async function exportSelectedReportFormats({
       projectLabel,
       nodes: exportNodes,
       edges,
-      files,
       rows,
+      energyDisplayOptions,
     }, (artifact) => saveReportArtifactToDestination(artifact, desktopApi))
     setExportStatus(result.status)
     return true
@@ -72,9 +74,9 @@ async function reportExportNodesWithStructures(
   files: SourceFile[],
   formats: ReportExportOptions["formats"],
   abbreviateGroups: boolean,
-): Promise<ReportExportNode[]> {
+): Promise<FlowNode[]> {
   if (!formats.includes("cdxml")) return nodes
-  const exportNodes: ReportExportNode[] = []
+  const exportNodes: FlowNode[] = []
   for (const node of nodes) {
     const input = await structureConversionInput(node, files, abbreviateGroups)
     if (!input) {
