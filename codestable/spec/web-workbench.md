@@ -30,7 +30,7 @@ tags: [react, canvas, project, energy, report]
 
 画布与路径对照共用可停靠、可拖动的浮动工具条，切换视图保留位置。能量源为原生下拉，显示 ΔEgas 与 ΔGsol，gas/sol 使用下标。选择、平移、文字、插图及撤销重做作用于当前视图。路径对照隐藏自动布局，增加路径选择。工作区最大化收起侧栏，再次点击恢复原先打开的面板。右下缩放控件提供复位，画布 100% 缩放时隐藏 minimap。
 
-画布右栏分为 Node、Structure 和 Source，路径对照右栏分为 Structure、Node 和 Router，同名功能复用图标与选中反馈。Node 显示节点摘要、计算信息与相对能量表达式。画布的 Structure 上方显示 2D，下方显示 3D。路径对照的 Structure 可切换 2D/3D 并对照相邻结构，Router 管理路径选择。Source 提供来源摘要、候选登记和外部打开。
+画布右栏分为 Node、Structure 和 Source，路径对照右栏分为 Structure、Node 和 Router，同名功能复用图标与选中反馈。Node 显示节点摘要、计算信息与相对能量表达式。画布的 Structure 上方显示 2D，下方显示 3D。路径对照的 Structure 可切换 2D/3D，默认联动显示相邻结构。关闭结构联动后，各窗口可独立选择当前画布的路径状态节点，包含其他路径与独立节点。能量图、Route/Router 路径选择和箭头导航只更新当前活动卡片。恢复联动时围绕当前卡片重建相邻结构。Router 管理路径选择，Source 提供来源摘要、候选登记和外部打开。
 
 结构对话框提供 Ketcher 2D 编辑与 3Dmol 查看，支持振动、原子编号和距离/角度/二面角量测。手工结构保存 KET/Molfile/CDXML，预览由受控代码生成。
 
@@ -50,11 +50,13 @@ tags: [react, canvas, project, energy, report]
 
 路径对照的文字与图片标注有独立的撤销重做历史。异步插图在读文件前捕获项目、画布、图层和生命周期，完成后写回原目标，已关闭或已删除的目标不会被重新创建。
 
+路径对照的结构联动、各窗口选择、活动卡片、窗口数和 2D/3D 模式保留在当前会话按项目与画布归属的 `presentation` 中，切换视图或画布后可恢复。结构对照最大化时横向排列两列或三列，每列上方显示 2D，下方显示同一结构的 3D。
+
 启动恢复的 IPC payload 为一次性消费，`appRuntimeEffects.ts` 用稳定 effect 和最新 handler ref 承接，再恢复会话绑定。保存按项目排队，main process 的 generation 检查阻止已移除项目被迟到保存重新加入。`projectStorage.ts` 跟踪本地行基线，`useProjectSaving.ts` 单独跟踪成功发布基线。相关实现：`App.tsx`、`web/electron/main.cjs`、`project-documents.cjs`、`recent-projects.cjs`。
 
 ## 导入与刷新
 
-`appImportActions.ts`、`importParseJobs.ts` 先登记 metadata-only placeholder，再限并发解析。两端使用 Python+cclib，并把完整原始字节及解析行暂存到会话数据库；登记成功后 UI 保留来源摘要与校验值。
+`appImportActions.ts`、`importParseJobs.ts` 先登记 metadata-only placeholder，再限并发解析。两端使用 Python+cclib，并把完整原始字节及解析行暂存到会话数据库。桌面在解析前冻结快照，解析与原始字节暂存使用同一版本。登记成功后 UI 保留来源摘要与校验值。
 
 `candidateReview.ts` 管理多候选选择，`importNodes.ts` 生成节点；桌面可调用无状态登记命令，renderer 也可将已解析候选映射为节点。该映射不解析原始文本。gas/sol 分组与能量合并位于 `fileDisplay.ts`、`importWorkspace.ts`。
 

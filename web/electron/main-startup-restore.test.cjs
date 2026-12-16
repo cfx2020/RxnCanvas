@@ -2,79 +2,64 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const path = require("node:path")
 const test = require("node:test")
+const { recordRecentProjectState, removeRecentProjectState } = require("./recent-projects.cjs")
 
 const mainPath = path.join(__dirname, "main.cjs")
 const mainSource = fs.readFileSync(mainPath, "utf8")
 
-test("startup restore registers every project directory in final payload order", () => {
-  const match = mainSource.match(/function registerRestoredProjectDirectories\(payloads\) \{([\s\S]*?)\n\}/)
-  assert.ok(match, "registerRestoredProjectDirectories must remain directly testable")
-
-  const projectDirectoriesById = new Map()
-  const projectIdentityFromContent = (content) => JSON.parse(content).project
-  const register = new Function(
-    "projectDirectoriesById",
-    "projectIdentityFromContent",
-    `return function registerRestoredProjectDirectories(payloads) {${match[1]}\n}`,
-  )(projectDirectoriesById, projectIdentityFromContent)
-
-  register([
-    { projectDirectory: "/projects/older", projectId: "shared" },
-    { projectDirectory: "/projects/other", projectId: "other" },
-    { projectDirectory: "/projects/active", projectId: "shared" },
-  ])
-
-  assert.deepEqual([...projectDirectoriesById], [
-    ["shared", "/projects/active"],
-    ["other", "/projects/other"],
-  ])
-})
-
-test("startup restore batches invalid recent cleanup and leaves current project untouched", () => {
-  const restoreBody = mainSource.match(/async function restoreRecentProjectPayloads\([^)]*\) \{([\s\S]*?)\n\}/)?.[1]
-  assert.ok(restoreBody, "restoreRecentProjectPayloads body missing")
-  assert.doesNotMatch(restoreBody, /forgetRecentProject\(/)
-  assert.match(restoreBody, /removeRecentProjectState\(state, filePath\)/)
-  assert.equal((restoreBody.match(/await persistRecentProjects\(\)/g) || []).length, 1)
-  assert.equal((restoreBody.match(/installApplicationMenu\(\)/g) || []).length, 1)
-  assert.doesNotMatch(restoreBody, /activateProjectDirectory\(/)
-  assert.match(restoreBody, /registerRestoredProjectDirectories\(orderedPayloads\)/)
-})
-
-test("an old window cannot register restored projects after its session is replaced", async () => {
-  const restoreBody = mainSource.match(/async function restoreRecentProjectPayloads\([^)]*\) \{([\s\S]*?)\n\}/)?.[1]
-  let finishOpen
-  const opened = new Promise((resolve) => { finishOpen = resolve })
-  const registered = []
-  let persisted = false
+function restoreHarness(t, paths, open) {
+  const restore = mainSource.match(/async function restoreRecentProjectPayloads\([^)]*\) \{[\s\S]*?\n\}/)?.[0]
+  assert.ok(restore, "restoreRecentProjectPayloads missing")
   const dependencies = {
     fs: { stat: async () => ({ isFile: () => true }) },
-    startupRestoreProjectPaths: () => ["/saved.rxncanvas"],
-    readProjectPackageWithValidation: () => opened,
-    removeRecentProjectState: (state) => state,
-    recordRecentProjectState: (state) => state,
+    startupRestoreProjectPaths: () => paths,
+    readProjectPackageWithValidation: open,
+    removeRecentProjectState,
+    recordRecentProjectState,
     runtimeProjectComparisonKey: (value) => value,
-    persistRecentProjects: async () => { persisted = true },
-    installApplicationMenu: () => {},
-    registerRestoredProjectDirectories: (payloads) => registered.push(...payloads),
+    persistRecentProjects: t.mock.fn(),
+    installApplicationMenu: t.mock.fn(),
   }
   const harness = new Function(...Object.keys(dependencies), `
     let projectDocuments = {}
-    let recentProjectPaths = ["/saved.rxncanvas"]
-    let activeProjectPath = "/saved.rxncanvas"
-    async function restoreRecentProjectPayloads(documents = projectDocuments) {${restoreBody}\n}
+    let recentProjectPaths = startupRestoreProjectPaths()
+    let activeProjectPath = recentProjectPaths[0]
+    ${restore}
     return {
-      restore: () => restoreRecentProjectPayloads(projectDocuments),
+      restore: restoreRecentProjectPayloads,
       replaceWindow: () => { projectDocuments = {} },
+      recent: () => recentProjectPaths,
     }
   `)(...Object.values(dependencies))
+  return { ...harness, persist: dependencies.persistRecentProjects, menu: dependencies.installApplicationMenu }
+}
+
+test("startup restore removes invalid paths once and returns the active project last", async t => {
+  const active = path.resolve("active.rxncanvas")
+  const other = path.resolve("other.rxncanvas")
+  const harness = restoreHarness(t, [active, "bad.txt", other, "old.zip"], async filePath => ({
+    projectId: path.basename(filePath, ".rxncanvas"),
+    projectDirectory: path.join(filePath, "session"),
+  }))
+  const restored = await harness.restore()
+  assert.deepEqual(restored.map(({ projectId, projectDirectory }) => [projectId, projectDirectory]), [
+    ["other", path.join(other, "session")],
+    ["active", path.join(active, "session")],
+  ])
+  assert.deepEqual(harness.recent(), [active, other])
+  assert.equal(harness.persist.mock.callCount(), 1)
+  assert.equal(harness.menu.mock.callCount(), 1)
+})
+
+test("an old window discards restored projects after its session is replaced", async t => {
+  const opened = Promise.withResolvers()
+  const harness = restoreHarness(t, ["/saved.rxncanvas"], () => opened.promise)
   const restoring = harness.restore()
   await Promise.resolve()
   harness.replaceWindow()
-  finishOpen({ content: '{"project":{"id":"old"}}', projectDirectory: "/old-session", validation: null })
+  opened.resolve({ projectId: "old", projectDirectory: "/old-session" })
   assert.deepEqual(await restoring, [])
-  assert.deepEqual(registered, [])
-  assert.equal(persisted, false)
+  assert.equal(harness.persist.mock.callCount(), 0)
 })
 
 test("application readiness loads preferences and recent projects concurrently", () => {

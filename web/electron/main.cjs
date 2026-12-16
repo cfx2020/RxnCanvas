@@ -10,7 +10,8 @@ const os = require("node:os")
 const { ProjectDocuments, projectDocumentPath } = require("./project-documents.cjs")
 const { getEngineStatus, runEngineRequest, shutdownEngineWorkers } = require("./engine-bridge.cjs")
 const { buildImportIssueDialog } = require("./import-issues.cjs")
-const { statIdentity, fileVersion } = require("./project-publication.cjs")
+const { fileVersion } = require("./project-publication.cjs")
+const { snapshotSource } = require("./source-snapshot.cjs")
 const {
   loadRecentProjectsState,
   saveRecentProjectsState,
@@ -57,12 +58,10 @@ const macTrafficLightPosition = { x: 18, y: 20 }
 let recentProjectPaths = []
 let activeProjectPath = null
 let recentProjectsStorePath = null
-let currentProjectDirectory = null
 let currentProjectId = null
 let recentProjectsPersistence = Promise.resolve()
 let startupProjectRestorePromise = null
 let startupProjectRestoreConsumed = false
-const projectDirectoriesById = new Map()
 const projectLifecycleGenerationById = new Map()
 const projectImportJobs = new Map()
 let projectDocuments
@@ -115,8 +114,6 @@ function createMainWindow() {
     if (projectDocuments === documents) {
       projectDocuments = null
       latestSourceImportGenerationByKey.clear()
-      projectDirectoriesById.clear()
-      currentProjectDirectory = null
       currentProjectId = null
     }
     void Promise.allSettled([...projectImportJobs.values()].flatMap((jobs) => [...jobs])).then(() => documents.dispose())
@@ -268,19 +265,10 @@ async function restoreRecentProjectPayloads(documents = projectDocuments) {
   if (documents !== projectDocuments) return []
   if (removedInvalidRecentProject) installApplicationMenu()
   if (!activePayload) return []
-  const orderedPayloads = [
+  return [
     ...payloads.filter((payload) => payload !== activePayload),
     activePayload,
   ]
-  registerRestoredProjectDirectories(orderedPayloads)
-  return orderedPayloads
-}
-
-function registerRestoredProjectDirectories(payloads) {
-  for (const payload of payloads) {
-    if (!payload.projectDirectory) continue
-    if (payload.projectId) projectDirectoriesById.set(payload.projectId, payload.projectDirectory)
-  }
 }
 
 function startupRestoreProjectPaths() {
@@ -902,7 +890,7 @@ async function openRecentProject(filePath, focusedWindow) {
   try {
     const projectPackage = await readProjectPackageWithValidation(filePath)
     await rememberRecentProject(filePath)
-    activateProjectDirectory(projectPackage.projectId, projectPackage.projectDirectory)
+    currentProjectId = projectPackage.projectId
     const targetWindow = focusedWindow ?? BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     if (targetWindow) {
       targetWindow.webContents.send("rxncanvas:open-project-content", {
@@ -995,7 +983,7 @@ ipcMain.handle("rxncanvas:import-source-files", (_event, payload) => {
 })
 
 async function importProjectSourceFiles(payload) {
-  let files = Array.isArray(payload?.files)
+  const files = Array.isArray(payload?.files)
     ? payload.files.map(importSourceFilePayload).filter(Boolean)
     : []
   if (files.length === 0) {
@@ -1003,85 +991,65 @@ async function importProjectSourceFiles(payload) {
   }
 
   const projectId = typeof payload?.projectId === "string" && payload.projectId ? payload.projectId : null
-  const projectDirectory = projectDocuments?.get(projectId)?.projectDirectory
-  if (!projectDirectory) return invalidEngineInput("Source import requires an open project.")
-  const warnings = []
-  const importRequests = registerSourceImportRequests(projectDirectory, projectId, files)
+  const session = projectDocuments?.get(projectId)
+  if (!session || session.closing) return invalidEngineInput("Source import requires an open project.")
+  const projectDirectory = session.projectDirectory
+  const importRequests = registerSourceImportRequests(projectDirectory, files)
 
-  const previewFiles = await Promise.all(files.map(async file => {
-    const preview = importSourceFileForPreview(file)
-    if (!preview.parseSourcePath) return { ...preview, error: { code: "source_missing", message: "The original file is unavailable." } }
-    const stats = await fs.stat(preview.parseSourcePath, { bigint: true })
-    return { ...preview, identity: statIdentity(stats) }
-  }))
-  const parseTargets = previewFiles.filter((file) => !file.error)
-  if (parseTargets.length === 0) {
-    return {
-      ok: true,
-      data: {
-        files: previewFiles.map(importSourceFileRendererPayload),
-      },
-      ...(warnings.length > 0 ? { warnings } : {}),
+  const snapshotDirectory = await fs.mkdtemp(path.join(projectDirectory, "import-"))
+  try {
+    const previewFiles = []
+    for (const [index, file] of files.entries()) {
+      if (!file.sourcePath) {
+        previewFiles.push({ ...file, error: { code: "source_missing", message: "The original file is unavailable." } })
+        continue
+      }
+      try {
+        const snapshotPath = path.join(snapshotDirectory, String(index), path.basename(file.name))
+        const snapshot = await snapshotSource(file.sourcePath, snapshotPath)
+        previewFiles.push({ ...file, ...snapshot, parseSourcePath: snapshotPath })
+      } catch (error) {
+        previewFiles.push({ ...file, error: { code: "source_materialize_failed", message: error instanceof Error ? error.message : String(error) } })
+      }
     }
-  }
+    const parseTargets = previewFiles.filter((file) => !file.error)
+    if (parseTargets.length === 0) {
+      return { ok: true, data: { files: previewFiles.map(importSourceFileRendererPayload) } }
+    }
 
-  const preview = await runEngineRequest({
-    command: "import.preview",
-    files: parseTargets.map((file) => ({
-      name: file.name,
-      size: file.size,
-      preview: file.preview,
-      ...(file.parseSourcePath ? { sourcePath: file.parseSourcePath } : {}),
-    })),
-  }, { timeoutMs: 60000 })
+    const preview = await runEngineRequest({
+      command: "import.preview",
+      files: parseTargets.map((file) => ({
+        name: file.name,
+        size: file.size,
+        preview: file.preview,
+        sourcePath: file.parseSourcePath,
+      })),
+    }, { timeoutMs: 60000 })
 
-  if (!preview.ok || !Array.isArray(preview.data?.files)) {
-    return {
-      ok: true,
-      data: {
-        files: previewFiles.map(importSourceFileRendererPayload),
-      },
-      warnings: [
-        ...warnings,
-        {
+    if (!preview.ok || !Array.isArray(preview.data?.files)) {
+      return {
+        ok: true,
+        data: { files: previewFiles.map(importSourceFileRendererPayload) },
+        warnings: [{
           code: preview.error?.code || "import_preview_failed",
           message: preview.error?.message || "The local parser did not return import preview data.",
-        },
-      ],
+        }],
+      }
     }
-  }
 
-  return {
-    ok: true,
-    data: {
-      files: await parsedImportSourceFilePayloads({
-        files: previewFiles,
-        parseTargets,
-        previewFiles: preview.data.files,
-        projectDirectory,
-        importRequests,
-      }),
-    },
-    ...(warnings.length > 0 ? { warnings } : {}),
+    const parseResults = new Map(parseTargets.map((file, index) => [file, preview.data.files[index]?.parse]))
+    const results = await parsedImportSourceFilePayloads(previewFiles, parseResults, projectId, importRequests)
+    return { ok: true, data: { files: results } }
+  } finally {
+    await fs.rm(snapshotDirectory, { recursive: true, force: true, maxRetries: 3 })
   }
 }
 
-async function parsedImportSourceFilePayloads({
-  files,
-  parseTargets,
-  previewFiles,
-  projectDirectory,
-  importRequests,
-}) {
-  const parseResultsByFile = new Map()
-  parseTargets.forEach((file, index) => {
-    parseResultsByFile.set(file.id, previewFiles[index] ?? null)
-  })
-
+async function parsedImportSourceFilePayloads(files, parseResults, projectId, importRequests) {
   return Promise.all(files.map(async (file, index) => {
     if (file.error) return importSourceFileRendererPayload(file)
-    const previewFile = parseResultsByFile.get(file.id)
-    const parse = previewFile?.parse
+    const parse = parseResults.get(file)
     const rejection = desktopImportParseRejection(parse)
     if (rejection) {
       return {
@@ -1090,20 +1058,12 @@ async function parsedImportSourceFilePayloads({
         error: rejection,
       }
     }
-    if (!projectDirectory) {
-      return {
-        ...importSourceFileRendererPayload(file),
-        parse,
-      }
-    }
-
     const importRequest = importRequests[index]
     if (!isLatestSourceImportRequest(importRequest)) {
       return supersededImportSourceFilePayload(file, parse)
     }
 
     try {
-      const projectId = [...projectDirectoriesById].find(([, directory]) => directory === projectDirectory)?.[0]
       const materialized = await projectDocuments.request(projectId, "stageBytes", { filePath: file.parseSourcePath, identity: file.identity })
       if (!isLatestSourceImportRequest(importRequest)) return supersededImportSourceFilePayload(file, parse)
       return { id: file.id, name: file.name, size: materialized.size, preview: "", checksum: materialized.checksum,
@@ -1124,8 +1084,8 @@ async function parsedImportSourceFilePayloads({
   }))
 }
 
-function registerSourceImportRequests(projectDirectory, projectId, files) {
-  const projectKey = projectDirectory ? path.resolve(projectDirectory) : (projectId || "unbound-project")
+function registerSourceImportRequests(projectDirectory, files) {
+  const projectKey = path.resolve(projectDirectory)
   return files.map((file) => {
     const key = `${projectKey}\0${file.name.trim().toLowerCase()}`
     sourceImportGeneration += 1
@@ -1247,21 +1207,10 @@ function importSourceFilePayload(file) {
   }
 }
 
-function importSourceFileForPreview(file) {
-  const sourcePath = typeof file.sourcePath === "string" && path.isAbsolute(file.sourcePath) ? file.sourcePath : null
-  return {
-    id: file.id,
-    name: file.name,
-    size: Number.isFinite(file.size) ? file.size : 0,
-    preview: typeof file.preview === "string" ? file.preview : "",
-    ...(typeof file.storedPath === "string" ? { storedPath: file.storedPath } : {}),
-    ...(sourcePath ? { sourcePath, parseSourcePath: sourcePath } : {}),
-  }
-}
-
 function importSourceFileRendererPayload(file) {
   const {
     parseSourcePath: _parseSourcePath,
+    identity: _identity,
     ...rest
   } = file
   if (rest.storedPath) delete rest.sourcePath
@@ -1370,7 +1319,7 @@ ipcMain.handle("rxncanvas:open-project-package", async () => {
   if (documents !== projectDocuments) return { canceled: true }
   const opened = await readProjectPackageWithValidation(filePath, documents)
   if (documents !== projectDocuments) return { canceled: true }
-  activateProjectDirectory(opened.projectId, opened.projectDirectory)
+  currentProjectId = opened.projectId
   await rememberRecentProject(filePath)
   return { ...opened, canceled: false, filePath }
 })
@@ -1391,7 +1340,7 @@ ipcMain.handle("rxncanvas:get-startup-project-content", async () => {
 
 ipcMain.handle("rxncanvas:create-project", async (_event, payload) => {
   const created = await projectDocuments.create(payload.projectId, payload.changes)
-  activateProjectDirectory(created.projectId, created.projectDirectory)
+  currentProjectId = created.projectId
   return { ...created, canceled: false }
 })
 
@@ -1439,8 +1388,6 @@ ipcMain.handle("rxncanvas:set-active-project", async (_event, payload) => {
   const session = projectDocuments.get(projectId)
   if (!session) return { ok: false }
   currentProjectId = projectId
-  currentProjectDirectory = session.projectDirectory
-  projectDirectoriesById.set(projectId, session.projectDirectory)
   if (session.filePath) await rememberRecentProject(session.filePath)
   return { ok: true, projectDirectory: session.projectDirectory }
 })
@@ -1464,11 +1411,7 @@ ipcMain.handle("rxncanvas:forget-project", async (_event, payload) => {
     throw error
   }
   if (documents !== projectDocuments) return { ok: true }
-  projectDirectoriesById.delete(projectId)
-  if (currentProjectId === projectId) {
-    currentProjectId = null
-    currentProjectDirectory = null
-  }
+  if (currentProjectId === projectId) currentProjectId = null
   return { ok: true, projectDirectory: session.projectDirectory }
 })
 
@@ -1606,16 +1549,6 @@ async function readProjectPackageWithValidation(filePath, documents = projectDoc
 async function readDesktopSourceFile(filePath) {
   const stats = await fs.stat(filePath)
   return { name: path.basename(filePath), size: stats.size, preview: "", sourcePath: filePath }
-}
-
-function activateProjectDirectory(projectId, projectDirectory) {
-  currentProjectId = projectId ?? currentProjectId
-  if (!projectDirectory) {
-    currentProjectDirectory = null
-    return
-  }
-  currentProjectDirectory = projectDirectory
-  if (projectId) projectDirectoriesById.set(projectId, projectDirectory)
 }
 
 function projectLifecycleGeneration(projectId) {

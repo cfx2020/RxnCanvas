@@ -103,26 +103,24 @@
   .compare-bar {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--rxn-space-1);
     width: 100%;
     min-width: 0;
     -webkit-app-region: no-drag;
   }
-  .compare-bar [data-slot="segmented-control"] {
-    height: 28px;
-  }
-  .compare-bar [data-slot="segmented-control"] button {
-    height: 24px;
-    padding-inline: 8px;
-    font-size: var(--rxn-font-small);
-  }
   .compare-count { display: flex; align-items: center; gap: 2px; }
-  .compare-step { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-  .compare-position { min-width: 46px; text-align: center; font-size: var(--rxn-font-small); font-weight: var(--rxn-weight-strong); font-variant-numeric: tabular-nums; color: var(--rxn-ink); white-space: nowrap; }
+  .compare-step { display: flex; align-items: center; gap: 2px; margin-left: auto; min-width: 0; }
+  .compare-position { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 2px; min-width: 46px; overflow: hidden; font-size: var(--rxn-font-small); line-height: 1.2; font-weight: var(--rxn-weight-strong); font-variant-numeric: tabular-nums; color: var(--rxn-ink); white-space: nowrap; }
   .compare-position span { font-weight: var(--rxn-weight-medium); color: var(--rxn-ink-faint); }
+  @container right-sidebar (max-width: 310px) {
+    .right-sidebar-subbar { padding-inline: var(--rxn-space-1); }
+    .compare-bar { gap: 2px; }
+    .compare-count, .compare-step { gap: 0; }
+    .compare-position { min-width: 0; font-size: var(--rxn-font-caption); }
+  }
 
   /* Comparison panel body inside unified right sidebar. */
-  .compare { display: grid; grid-template-rows: minmax(0, 1fr) auto; width: 100%; height: 100%; min-width: 0; min-height: 0; background: var(--rxn-surface-solid); }
+  .compare { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; width: 100%; height: 100%; min-width: 0; min-height: 0; background: var(--rxn-surface-solid); }
   .compare-cards { display: grid; grid-auto-rows: minmax(0, 1fr); min-height: 0; }
 
   .structure-card {
@@ -140,12 +138,12 @@
   .structure-head {
     display: flex;
     align-items: center;
-    gap: var(--rxn-space-1);
+    gap: calc(var(--rxn-space-1) / 2);
     min-width: 0;
     padding: 6px var(--rxn-space-1) var(--rxn-space-1) var(--rxn-space-2);
     line-height: 1.25;
   }
-  .structure-name { display: flex; align-items: center; gap: var(--rxn-space-1); margin: 0; min-width: 0; font-size: var(--rxn-font-label); font-weight: var(--rxn-weight-strong); color: var(--rxn-ink-strong); }
+  .structure-name { display: flex; flex: 1 1 auto; align-items: center; gap: var(--rxn-space-1); margin: 0; min-width: 0; font-size: var(--rxn-font-label); font-weight: var(--rxn-weight-strong); color: var(--rxn-ink-strong); }
   .structure-series-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--series); }
   .structure-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .structure-energy { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; font-size: var(--rxn-font-ui); font-weight: var(--rxn-weight-strong); color: var(--rxn-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -159,6 +157,37 @@
   .structure-barrier { position: absolute; left: 16px; bottom: 10px; display: inline-flex; align-items: baseline; margin: 0; padding: 3px 9px; border-radius: var(--rxn-radius-pill); background: var(--rxn-accent-soft); font-size: var(--rxn-font-small); color: var(--rxn-accent-strong); font-variant-numeric: tabular-nums; cursor: default; }
   .structure-barrier b { font-size: var(--rxn-font-body); font-weight: var(--rxn-weight-strong); }
   .structure-edited { position: absolute; right: 12px; bottom: 12px; padding: 2px 8px; border-radius: var(--rxn-radius-pill); background: var(--rxn-warning-soft); color: var(--rxn-warning); font-size: var(--rxn-font-caption); font-weight: var(--rxn-weight-strong); letter-spacing: var(--rxn-tracking-label); text-transform: uppercase; }
+
+  :scope.comparison-popup .compare-bar {
+    gap: var(--rxn-space-3);
+    padding: var(--rxn-space-2) var(--rxn-space-3);
+    border-bottom: 1px solid var(--rxn-line);
+  }
+  :scope.comparison-popup:where(body:has(.app-shell.is-macos-desktop:not(.is-window-fullscreen)) *) .compare-bar {
+    padding-inline-start: 84px;
+  }
+  :scope.comparison-popup .compare-cards {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(min(100%, 280px), 1fr);
+    grid-template-rows: minmax(360px, 1fr);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  :scope.comparison-popup .structure-card {
+    container-type: inline-size;
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr);
+    border-bottom: 0;
+  }
+  :scope.comparison-popup .structure-card + .structure-card { border-inline-start: 1px solid var(--rxn-line); }
+  :scope.comparison-popup .structure-head { padding: var(--rxn-space-2) var(--rxn-space-3); }
+  /* 3Dmol fits the molecule to the viewer height, even in portrait columns. */
+  :scope.comparison-popup .structure-orbit { max-height: calc(100cqw - 2 * var(--rxn-space-3)); margin-block: auto; }
+  .structure-vibrations { border-top: 1px solid var(--rxn-line); }
+  @media (max-width: 575px) {
+    :scope.comparison-popup .compare-bar { gap: var(--rxn-space-1); }
+    :scope.comparison-popup .compare-cards { grid-auto-columns: 100%; scroll-snap-type: x proximity; }
+    :scope.comparison-popup .structure-card { scroll-snap-align: start; }
+  }
 
   .route-strip { overflow-x: auto; padding: 8px 10px 10px; border-top: 1px solid var(--rxn-line); scrollbar-width: thin; }
   .route-strip ol { display: flex; align-items: center; width: max-content; margin: 0; padding: 0; list-style: none; }

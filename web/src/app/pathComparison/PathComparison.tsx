@@ -16,7 +16,7 @@ import { NodeInspector, sourceFileForNode, sourceFilesForNode, type ComparisonRi
 import { cloneCanvasAnnotations } from '../projectWorkspace'
 import type { CanvasAnnotation, CanvasTextAnnotation, FlowEdge, FlowNode, Point, SourceFile } from '@/domain/projectPackages'
 import type { SourceParseResult } from '@/domain/sourceParseTypes'
-import { CompareControlsBar, ComparePanel, type Mode } from './ComparePanel'
+import { ComparePanel, type Mode } from './ComparePanel'
 import { EnergyMap } from './EnergyMap'
 import { buildComparisonModel, clampStart, convert, numberText, quantity, routeMaxBarrier, unitLabel, windowAround, type Model, type Phase, type Route, type Unit } from './model'
 import './comparison.css'
@@ -26,6 +26,9 @@ type ComparisonSettings = {
   start: number | null
   size: 2 | 3
   mode: Mode
+  linkedStructures: boolean
+  structureSelections: { nodeId: string; routeKey: string | null }[]
+  activeStructureIndex: number
 }
 
 type ComparisonAnnotationSnapshot = {
@@ -188,9 +191,10 @@ export default function PathComparison({
   onOpenSourceFile?: (fileId: string) => void | Promise<void>
   onEdit: (id: string, from: HTMLElement) => void; onReset: (id: string) => void
 }) {
-  const [view, setView] = useState<ComparisonSettings>(() => presentation.current.settings ?? {
-    routeKey: null, start: null, size: 3, mode: '2d',
-  })
+  const [view, setView] = useState<ComparisonSettings>(() => ({
+    routeKey: null, start: null, size: 3, mode: '2d', linkedStructures: true, structureSelections: [], activeStructureIndex: 0,
+    ...presentation.current.settings,
+  }))
   const [draftTextAnnotation, setDraftTextAnnotation] = useState<CanvasTextAnnotation | null>(null)
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(() => presentation.current.selectedAnnotationId ?? null)
   const [editingAnnotationId, setEditingAnnotationId] = useState<string | null>(null)
@@ -214,8 +218,23 @@ export default function PathComparison({
 
   const model = useMemo(() => buildComparisonModel(nodes, edges), [nodes, edges])
   const sources = useMemo(() => new Map(files.map(file => [file.id, file])), [files])
+  const routesByState = useMemo(() => {
+    const routes = new Map<string, Route[]>()
+    for (const item of model.routes) {
+      for (const id of item.ids) {
+        const matches = routes.get(id) ?? []
+        matches.push(item)
+        routes.set(id, matches)
+      }
+    }
+    return routes
+  }, [model])
+  const structureOptions = useMemo(() => model.states.map(state => {
+    const paths = routesByState.get(state.id) ?? []
+    const names = paths.slice(0, 2).map(item => item.name).join(' · ')
+    return { value: state.id, label: state.name, detail: paths.length > 2 ? `${names} · +${paths.length - 2} routes` : names }
+  }), [model, routesByState])
   const route = model.routes.find(item => item.key === view.routeKey) ?? model.routes[0]
-  const pickedCard = useRef<string | null>(null)
   const [preview, setPreview] = useState<Route | null>(null)
   const [focus, setFocus] = useState<string | null>(null)
   const [hover, setHover] = useState<string | null>(null)
@@ -420,37 +439,82 @@ export default function PathComparison({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [deleteAnnotation, editingAnnotationId, redo, selectedAnnotationId, undo])
 
-  useLayoutEffect(() => {
-    const id = pickedCard.current
-    pickedCard.current = null
-    if (!id) return
-    const cards = sidebarHost?.querySelector<HTMLElement>('.compare-cards')
-    if (!cards || cards.scrollWidth <= cards.clientWidth) return
-    const card = Array.from(cards.children).find(child => child.getAttribute('data-node') === id)
-    if (card) cards.scrollLeft += card.getBoundingClientRect().left - cards.getBoundingClientRect().left
-  }, [sidebarHost, view])
-
   let content
   let routeMenuPortal: React.ReactNode = null
-  let controlsPortal: React.ReactNode = null
   let sidebarPortal: React.ReactNode = null
   if (!route) {
     content = <EmptyState className="comparison-empty" icon={GitCompareArrows} title="No path states on this canvas" />
   } else {
-    const { size, mode } = view
+    const { size, mode, linkedStructures } = view
     const { energySource: phase, outputUnit: unit, decimalPlaces: decimals = defaultEnergyDecimalPlaces(unit) } = energy
-    const initialStart = (r: Route) => windowAround(Math.max(r.start, r.ids.findIndex((id, i) => i >= r.start && model.byId.get(id)!.ts)), size, r.ids.length)
+    const initialIndex = (r: Route) => Math.max(r.start, r.ids.findIndex((id, i) => i >= r.start && model.byId.get(id)!.ts))
+    const initialStart = (r: Route) => windowAround(initialIndex(r), size, r.ids.length)
     const start = clampStart(view.routeKey === route.key && view.start !== null ? view.start : initialStart(route), size, route.ids.length)
-    const windowIds = route.ids.slice(start, start + size)
+    const linkedIds = route.ids.slice(start, start + size)
+    const routeFor = (id: string, preferred: Route | undefined = route) => preferred?.ids.includes(id) ? preferred : routesByState.get(id)?.[0]
+    const structureSelections = Array.from({ length: Math.min(3, model.states.length) }, (_, index) => {
+      const saved = linkedStructures ? undefined : view.structureSelections[index]
+      const nodeId = saved && model.byId.has(saved.nodeId) ? saved.nodeId : linkedIds[index] ?? model.states[index].id
+      const preferred = model.routes.find(item => item.key === saved?.routeKey) ?? route
+      return { nodeId, routeKey: routeFor(nodeId, preferred)?.key ?? null }
+    })
+    const activeStructureIndex = Math.min(view.activeStructureIndex, size - 1, structureSelections.length - 1)
+    const activeSelection = structureSelections[activeStructureIndex]
+    const structures = linkedStructures
+      ? linkedIds.map(id => ({ state: model.byId.get(id)!, route }))
+      : structureSelections.slice(0, size).map(({ nodeId, routeKey }) => ({ state: model.byId.get(nodeId)!, route: model.routes.find(item => item.key === routeKey) }))
+    const windowIds = structures.map(({ state }) => state.id)
+    const navigationIndex = linkedStructures ? start : Math.max(0, route.ids.indexOf(activeSelection.nodeId))
+    const activeId = hover ?? (linkedStructures ? focus : activeSelection.nodeId)
     const change = (patch: Partial<ComparisonSettings>) => setView(current => ({ ...current, routeKey: route.key, start, ...patch }))
+    const selectStructure = (index: number, id: string, preferred = route) => {
+      if (!model.byId.has(id)) return
+      const selectedRoute = routeFor(id, preferred)
+      const selections = [...structureSelections]
+      selections[index] = { nodeId: id, routeKey: selectedRoute?.key ?? null }
+      change({ structureSelections: selections, activeStructureIndex: index, routeKey: selectedRoute?.key ?? route.key,
+        start: selectedRoute ? windowAround(selectedRoute.ids.indexOf(id), size, selectedRoute.ids.length) : start })
+      setPreview(null)
+      setFocus(id)
+    }
     const choose = (r: Route, id?: string) => {
-      pickedCard.current = id ?? null
+      if (!linkedStructures) {
+        selectStructure(activeStructureIndex, id ?? r.ids[initialIndex(r)], r)
+        return
+      }
       change({ routeKey: r.key, start: id ? windowAround(r.ids.indexOf(id), size, r.ids.length) : initialStart(r) })
       setPreview(null); setFocus(id ?? null)
     }
-    const move = (index: number) => change({ start: clampStart(index, size, route.ids.length) })
+    const move = (index: number) => {
+      if (linkedStructures) change({ start: clampStart(index, size, route.ids.length) })
+      else selectStructure(activeStructureIndex, route.ids[clampStart(index, 1, route.ids.length)])
+    }
+    const toggleLink = () => {
+      if (linkedStructures) {
+        const activeIndex = Math.max(0, linkedIds.indexOf(focus ?? ''))
+        change({ linkedStructures: false, structureSelections, activeStructureIndex: activeIndex })
+        setFocus(structureSelections[activeIndex].nodeId)
+      } else {
+        const selectedRoute = structures[activeStructureIndex].route ?? route
+        change({ linkedStructures: true, routeKey: selectedRoute.key,
+          start: windowAround(selectedRoute.ids.indexOf(activeSelection.nodeId), size, selectedRoute.ids.length) })
+        setFocus(activeSelection.nodeId)
+      }
+      setPreview(null)
+    }
+    const resizeStructures = (nextSize: 2 | 3) => {
+      if (linkedStructures) {
+        change({ size: nextSize, start: clampStart(start, nextSize, route.ids.length) })
+        return
+      }
+      const index = Math.min(activeStructureIndex, nextSize - 1)
+      const selection = structureSelections[index]
+      change({ size: nextSize, structureSelections, activeStructureIndex: index, routeKey: selection.routeKey ?? route.key })
+      setFocus(selection.nodeId)
+    }
     const findRoute = (from: string, to?: string) => {
-      const matches = (r: Route) => to === undefined ? r.ids.includes(from) : r.ids.some((id, i) => id === from && r.ids[i + 1] === to)
+      if (to === undefined) return routeFor(from)
+      const matches = (r: Route) => r.ids.some((id, i) => id === from && r.ids[i + 1] === to)
       return matches(route) ? route : model.routes.find(matches)
     }
     if (toolbarExtraHost) {
@@ -462,23 +526,8 @@ export default function PathComparison({
         toolbarExtraHost,
       )
     }
-    if (shouldRenderSidebar && controlsHost && rightTab === 'structure') {
-      controlsPortal = createPortal(
-        <CompareControlsBar
-          mode={mode}
-          size={size}
-          start={start}
-          shownCount={windowIds.length}
-          totalCount={route.ids.length}
-          onMode={nextMode => change({ mode: nextMode })}
-          onSize={n => change({ size: n === 2 ? 2 : 3, start: clampStart(start, n, route.ids.length) })}
-          onMove={move}
-        />,
-        controlsHost,
-      )
-    }
     if (shouldRenderSidebar && sidebarHost) {
-      const inspectedId = hover ?? focus ?? windowIds[0] ?? null
+      const inspectedId = activeId ?? windowIds[0] ?? null
       const inspectedNode = inspectedId ? model.byId.get(inspectedId)?.node ?? null : null
       const inspectedRow = inspectedNode ? rows.find((item) => item.nodeId === inspectedNode.id) ?? null : null
       sidebarPortal = createPortal(
@@ -487,8 +536,11 @@ export default function PathComparison({
             <ComparePanel
               model={model}
               route={route}
-              start={start}
+              start={navigationIndex}
               size={size}
+              structures={structures}
+              selectionOptions={linkedStructures ? undefined : structureOptions}
+              activeIndex={activeStructureIndex}
               phase={phase}
               unit={unit}
               decimals={decimals}
@@ -496,10 +548,18 @@ export default function PathComparison({
               sources={sources}
               abbreviateGroups={abbreviateGroups}
               hydrate={hydrate}
-              activeId={hover ?? focus}
+              activeId={activeId}
               visible={showStructures}
+              controlsHost={controlsHost}
+              onMode={nextMode => change({ mode: nextMode })}
+              onSize={resizeStructures}
+              onToggleLink={toggleLink}
               onMove={move}
-              onActivate={setFocus}
+              onActivate={(index, id) => {
+                if (linkedStructures) setFocus(id)
+                else selectStructure(index, id, structures[index].route)
+              }}
+              onSelect={selectStructure}
               onHover={setHover}
               onEdit={(state, from) => onEdit(state.id, from)}
               onReset={onReset}
@@ -536,15 +596,19 @@ export default function PathComparison({
     }
     content = <div className="studio-body">
       <EnergyMap model={model} phase={phase} unit={unit} decimals={decimals} route={route} previewRoute={preview && model.routes.includes(preview) ? preview : null}
-        windowIds={windowIds} focusId={hover ?? focus} presentation={presentation}
+        windowIds={windowIds} focusId={activeId} presentation={presentation}
         tool={tool}
         annotations={visibleAnnotations}
         selectedAnnotationId={selectedAnnotationId}
         editingAnnotationId={editingAnnotationId}
         plotCenterRef={plotCenterRef}
-        onPickState={id => { const r = findRoute(id); if (r) choose(r, id) }} onPickEdge={e => { const r = findRoute(e.from, e.to); if (r) choose(r, e.to) }}
+        onPickState={id => {
+          const r = findRoute(id)
+          if (r) choose(r, id)
+          else if (!linkedStructures) selectStructure(activeStructureIndex, id)
+        }} onPickEdge={e => { const r = findRoute(e.from, e.to); if (r) choose(r, e.to) }}
         onPreview={target => setPreview(!target ? null : ('edge' in target ? findRoute(target.edge.from, target.edge.to) : findRoute(target.state)) ?? null)}
-        onStep={d => move(start + d)} onCycleRoute={d => choose(model.routes[(model.routes.indexOf(route) + d + model.routes.length) % model.routes.length])}
+        onStep={d => move(navigationIndex + d)} onCycleRoute={d => choose(model.routes[(model.routes.indexOf(route) + d + model.routes.length) % model.routes.length])}
         onClearFocus={() => setFocus(null)}
         onSelectAnnotation={setSelectedAnnotationId}
         onCreateTextAnnotation={createTextAnnotation}
@@ -559,7 +623,6 @@ export default function PathComparison({
   }
   return <TooltipProvider delayDuration={300} disableHoverableContent>
     {routeMenuPortal}
-    {controlsPortal}
     {sidebarPortal}
     <div className="comparison-panel">
       {content}

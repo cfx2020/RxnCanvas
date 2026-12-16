@@ -2,7 +2,7 @@
 doc_type: spec
 slug: core-platform
 status: current
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-08
 tags: [python, parser, ipc, persistence]
 ---
 
@@ -21,6 +21,8 @@ tags: [python, parser, ipc, persistence]
 ## 解析
 
 完整文件入口的读取上限为 512 MiB。缺少原文件、超限或 cclib 失败都返回明确失败信息。
+
+桌面导入先在本地工作目录冻结原始快照，保留原文件名和扩展名，Python 解析与来源库 `stageBytes` 使用同一份快照。捕获期间检测到大小或内容变化时拒绝导入。仅文件身份元数据变化时，复读核对字节相同且最终检查稳定即可继续。捕获完成后外部原文件的后续变化不影响本次解析和暂存版本。导入流程在 `finally` 中清理临时快照，关闭项目或窗口时先等待导入任务清理。
 
 - Gaussian/ORCA 的标准结构、SCF 能量、自由能、basis count 从 cclib 获取；SCF 的 eV 值转换为 Hartree。
 - Python 文本解析补充 termination、CPU/elapsed、Gaussian route 和 opt+freq continuation 等应用元数据，并处理 XYZ 与 extxyz 文本。
