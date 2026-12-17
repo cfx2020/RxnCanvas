@@ -4,6 +4,13 @@ All notable user-visible changes are recorded here.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-17
+
+- Parse and store the same source snapshot during desktop imports so metadata-only changes no longer interrupt the import.
+- Unlink structure selections in Path Comparison to choose each structure independently. Relink to show the neighbors of the active structure.
+- Maximize the comparison panel to view two or three structures side by side, with 2D drawings above their 3D models.
+- Match exported PNG layouts to Path Comparison and link relative energies to absolute values with Excel formulas.
+
 ## [0.2.2] - 2026-12-15
 
 - Align barrier arrows with transition state names in Path Comparison and keep barrier values clear of sloping reaction paths.
