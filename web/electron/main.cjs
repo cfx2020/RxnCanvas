@@ -677,10 +677,15 @@ function installRuntimeSmokeExit(window) {
           poll()
         })
       `)
-      const exportItem = Menu.getApplicationMenu()?.getMenuItemById("export")
+      const menu = Menu.getApplicationMenu()
+      const exportItem = menu?.getMenuItemById("export")
       const exportFormats = exportItem?.submenu?.items.map((item) => item.label).join("|")
       if (exportItem?.label !== "Export" || exportFormats !== "PNG|XLSX|CDXML") {
         throw new Error("File > Export must expose native PNG, XLSX, CDXML submenu items")
+      }
+      const editRoles = menu?.getMenuItemById("edit")?.submenu?.items.map((item) => item.role)
+      if (!["cut", "copy", "paste", "selectall"].every((role) => editRoles?.includes(role))) {
+        throw new Error("Edit menu must expose native Cut, Copy, Paste and Select All actions")
       }
       finish(0, `RXNCANVAS_DESKTOP_RUNTIME_SMOKE_OK ${result.engineVersion} ${result.runtime} cclib=${result.cclibVersion}`)
     } catch (error) {
@@ -754,6 +759,17 @@ function installApplicationMenu() {
         },
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    {
+      id: "edit",
+      label: "Edit",
+      submenu: [
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { type: "separator" },
+        { role: "selectAll" },
       ],
     },
     {

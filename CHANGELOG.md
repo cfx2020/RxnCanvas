@@ -4,6 +4,10 @@ All notable user-visible changes are recorded here.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-19
+
+- Restore Command+A, Command+C, Command+X and Command+V when editing node titles and other text fields on macOS.
+
 ## [0.2.3] - 2026-12-17
 
 - Parse and store the same source snapshot during desktop imports so metadata-only changes no longer interrupt the import.

@@ -8,7 +8,12 @@ const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8")
 const smokeSource = mainSource.match(/function installRuntimeSmokeExit\(window\) \{[\s\S]*?\n\}/)?.[0]
 assert.ok(smokeSource, "runtime smoke handler missing")
 
-async function runSmoke(t, { delayMs, response, rendererHangs = false }) {
+async function runSmoke(t, {
+  delayMs,
+  response = { ok: true, data: { files: [{ parse: { parsed: true, parseScope: "full-file" } }] } },
+  rendererHangs = false,
+  editRoles = ["cut", "copy", "paste", "selectall"],
+}) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] })
   const handlers = new Map()
   const messages = []
@@ -28,10 +33,13 @@ async function runSmoke(t, { delayMs, response, rendererHangs = false }) {
     app: { getPath: () => "/tmp", exit: (code) => exits.push(code) },
     Menu: {
       getApplicationMenu: () => ({
-        getMenuItemById: () => ({
-          label: "Export",
-          submenu: { items: ["PNG", "XLSX", "CDXML"].map((label) => ({ label })) },
-        }),
+        getMenuItemById: (id) => ({
+          export: {
+            label: "Export",
+            submenu: { items: ["PNG", "XLSX", "CDXML"].map((label) => ({ label })) },
+          },
+          edit: { submenu: { items: editRoles.map((role) => ({ role })) } },
+        })[id],
       }),
     },
     path,
@@ -79,10 +87,7 @@ async function runSmoke(t, { delayMs, response, rendererHangs = false }) {
 }
 
 test("runtime smoke accepts a cold engine that responds within the startup budget", async (t) => {
-  const result = await runSmoke(t, {
-    delayMs: 21000,
-    response: { ok: true, data: { files: [{ parse: { parsed: true, parseScope: "full-file" } }] } },
-  })
+  const result = await runSmoke(t, { delayMs: 21000 })
   assert.deepEqual(result.exits, [0])
   assert.equal(result.rendererChecks, 1)
   assert.match(result.messages[0], /RXNCANVAS_DESKTOP_RUNTIME_SMOKE_OK/)
@@ -98,12 +103,14 @@ test("runtime smoke reports engine failures without retrying", async (t) => {
   assert.match(result.messages[0], /engine_unavailable/)
 })
 
+test("runtime smoke rejects an Edit menu missing Paste", async (t) => {
+  const result = await runSmoke(t, { delayMs: 1, editRoles: ["cut", "copy", "selectall"] })
+  assert.deepEqual(result.exits, [1])
+  assert.match(result.messages[0], /Edit menu.*Paste/)
+})
+
 test("runtime smoke enforces the total deadline across engine and renderer startup", async (t) => {
-  const result = await runSmoke(t, {
-    delayMs: 1000,
-    response: { ok: true, data: { files: [{ parse: { parsed: true, parseScope: "full-file" } }] } },
-    rendererHangs: true,
-  })
+  const result = await runSmoke(t, { delayMs: 1000, rendererHangs: true })
   assert.deepEqual(result.exits, [1])
   assert.equal(result.rendererChecks, 1)
   assert.match(result.messages[0], /did not complete within 45000ms/)
