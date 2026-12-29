@@ -7,9 +7,7 @@ const THEME_KEY = 'rxncanvas-theme'
 export const language = ref('zh')
 export const theme = ref('light')
 
-export function useSiteContent() {
-  return computed(() => siteContent[language.value])
-}
+export const content = computed(() => siteContent[language.value])
 
 let initialized = false
 
@@ -32,17 +30,17 @@ function savePreference(key, value) {
 function applyTheme(value) {
   theme.value = value
   document.documentElement.dataset.theme = value
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value === 'dark' ? '#0b1b24' : '#f5f8fa')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value === 'dark' ? '#0a111e' : '#f6faff')
 }
 
 function applyLanguage(value) {
-  const nextContent = siteContent[value]
   language.value = value
+  const { meta } = content.value
   document.documentElement.lang = value === 'zh' ? 'zh-CN' : 'en'
-  document.title = nextContent.meta.title
-  document.querySelector('meta[name="description"]')?.setAttribute('content', nextContent.meta.description)
-  document.querySelector('meta[property="og:title"]')?.setAttribute('content', nextContent.meta.title)
-  document.querySelector('meta[property="og:description"]')?.setAttribute('content', nextContent.meta.description)
+  document.title = meta.title
+  document.querySelector('meta[name="description"]')?.setAttribute('content', meta.description)
+  document.querySelector('meta[property="og:title"]')?.setAttribute('content', meta.title)
+  document.querySelector('meta[property="og:description"]')?.setAttribute('content', meta.description)
 }
 
 export function initializeSitePreferences() {

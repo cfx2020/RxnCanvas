@@ -1,5 +1,13 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": ".vitepress/dist",
-  "framework": "vitepress"
+  "framework": "vitepress",
+  "headers": [
+    {
+      "source": "/assets/rxncanvas-m6-v4(.*).mp4",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=604800, immutable" }
+      ]
+    }
+  ]
 }
