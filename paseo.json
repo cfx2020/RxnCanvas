@@ -1,0 +1,14 @@
+{
+  "scripts": {
+    "site": {
+      "type": "service",
+      "command": "npm --prefix site run dev -- --port $PASEO_PORT --strictPort",
+      "port": 5174
+    },
+    "workbench": {
+      "type": "service",
+      "command": "npm --prefix web run dev -- --port $PASEO_PORT --strictPort",
+      "port": 5173
+    }
+  }
+}
