@@ -4,6 +4,11 @@ All notable user-visible changes are recorded here.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-30
+
+- Simplify the welcome screen with New project and Open project buttons that adapt to the window width, and list the supported import formats.
+- Explore the workbench on the bilingual product site with zoomable screenshots, light and dark themes, and an inline video.
+
 ## [0.2.4] - 2026-12-19
 
 - Restore Command+A, Command+C, Command+X and Command+V when editing node titles and other text fields on macOS.

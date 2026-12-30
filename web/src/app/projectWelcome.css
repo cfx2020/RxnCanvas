@@ -1,16 +1,19 @@
-/* Calm, workbench-native start screen sharing the canvas dot-grid and rounded card tokens. */
+.app-shell .workbench-shell:has(> .project-welcome) {
+  background:
+    radial-gradient(ellipse at 85% 26%, var(--rxn-accent-soft), transparent 46%),
+    radial-gradient(ellipse at 4% 92%, var(--rxn-accent-soft), transparent 45%),
+    linear-gradient(145deg, var(--rxn-canvas-bg) 30%, var(--rxn-bg));
+}
+
 .project-welcome {
   position: relative;
   display: grid;
   align-items: safe center;
   justify-items: center;
-  height: 100%;
-  min-height: 0;
   overflow: auto;
-  padding: 20px 28px 56px;
+  padding: var(--rxn-space-5) var(--rxn-space-4) calc(var(--rxn-space-5) + var(--rxncanvas-titlebar-height));
   color: var(--rxn-ink);
   font: var(--rxn-font-body)/1.5 var(--font-ui);
-  background: var(--rxn-canvas-bg);
 }
 
 .project-welcome::before {
@@ -18,183 +21,62 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: radial-gradient(var(--rxncanvas-canvas-dot, rgba(95, 127, 146, 0.22)) 1px, transparent 1px);
-  background-size: 22px 22px;
-  opacity: 0.55;
-  mask-image: radial-gradient(ellipse 68% 62% at 50% 48%, rgba(0, 0, 0, 0.9), transparent 85%);
+  background: radial-gradient(var(--rxncanvas-canvas-dot) 1px, transparent 1px) center / 22px 22px;
+  mask-image: radial-gradient(ellipse at center, transparent 18%, #0009 55%, transparent 80%);
 }
 
 .project-welcome-content {
   position: relative;
-  z-index: 1;
-  width: min(100%, 448px);
+  width: min(100%, 392px);
 }
 
 .project-welcome-heading {
   display: grid;
   justify-items: center;
-  margin-bottom: 22px;
+  gap: var(--rxn-space-2);
+  margin-bottom: var(--rxn-space-6);
   text-align: center;
 }
 
 .project-welcome-icon {
-  display: block;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 14px;
-  object-fit: contain;
-  filter: drop-shadow(0 6px 16px rgba(16, 37, 53, 0.14));
-}
-
-.theme-dark .project-welcome-icon {
-  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.42));
+  margin-bottom: var(--rxn-space-2);
+  filter: drop-shadow(0 6px 14px var(--rxn-panel-border));
 }
 
 .project-welcome-heading h1 {
-  margin: 0 0 6px;
+  margin: 0;
   color: var(--rxn-ink-strong);
-  font-size: var(--rxn-font-title);
+  font-size: var(--rxn-font-display);
   font-weight: var(--rxn-weight-strong);
   line-height: 1.25;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.035em;
 }
 
 .project-welcome-heading p {
   margin: 0;
   color: var(--rxn-ink-muted);
-  font-size: var(--rxn-font-body);
+  text-wrap: balance;
 }
 
 .project-welcome-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+  gap: var(--rxn-space-3);
+  max-width: 356px;
+  margin-inline: auto;
 }
 
-.project-welcome-card {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: stretch !important;
-  justify-content: space-between !important;
-  gap: 18px !important;
-  height: auto !important;
-  min-height: 118px;
-  padding: 14px 15px 15px !important;
-  border: 1px solid var(--rxn-panel-border) !important;
-  border-radius: var(--rxn-radius-md) !important;
-  background: var(--rxn-surface-solid) !important;
-  text-align: left !important;
-  transition:
-    background-color var(--rxn-transition-fast),
-    border-color var(--rxn-transition-fast),
-    box-shadow var(--rxn-transition-fast),
-    transform var(--rxn-transition-fast) !important;
-}
-
-.project-welcome-card:enabled:hover {
-  border-color: color-mix(in srgb, var(--rxn-accent) 40%, var(--rxn-panel-border)) !important;
-  background: var(--rxn-surface-raised) !important;
+.project-welcome-actions button {
   box-shadow: var(--rxn-shadow-sm);
-  transform: translateY(-1px);
 }
 
-.project-welcome-card:enabled:active {
-  transform: translateY(0) scale(0.99);
-}
-
-.project-welcome-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.project-welcome-card-badge {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--rxn-surface-muted);
-  color: var(--rxn-ink);
-  transition: background-color var(--rxn-transition-fast), color var(--rxn-transition-fast);
-}
-
-.project-welcome-card-badge.is-accent {
-  background: var(--rxn-accent-soft);
-  color: var(--rxn-accent-strong);
-}
-
-.project-welcome-card:enabled:hover .project-welcome-card-badge:not(.is-accent) {
-  background: var(--rxn-accent-soft);
-  color: var(--rxn-accent-strong);
-}
-
-.project-welcome-card-arrow {
-  color: var(--rxn-ink-faint);
-  opacity: 0.65;
-  transition: transform var(--rxn-transition-fast), color var(--rxn-transition-fast), opacity var(--rxn-transition-fast);
-}
-
-.project-welcome-card:enabled:hover .project-welcome-card-arrow {
-  color: var(--rxn-accent);
-  opacity: 1;
-  transform: translate(1.5px, -1.5px);
-}
-
-.project-welcome-card-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.project-welcome-card-copy strong {
-  color: var(--rxn-ink-strong);
-  font-size: var(--rxn-font-label);
-  font-weight: var(--rxn-weight-strong);
-  line-height: 1.25;
-}
-
-.project-welcome-card-copy span {
-  color: var(--rxn-ink-muted);
-  font-size: var(--rxn-font-ui);
-  font-weight: var(--rxn-weight-regular);
-  line-height: 1.35;
+.project-welcome-actions button:focus-visible {
+  outline-offset: var(--rxn-space-1);
 }
 
 .project-welcome-formats {
-  margin: 18px 0 0;
-  color: var(--rxn-ink-faint);
-  font-size: var(--rxn-font-small);
-  font-weight: var(--rxn-weight-medium);
-  letter-spacing: 0.01em;
+  margin: var(--rxn-space-5) 0 0;
+  color: var(--rxn-ink-muted);
+  font-size: var(--rxn-font-ui);
   text-align: center;
-}
-
-@media (max-width: 520px) {
-  .project-welcome {
-    padding: 16px 18px 36px;
-  }
-
-  .project-welcome-heading h1 {
-    font-size: var(--rxn-font-heading);
-  }
-
-  .project-welcome-actions {
-    grid-template-columns: 1fr;
-  }
-
-  .project-welcome-card {
-    min-height: 92px;
-    gap: 12px !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .project-welcome-card,
-  .project-welcome-card-badge,
-  .project-welcome-card-arrow {
-    transition: none !important;
-    transform: none !important;
-  }
 }
